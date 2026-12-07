@@ -539,6 +539,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Deprecated("Required for AppWidgetHost configuration flow")
+    @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_CONFIGURE_WIDGET) {
