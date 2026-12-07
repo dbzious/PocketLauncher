@@ -8,6 +8,7 @@ import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import com.pocketlauncher.SecondaryActivity
+import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.display.DualDisplayManager
 
 class SecondaryHomeAccessibilityService : AccessibilityService() {
@@ -27,7 +28,8 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
             )
         }
     }
@@ -40,6 +42,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        LauncherSettings.load(applicationContext)
         dualDisplayManager = DualDisplayManager(applicationContext)
         displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         displayManager.registerDisplayListener(displayListener, null)
@@ -74,6 +77,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (!LauncherSettings.prefs.value.dualScreenModeEnabled) return
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString() ?: return
         if (pkg == "com.android.launcher3" &&
