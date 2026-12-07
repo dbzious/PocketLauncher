@@ -1205,7 +1205,10 @@ fun HomeScreen(
                                                         if (!swipeHapticFired && swipeEffectiveDist >= swipeTriggerPx) {
                                                             swipeHapticFired = true
                                                             if (hapticEnabled) {
-                                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                                view.performHapticFeedback(
+                                                                    HapticFeedbackConstants.LONG_PRESS,
+                                                                    HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                                                                )
                                                             }
                                                         }
                                                     } else if (!longPressTriggered) {
@@ -2745,7 +2748,10 @@ private fun PixelDock(
                                                     if (!hapticFired && effectiveDist >= swipeTriggerPx) {
                                                         hapticFired = true
                                                         if (hapticEnabled) {
-                                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                            view.performHapticFeedback(
+                                                                HapticFeedbackConstants.LONG_PRESS,
+                                                                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+                                                            )
                                                         }
                                                     }
                                                 }
