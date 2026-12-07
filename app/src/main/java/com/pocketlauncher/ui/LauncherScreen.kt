@@ -110,6 +110,7 @@ fun LauncherScreen(
     onAddToFolder: (folderId: String, draggedShortcutId: String) -> Unit,
     onExtractFromFolder: (folderId: String, itemIndex: Int, newPage: Int, newCol: Int, newRow: Int) -> Unit,
     onRenameFolder: (folderId: String, newTitle: String) -> Unit,
+    onUpdateShortcutCustomization: (itemId: String, customLabel: String?, customIconPack: String?, customIconDrawable: String?) -> Unit = { _, _, _, _ -> },
     onRemoveItem: (HomeItem) -> Unit,
     onSetDockItem: (slot: Int, app: AppInfo) -> Unit,
     onRemoveDockItem: (slot: Int) -> Unit,
@@ -408,6 +409,14 @@ fun LauncherScreen(
                     onLaunchOnDisplay(app, oppositeDisplayId)
                 }
             },
+            onLaunchPinnedShortcut = { pkg, scId, opposite ->
+                val targetId = if (opposite && isDualScreenActive && oppositeDisplayId != null) {
+                    oppositeDisplayId
+                } else {
+                    defaultTargetDisplayId
+                }
+                com.pocketlauncher.data.AppShortcutsManager.startShortcut(context, pkg, scId, targetId)
+            },
             onRequestAddWidget = { _, _, _ ->
                 widgetPickerClosedByDrag = false
                 showWidgetPicker = true
@@ -428,6 +437,7 @@ fun LauncherScreen(
             onAddToFolder = onAddToFolder,
             onExtractFromFolder = onExtractFromFolder,
             onRenameFolder = onRenameFolder,
+            onUpdateShortcutCustomization = onUpdateShortcutCustomization,
             onRemoveItem = onRemoveItem,
             onSetDockItem = onSetDockItem,
             onRemoveDockItem = onRemoveDockItem,
@@ -645,12 +655,31 @@ fun LauncherScreen(
         }
 
         drawerMenuTarget?.let { (app, rect) ->
+            var nativeShortcuts by remember(app.packageName) {
+                mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>>(emptyList())
+            }
+            LaunchedEffect(app.packageName) {
+                nativeShortcuts = com.pocketlauncher.data.AppShortcutsManager.loadShortcutsForPackage(
+                    context,
+                    app.packageName
+                )
+            }
             DrawerAppPopupMenu(
                 anchorRect = rect,
                 appLabel = app.label,
                 isSystemApp = app.isSystemApp,
                 isSecondaryScreen = isSecondaryScreen,
                 hasSecondaryDisplay = isDualScreenActive,
+                nativeShortcuts = nativeShortcuts,
+                onLaunchShortcut = { sc ->
+                    com.pocketlauncher.data.AppShortcutsManager.startShortcut(
+                        context,
+                        sc.packageName,
+                        sc.id,
+                        defaultTargetDisplayId
+                    )
+                    showDrawer = false
+                },
                 onOpenAppInfo = {
                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                         data = Uri.fromParts("package", app.packageName, null)

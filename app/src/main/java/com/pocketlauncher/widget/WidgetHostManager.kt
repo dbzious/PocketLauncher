@@ -54,19 +54,55 @@ class WidgetHostManager(
     val appWidgetHost: AppWidgetHost = AppWidgetHost(context.applicationContext, hostId)
     private val activeHostViews = mutableListOf<WeakReference<AppWidgetHostView>>()
 
+    companion object {
+        private val instances = java.util.concurrent.ConcurrentHashMap<Int, WidgetHostManager>()
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private var pendingRefreshRunnable: Runnable? = null
+
+        fun getOrCreate(context: Context, hostId: Int): WidgetHostManager {
+            return instances.getOrPut(hostId) {
+                WidgetHostManager(context.applicationContext, hostId)
+            }
+        }
+
+        fun scheduleRefreshAllHosts(recreateViews: Boolean = true, delayMs: Long = 600L) {
+            pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+            val runnable = Runnable {
+                pendingRefreshRunnable = null
+                instances.values.forEach { manager ->
+                    manager.refreshActiveWidgets(recreateViews = recreateViews)
+                }
+            }
+            pendingRefreshRunnable = runnable
+            mainHandler.postDelayed(runnable, delayMs)
+        }
+    }
+
     fun startListening() {
         runCatching { appWidgetHost.startListening() }
     }
 
-    fun refreshActiveWidgets() {
-        startListening()
+    fun refreshActiveWidgets(recreateViews: Boolean = false) {
+        runCatching { appWidgetHost.stopListening() }
+        runCatching { appWidgetHost.startListening() }
+        val containers = mutableListOf<WidgetTouchContainer>()
         val iterator = activeHostViews.iterator()
         while (iterator.hasNext()) {
             val view = iterator.next().get()
             if (view == null) {
                 iterator.remove()
             } else {
-                (view.parent as? WidgetTouchContainer)?.refreshWidget()
+                val container = view.parent as? WidgetTouchContainer
+                if (container != null && container !in containers) {
+                    containers.add(container)
+                }
+            }
+        }
+        containers.forEach { container ->
+            if (recreateViews) {
+                container.recreateHostView(this)
+            } else {
+                container.refreshWidget()
             }
         }
     }
@@ -228,6 +264,7 @@ class WidgetTouchContainer(
     context: Context
 ) : FrameLayout(context) {
 
+    var boundWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     var isInteractive: Boolean = true
     var onLongPress: () -> Unit = {}
     var onDragStart: () -> Unit = {}
@@ -259,13 +296,43 @@ class WidgetTouchContainer(
         scheduleRelayout()
     }
 
+    fun recreateHostView(manager: WidgetHostManager) {
+        val widgetId = boundWidgetId
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val newHost = manager.createHostView(widgetId) ?: return
+        removeAllViews()
+        addView(
+            newHost,
+            LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        val size = lastSizeDp
+        if (size != null) {
+            runCatching {
+                val opts = Bundle().apply {
+                    putLong("pocket_refresh_ts", System.currentTimeMillis())
+                }
+                newHost.updateAppWidgetSize(
+                    opts,
+                    listOf(SizeF(size.first.toFloat(), size.second.toFloat()))
+                )
+            }
+        }
+        scheduleRelayout()
+    }
+
     fun refreshWidget() {
         val host = getChildAt(0) as? AppWidgetHostView ?: return
         val size = lastSizeDp
         if (size != null) {
             runCatching {
+                val opts = Bundle().apply {
+                    putLong("pocket_refresh_ts", System.currentTimeMillis())
+                }
                 host.updateAppWidgetSize(
-                    Bundle(),
+                    opts,
                     listOf(SizeF(size.first.toFloat(), size.second.toFloat()))
                 )
             }

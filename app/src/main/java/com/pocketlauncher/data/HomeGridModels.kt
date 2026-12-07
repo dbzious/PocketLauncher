@@ -42,10 +42,15 @@ sealed interface HomeItem {
         val label: String,
         override val page: Int = 0,
         override val col: Int,
-        override val row: Int
+        override val row: Int,
+        val pinnedShortcutId: String? = null,
+        val customLabel: String? = null,
+        val customIconPack: String? = null,
+        val customIconDrawable: String? = null
     ) : HomeItem {
         override val colSpan: Int = 1
         override val rowSpan: Int = 1
+        val displayLabel: String get() = customLabel?.takeIf { it.isNotBlank() } ?: label
     }
 
     @Immutable
@@ -110,6 +115,79 @@ object HomeGridRepository {
         val current = _dockByScreen.value[screenKey] ?: emptyMap()
         val updated = current + (slot to FolderItemRef(app.packageName, app.activityName, app.label))
         saveDock(context, screenKey, updated)
+    }
+
+    fun updateShortcutCustomization(
+        context: Context,
+        screenKey: String,
+        itemId: String,
+        customLabel: String?,
+        customIconPack: String?,
+        customIconDrawable: String?
+    ) {
+        val current = _itemsByScreen.value[screenKey] ?: return
+        val updated = current.map { item ->
+            if (item is HomeItem.Shortcut && item.id == itemId) {
+                item.copy(
+                    customLabel = customLabel?.trim()?.takeIf { it.isNotBlank() },
+                    customIconPack = customIconPack?.takeIf { it.isNotBlank() },
+                    customIconDrawable = customIconDrawable?.takeIf { it.isNotBlank() }
+                )
+            } else {
+                item
+            }
+        }
+        saveItems(context, screenKey, updated)
+    }
+
+    fun addPinnedShortcut(
+        context: Context,
+        screenKey: String,
+        packageName: String,
+        shortcutId: String,
+        label: String,
+        preferredPage: Int,
+        config: GridConfig
+    ): Boolean {
+        if (_itemsByScreen.value[screenKey] == null) {
+            loadItems(context, screenKey)
+        }
+        val current = _itemsByScreen.value[screenKey] ?: emptyList()
+        val pageCount = (_pageCountByScreen.value[screenKey] ?: 1).coerceAtLeast(1)
+        val candidatePages = (listOf(preferredPage.coerceIn(0, pageCount - 1)) + (0 until pageCount)).distinct()
+
+        var found: Triple<Int, Int, Int>? = null
+        for (page in candidatePages) {
+            for (r in 0 until config.rows) {
+                for (c in 0 until config.columns) {
+                    if (canPlaceItem(current, "", page, c, r, config, 1, 1)) {
+                        found = Triple(page, c, r)
+                        break
+                    }
+                }
+                if (found != null) break
+            }
+            if (found != null) break
+        }
+
+        val target = found ?: if (pageCount < MAX_PAGES) {
+            val newPageIdx = addPage(context, screenKey) - 1
+            Triple(newPageIdx, 0, 0)
+        } else {
+            return false
+        }
+
+        val newItem = HomeItem.Shortcut(
+            packageName = packageName,
+            activityName = "",
+            label = label,
+            page = target.first,
+            col = target.second,
+            row = target.third,
+            pinnedShortcutId = shortcutId
+        )
+        saveItems(context, screenKey, current + newItem)
+        return true
     }
 
     fun removeDockItem(context: Context, screenKey: String, slot: Int) {
@@ -846,6 +924,21 @@ object HomeGridRepository {
         saveItems(context, screenKey, current.filterNot { it.id == itemId })
     }
 
+    fun pruneInvalidWidgets(
+        context: Context,
+        screenKey: String,
+        isValidWidgetId: (Int) -> Boolean,
+        onPruned: (Int) -> Unit = {}
+    ) {
+        val current = _itemsByScreen.value[screenKey] ?: return
+        val invalidWidgets = current.filterIsInstance<HomeItem.Widget>()
+            .filter { !isValidWidgetId(it.appWidgetId) }
+        if (invalidWidgets.isEmpty()) return
+        val invalidIds = invalidWidgets.map { it.id }.toSet()
+        saveItems(context, screenKey, current.filterNot { it.id in invalidIds })
+        invalidWidgets.forEach { onPruned(it.appWidgetId) }
+    }
+
     private fun findFirstFreeCell(
         items: List<HomeItem>,
         page: Int,
@@ -889,6 +982,18 @@ object HomeGridRepository {
                         put("packageName", item.packageName)
                         put("activityName", item.activityName)
                         put("label", item.label)
+                        if (!item.pinnedShortcutId.isNullOrBlank()) {
+                            put("pinnedShortcutId", item.pinnedShortcutId)
+                        }
+                        if (!item.customLabel.isNullOrBlank()) {
+                            put("customLabel", item.customLabel)
+                        }
+                        if (!item.customIconPack.isNullOrBlank()) {
+                            put("customIconPack", item.customIconPack)
+                        }
+                        if (!item.customIconDrawable.isNullOrBlank()) {
+                            put("customIconDrawable", item.customIconDrawable)
+                        }
                     }
                     is HomeItem.Folder -> {
                         put("type", "folder")
@@ -934,7 +1039,11 @@ object HomeGridRepository {
                                 label = obj.getString("label"),
                                 page = page,
                                 col = obj.getInt("col"),
-                                row = obj.getInt("row")
+                                row = obj.getInt("row"),
+                                pinnedShortcutId = obj.optString("pinnedShortcutId", "").takeIf { it.isNotBlank() },
+                                customLabel = obj.optString("customLabel", "").takeIf { it.isNotBlank() },
+                                customIconPack = obj.optString("customIconPack", "").takeIf { it.isNotBlank() },
+                                customIconDrawable = obj.optString("customIconDrawable", "").takeIf { it.isNotBlank() }
                             )
                         )
                         "folder" -> {

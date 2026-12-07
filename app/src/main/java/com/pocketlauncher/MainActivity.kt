@@ -16,7 +16,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,7 +67,20 @@ class MainActivity : ComponentActivity() {
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action
+            if (action == Intent.ACTION_PACKAGE_RESTARTED) {
+                WidgetHostManager.scheduleRefreshAllHosts(recreateViews = true, delayMs = 600L)
+                return
+            }
             val changedPkg = intent?.data?.schemeSpecificPart
+            if (action == Intent.ACTION_PACKAGE_REMOVED) {
+                HomeGridRepository.pruneInvalidWidgets(
+                    context = applicationContext,
+                    screenKey = SCREEN_KEY,
+                    isValidWidgetId = { id -> widgetHostManager.getWidgetInfo(id) != null },
+                    onPruned = { id -> widgetHostManager.deleteWidgetId(id) }
+                )
+            }
             lifecycleScope.launch {
                 AppRepository.loadAppsIfNeeded(
                     applicationContext,
@@ -123,7 +138,7 @@ class MainActivity : ComponentActivity() {
         excludeTaskFromRecents()
 
         dualDisplayManager = DualDisplayManager(applicationContext)
-        widgetHostManager = WidgetHostManager(applicationContext, WIDGET_HOST_ID).also {
+        widgetHostManager = WidgetHostManager.getOrCreate(applicationContext, WIDGET_HOST_ID).also {
             it.startListening()
         }
         val packageFilter = IntentFilter().apply {
@@ -131,6 +146,7 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addAction(Intent.ACTION_PACKAGE_RESTARTED)
             addDataScheme("package")
         }
         ContextCompat.registerReceiver(
@@ -140,6 +156,7 @@ class MainActivity : ComponentActivity() {
             ContextCompat.RECEIVER_EXPORTED
         )
         isPackageReceiverRegistered = true
+        IconPackManager.initDiskCache(applicationContext)
         LauncherSettings.load(applicationContext)
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
         if (dualDisplayManager.displayState.value.hasSecondaryDisplay) {
@@ -176,6 +193,18 @@ class MainActivity : ComponentActivity() {
                     activeScreenSettings.gridRows
                 )
 
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (activeScreenSettings.wallpaperDim > 0.005f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    androidx.compose.ui.graphics.Color.Black.copy(
+                                        alpha = activeScreenSettings.wallpaperDim.coerceIn(0f, 0.7f)
+                                    )
+                                )
+                        )
+                    }
                 Box(modifier = Modifier.safeDrawingPadding()) {
                     LauncherScreen(
                         apps = apps,
@@ -352,6 +381,16 @@ class MainActivity : ComponentActivity() {
                                 newTitle
                             )
                         },
+                        onUpdateShortcutCustomization = { itemId, customLabel, customPack, customDrawable ->
+                            HomeGridRepository.updateShortcutCustomization(
+                                applicationContext,
+                                activeScreenKey,
+                                itemId,
+                                customLabel,
+                                customPack,
+                                customDrawable
+                            )
+                        },
                         onRemoveItem = { item ->
                             if (item is HomeItem.Widget) {
                                 widgetHostManager.deleteWidgetId(item.appWidgetId)
@@ -480,6 +519,7 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                }
                 }
             }
         }
@@ -649,7 +689,20 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         dualDisplayManager.startListening()
-        widgetHostManager.refreshActiveWidgets()
+        HomeGridRepository.pruneInvalidWidgets(
+            context = applicationContext,
+            screenKey = SCREEN_KEY,
+            isValidWidgetId = { id -> widgetHostManager.getWidgetInfo(id) != null },
+            onPruned = { id -> widgetHostManager.deleteWidgetId(id) }
+        )
+        widgetHostManager.refreshActiveWidgets(recreateViews = true)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            WidgetHostManager.scheduleRefreshAllHosts(recreateViews = true, delayMs = 250L)
+        }
     }
 
     override fun onResume() {

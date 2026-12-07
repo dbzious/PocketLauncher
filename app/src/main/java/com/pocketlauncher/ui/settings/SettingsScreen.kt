@@ -7,6 +7,8 @@ import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,6 +49,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -1198,6 +1202,52 @@ fun SettingsScreen(
                         }
                         }
                         SectionDivider()
+                        val dimDiff = syncActive && prefs.primary.wallpaperDim != prefs.secondary.wallpaperDim
+                        DifferingSettingWrapper(isDiffering = dimDiff) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .settingsFocusable(
+                                        onLeft = {
+                                            applySetting(isDiffering = dimDiff) {
+                                                it.copy(wallpaperDim = (it.wallpaperDim - 0.05f).coerceIn(0f, 0.7f))
+                                            }
+                                        },
+                                        onRight = {
+                                            applySetting(isDiffering = dimDiff) {
+                                                it.copy(wallpaperDim = (it.wallpaperDim + 0.05f).coerceIn(0f, 0.7f))
+                                            }
+                                        }
+                                    )
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_wallpaper_dim),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${(screenSettings.wallpaperDim * 100).roundToInt()}%",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = screenSettings.wallpaperDim,
+                                    onValueChange = { dimVal ->
+                                        applySetting(isDiffering = dimDiff) {
+                                            it.copy(wallpaperDim = dimVal.coerceIn(0f, 0.7f))
+                                        }
+                                    },
+                                    valueRange = 0f..0.7f
+                                )
+                            }
+                        }
+                        SectionDivider()
                         SwitchRow(
                             title = stringResource(R.string.settings_dynamic_colors),
                             subtitle = stringResource(R.string.settings_dynamic_colors_sub),
@@ -1518,6 +1568,83 @@ fun SettingsScreen(
                                 Icon(Icons.Rounded.SystemUpdate, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.settings_check_updates))
+                            }
+                        }
+
+                        val exportBackupLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.CreateDocument("application/json")
+                        ) { uri ->
+                            if (uri != null) {
+                                val ok = runCatching {
+                                    val json = com.pocketlauncher.data.BackupManager.exportJson(context)
+                                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                                        out.write(json.toByteArray(Charsets.UTF_8))
+                                    } ?: return@runCatching false
+                                    true
+                                }.getOrDefault(false)
+                                Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        if (ok) R.string.settings_backup_exported else R.string.settings_backup_failed
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        val importBackupLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.OpenDocument()
+                        ) { uri ->
+                            if (uri != null) {
+                                val ok = runCatching {
+                                    val raw = context.contentResolver.openInputStream(uri)?.use { inp ->
+                                        inp.bufferedReader(Charsets.UTF_8).readText()
+                                    } ?: return@runCatching false
+                                    com.pocketlauncher.data.BackupManager.importJson(context, raw)
+                                }.getOrDefault(false)
+                                Toast.makeText(
+                                    context,
+                                    context.getString(
+                                        if (ok) R.string.settings_backup_imported else R.string.settings_backup_failed
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+
+                        SectionDivider()
+
+                        Text(
+                            text = stringResource(R.string.settings_backup_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { exportBackupLauncher.launch("pocketlauncher-backup.json") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .settingsFocusable(
+                                        onActivate = { exportBackupLauncher.launch("pocketlauncher-backup.json") }
+                                    )
+                            ) {
+                                Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.settings_backup_export), maxLines = 1, softWrap = false)
+                            }
+                            OutlinedButton(
+                                onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .settingsFocusable(
+                                        onActivate = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) }
+                                    )
+                            ) {
+                                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.settings_backup_import), maxLines = 1, softWrap = false)
                             }
                         }
 

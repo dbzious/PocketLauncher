@@ -10,7 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -70,9 +72,10 @@ class SecondaryActivity : ComponentActivity() {
         excludeTaskFromRecents()
 
         dualDisplayManager = DualDisplayManager(applicationContext)
-        widgetHostManager = WidgetHostManager(applicationContext, WIDGET_HOST_ID).also {
+        widgetHostManager = WidgetHostManager.getOrCreate(applicationContext, WIDGET_HOST_ID).also {
             it.startListening()
         }
+        com.pocketlauncher.data.IconPackManager.initDiskCache(applicationContext)
         LauncherSettings.load(applicationContext)
         if (!LauncherSettings.prefs.value.dualScreenModeEnabled) {
             finish()
@@ -102,6 +105,18 @@ class SecondaryActivity : ComponentActivity() {
                     screenSettings.gridRows
                 )
 
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (screenSettings.wallpaperDim > 0.005f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    androidx.compose.ui.graphics.Color.Black.copy(
+                                        alpha = screenSettings.wallpaperDim.coerceIn(0f, 0.7f)
+                                    )
+                                )
+                        )
+                    }
                 Box(modifier = Modifier.safeDrawingPadding()) {
                     LauncherScreen(
                         apps = apps,
@@ -275,6 +290,16 @@ class SecondaryActivity : ComponentActivity() {
                                 newTitle
                             )
                         },
+                        onUpdateShortcutCustomization = { itemId, customLabel, customPack, customDrawable ->
+                            HomeGridRepository.updateShortcutCustomization(
+                                applicationContext,
+                                SCREEN_KEY,
+                                itemId,
+                                customLabel,
+                                customPack,
+                                customDrawable
+                            )
+                        },
                         onRemoveItem = { item ->
                             if (item is HomeItem.Widget) {
                                 widgetHostManager.deleteWidgetId(item.appWidgetId)
@@ -324,6 +349,7 @@ class SecondaryActivity : ComponentActivity() {
                             LauncherSettings.setDynamicColors(applicationContext, enabled)
                         }
                     )
+                }
                 }
             }
         }
@@ -500,7 +526,20 @@ class SecondaryActivity : ComponentActivity() {
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         disableTransitionAnimations()
         dualDisplayManager.startListening()
-        widgetHostManager.refreshActiveWidgets()
+        HomeGridRepository.pruneInvalidWidgets(
+            context = applicationContext,
+            screenKey = SCREEN_KEY,
+            isValidWidgetId = { id -> widgetHostManager.getWidgetInfo(id) != null },
+            onPruned = { id -> widgetHostManager.deleteWidgetId(id) }
+        )
+        widgetHostManager.refreshActiveWidgets(recreateViews = true)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            WidgetHostManager.scheduleRefreshAllHosts(recreateViews = true, delayMs = 250L)
+        }
     }
 
     override fun onResume() {

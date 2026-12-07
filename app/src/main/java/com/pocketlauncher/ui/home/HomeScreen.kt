@@ -174,6 +174,7 @@ fun HomeScreen(
     onGroupIntoFolder: (Set<String>) -> Unit = {},
     onLaunchApp: (AppInfo) -> Unit,
     onLaunchOppositeScreen: (AppInfo) -> Unit,
+    onLaunchPinnedShortcut: (packageName: String, shortcutId: String, oppositeScreen: Boolean) -> Unit = { _, _, _ -> },
     onRequestAddWidget: (page: Int, col: Int, row: Int) -> Unit,
     onAddPage: () -> Int,
     onRemovePage: (pageIndex: Int) -> Unit,
@@ -185,6 +186,7 @@ fun HomeScreen(
     onAddToFolder: (folderId: String, draggedShortcutId: String) -> Unit,
     onExtractFromFolder: (folderId: String, itemIndex: Int, newPage: Int, newCol: Int, newRow: Int) -> Unit,
     onRenameFolder: (folderId: String, newTitle: String) -> Unit,
+    onUpdateShortcutCustomization: (itemId: String, customLabel: String?, customIconPack: String?, customIconDrawable: String?) -> Unit = { _, _, _, _ -> },
     onRemoveItem: (HomeItem) -> Unit,
     onSetDockItem: (slot: Int, app: AppInfo) -> Unit,
     onRemoveDockItem: (slot: Int) -> Unit,
@@ -215,6 +217,7 @@ fun HomeScreen(
     var dockMenuSlot by remember { mutableStateOf<Int?>(null) }
     var emptyCellMenuTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var confirmDeletePage by remember { mutableStateOf<Int?>(null) }
+    var editingShortcutTarget by remember { mutableStateOf<HomeItem.Shortcut?>(null) }
 
     // Open folder overlay state
     var openFolderId by remember { mutableStateOf<String?>(null) }
@@ -396,6 +399,20 @@ fun HomeScreen(
                         val dockSlotCount = screenSettings.dockIconCount.coerceAtLeast(1)
                         val dockEnabled = screenSettings.dockEnabled
                         val dockPos = screenSettings.dockPosition
+                        val curPage = pagerState.currentPage
+
+                        fun widgetAt(col: Int, row: Int): HomeItem.Widget? =
+                            homeItems.firstOrNull { item ->
+                                item is HomeItem.Widget &&
+                                    item.page == curPage &&
+                                    col in item.col until (item.col + item.colSpan) &&
+                                    row in item.row until (item.row + item.rowSpan)
+                            } as? HomeItem.Widget
+
+                        fun normalizeCell(col: Int, row: Int): Pair<Int, Int> {
+                            val w = widgetAt(col, row)
+                            return if (w != null) w.col to w.row else col to row
+                        }
 
                         if (focusedDockSlot != null) {
                             val slot = focusedDockSlot!!
@@ -406,11 +423,11 @@ fun HomeScreen(
                                     GamepadAction.DPAD_DOWN -> focusedDockSlot = (slot + 1).coerceAtMost(dockSlotCount - 1)
                                     GamepadAction.DPAD_RIGHT -> if (dockPos == DockPosition.LEFT) {
                                         focusedDockSlot = null
-                                        focusedCell = 0 to slot.coerceIn(0, maxRow)
+                                        focusedCell = normalizeCell(0, slot.coerceIn(0, maxRow))
                                     }
                                     GamepadAction.DPAD_LEFT -> if (dockPos == DockPosition.RIGHT) {
                                         focusedDockSlot = null
-                                        focusedCell = maxCol to slot.coerceIn(0, maxRow)
+                                        focusedCell = normalizeCell(maxCol, slot.coerceIn(0, maxRow))
                                     }
                                     else -> {}
                                 }
@@ -420,11 +437,11 @@ fun HomeScreen(
                                     GamepadAction.DPAD_RIGHT -> focusedDockSlot = (slot + 1).coerceAtMost(dockSlotCount - 1)
                                     GamepadAction.DPAD_UP -> if (dockPos == DockPosition.BOTTOM) {
                                         focusedDockSlot = null
-                                        focusedCell = slot.coerceIn(0, maxCol) to maxRow
+                                        focusedCell = normalizeCell(slot.coerceIn(0, maxCol), maxRow)
                                     }
                                     GamepadAction.DPAD_DOWN -> if (dockPos == DockPosition.TOP) {
                                         focusedDockSlot = null
-                                        focusedCell = slot.coerceIn(0, maxCol) to 0
+                                        focusedCell = normalizeCell(slot.coerceIn(0, maxCol), 0)
                                     }
                                     else -> {}
                                 }
@@ -434,7 +451,7 @@ fun HomeScreen(
                             if (cur == null) {
                                 val firstAppOnPage = homeItems
                                     .filter {
-                                        it.page == pagerState.currentPage &&
+                                        it.page == curPage &&
                                             (it is HomeItem.Shortcut || it is HomeItem.Folder)
                                     }
                                     .minWithOrNull(compareByDescending<HomeItem> { it.row }.thenBy { it.col })
@@ -444,41 +461,46 @@ fun HomeScreen(
                                     val firstDockApp = (0 until dockSlotCount).firstOrNull { dockItems[it] != null }
                                     focusedDockSlot = firstDockApp ?: 0
                                 } else {
-                                    focusedCell = 0 to maxRow
+                                    focusedCell = normalizeCell(0, maxRow)
                                 }
                             } else {
                                 val (c, r) = cur
+                                val curWidget = widgetAt(c, r)
+                                val leftEdge = curWidget?.col ?: c
+                                val rightEdge = if (curWidget != null) curWidget.col + curWidget.colSpan - 1 else c
+                                val topEdge = curWidget?.row ?: r
+                                val bottomEdge = if (curWidget != null) curWidget.row + curWidget.rowSpan - 1 else r
                                 when (action) {
                                     GamepadAction.DPAD_LEFT -> {
-                                        if (c == 0 && dockEnabled && dockPos == DockPosition.LEFT) {
+                                        if (leftEdge == 0 && dockEnabled && dockPos == DockPosition.LEFT) {
                                             focusedCell = null
                                             focusedDockSlot = r.coerceIn(0, dockSlotCount - 1)
-                                        } else {
-                                            focusedCell = (c - 1).coerceAtLeast(0) to r
+                                        } else if (leftEdge > 0) {
+                                            focusedCell = normalizeCell(leftEdge - 1, r)
                                         }
                                     }
                                     GamepadAction.DPAD_RIGHT -> {
-                                        if (c == maxCol && dockEnabled && dockPos == DockPosition.RIGHT) {
+                                        if (rightEdge >= maxCol && dockEnabled && dockPos == DockPosition.RIGHT) {
                                             focusedCell = null
                                             focusedDockSlot = r.coerceIn(0, dockSlotCount - 1)
-                                        } else {
-                                            focusedCell = (c + 1).coerceAtMost(maxCol) to r
+                                        } else if (rightEdge < maxCol) {
+                                            focusedCell = normalizeCell(rightEdge + 1, r)
                                         }
                                     }
                                     GamepadAction.DPAD_UP -> {
-                                        if (r == 0 && dockEnabled && dockPos == DockPosition.TOP) {
+                                        if (topEdge == 0 && dockEnabled && dockPos == DockPosition.TOP) {
                                             focusedCell = null
                                             focusedDockSlot = c.coerceIn(0, dockSlotCount - 1)
-                                        } else {
-                                            focusedCell = c to (r - 1).coerceAtLeast(0)
+                                        } else if (topEdge > 0) {
+                                            focusedCell = normalizeCell(c, topEdge - 1)
                                         }
                                     }
                                     GamepadAction.DPAD_DOWN -> {
-                                        if (r == maxRow && dockEnabled && dockPos == DockPosition.BOTTOM) {
+                                        if (bottomEdge >= maxRow && dockEnabled && dockPos == DockPosition.BOTTOM) {
                                             focusedCell = null
                                             focusedDockSlot = c.coerceIn(0, dockSlotCount - 1)
-                                        } else {
-                                            focusedCell = c to (r + 1).coerceAtMost(maxRow)
+                                        } else if (bottomEdge < maxRow) {
+                                            focusedCell = normalizeCell(c, bottomEdge + 1)
                                         }
                                     }
                                     else -> {}
@@ -502,7 +524,12 @@ fun HomeScreen(
                             }
                             when (item) {
                                 is HomeItem.Shortcut -> {
-                                    appsByComponent["${item.packageName}/${item.activityName}"]?.let { onLaunchApp(it) }
+                                    val pId = item.pinnedShortcutId
+                                    if (pId != null) {
+                                        onLaunchPinnedShortcut(item.packageName, pId, false)
+                                    } else {
+                                        appsByComponent["${item.packageName}/${item.activityName}"]?.let { onLaunchApp(it) }
+                                    }
                                 }
                                 is HomeItem.Folder -> {
                                     focusedFolderIndex = 0
@@ -536,11 +563,19 @@ fun HomeScreen(
                                         cell.second in item.row until (item.row + item.rowSpan)
                                 }
                                 if (item is HomeItem.Shortcut) {
-                                    appsByComponent["${item.packageName}/${item.activityName}"]?.let { app ->
+                                    val pId = item.pinnedShortcutId
+                                    if (pId != null) {
                                         if (hapticEnabled) {
                                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                         }
-                                        onLaunchOppositeScreen(app)
+                                        onLaunchPinnedShortcut(item.packageName, pId, true)
+                                    } else {
+                                        appsByComponent["${item.packageName}/${item.activityName}"]?.let { app ->
+                                            if (hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            }
+                                            onLaunchOppositeScreen(app)
+                                        }
                                     }
                                 }
                             }
@@ -768,6 +803,9 @@ fun HomeScreen(
                 },
                 onDismissDockMenu = { dockMenuSlot = null },
                 onOpenOpposite = { app -> onLaunchOppositeScreen(app) },
+                onLaunchNativeShortcut = { pkg, shortcutId ->
+                    onLaunchPinnedShortcut(pkg, shortcutId, false)
+                },
                 onRemoveDockSlot = { slot -> onRemoveDockItem(slot) }
             )
         }
@@ -977,7 +1015,14 @@ fun HomeScreen(
                                                 )
                                         }
 
-                                        focusedCell == (col to row) && openFolderId == null && pagerState.currentPage == page -> {
+                                        focusedCell == (col to row) &&
+                                            openFolderId == null &&
+                                            pagerState.currentPage == page &&
+                                            pageItems.none { w ->
+                                                w is HomeItem.Widget &&
+                                                    col in w.col until (w.col + w.colSpan) &&
+                                                    row in w.row until (w.row + w.rowSpan)
+                                            } -> {
                                             Modifier
                                                 .padding(3.dp)
                                                 .background(
@@ -1041,7 +1086,56 @@ fun HomeScreen(
                     when (item) {
                         is HomeItem.Shortcut -> {
                             val app = appsByComponent["${item.packageName}/${item.activityName}"]
-                            if (app != null) {
+                            val pinnedId = item.pinnedShortcutId
+                            if (app != null || pinnedId != null) {
+                                val launchNormal = {
+                                    if (pinnedId != null) {
+                                        onLaunchPinnedShortcut(item.packageName, pinnedId, false)
+                                    } else if (app != null) {
+                                        onLaunchApp(app)
+                                    }
+                                }
+                                val launchOpposite = {
+                                    if (pinnedId != null) {
+                                        onLaunchPinnedShortcut(item.packageName, pinnedId, true)
+                                    } else if (app != null) {
+                                        onLaunchOppositeScreen(app)
+                                    }
+                                }
+                                var customIconBmp by remember(
+                                    item.id,
+                                    item.customIconPack,
+                                    item.customIconDrawable,
+                                    pinnedId
+                                ) {
+                                    mutableStateOf(
+                                        if (!item.customIconPack.isNullOrBlank() && !item.customIconDrawable.isNullOrBlank()) {
+                                            IconPackManager.getCachedCustomIcon(
+                                                item.customIconPack,
+                                                item.customIconDrawable
+                                            )
+                                        } else {
+                                            null
+                                        }
+                                    )
+                                }
+                                LaunchedEffect(item.customIconPack, item.customIconDrawable, pinnedId, item.packageName) {
+                                    customIconBmp = when {
+                                        !item.customIconPack.isNullOrBlank() && !item.customIconDrawable.isNullOrBlank() ->
+                                            IconPackManager.loadCustomIcon(
+                                                context,
+                                                item.customIconPack,
+                                                item.customIconDrawable
+                                            )
+                                        pinnedId != null ->
+                                            com.pocketlauncher.data.AppShortcutsManager.loadPinnedShortcutIcon(
+                                                context,
+                                                item.packageName,
+                                                pinnedId
+                                            )
+                                        else -> null
+                                    }
+                                }
                                 val isBeingDragged = draggingHomeItem?.id == item.id
                                 val displacedCell = tempDisplacements?.get(item.id)
                                 val targetCol = displacedCell?.first ?: item.col
@@ -1141,10 +1235,10 @@ fun HomeScreen(
                                                                 )
                                                             }
                                                             if (shouldLaunch) {
-                                                                onLaunchOppositeScreen(app)
+                                                                launchOpposite()
                                                             }
                                                         } else if (!longPressTriggered && !cancelledBySwipe) {
-                                                            onLaunchApp(app)
+                                                            launchNormal()
                                                         } else if (isDragging) {
                                                             val target = hoveredCell
                                                             val dropPage = pagerState.currentPage
@@ -1309,7 +1403,9 @@ fun HomeScreen(
                                                 materialBgColor = materialBgColor,
                                                 packVersion = packVersion,
                                                 iconSize = screenSettings.iconSizeDp.dp,
-                                                showLabel = screenSettings.showIconLabels
+                                                showLabel = screenSettings.showIconLabels,
+                                                labelOverride = item.displayLabel,
+                                                iconOverride = customIconBmp
                                             )
                                         }
                                     }
@@ -1328,10 +1424,24 @@ fun HomeScreen(
                                     }
 
                                     if (shortcutMenuTargetId == item.id) {
+                                        var nativeShortcuts by remember(item.packageName) {
+                                            mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>>(emptyList())
+                                        }
+                                        LaunchedEffect(item.packageName) {
+                                            nativeShortcuts = com.pocketlauncher.data.AppShortcutsManager
+                                                .loadShortcutsForPackage(context, item.packageName)
+                                        }
                                         ShortcutPopupMenu(
-                                            appLabel = item.label,
+                                            appLabel = item.displayLabel,
                                             isSecondaryScreen = isSecondaryScreen,
                                             hasSecondaryDisplay = isDualScreenActive,
+                                            nativeShortcuts = nativeShortcuts,
+                                            onLaunchShortcut = { sc ->
+                                                onLaunchPinnedShortcut(sc.packageName, sc.id, false)
+                                            },
+                                            onEditShortcut = {
+                                                editingShortcutTarget = item
+                                            },
                                             onOpenAppInfo = {
                                                 val intent = Intent(
                                                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS
@@ -1342,7 +1452,7 @@ fun HomeScreen(
                                                 runCatching { context.startActivity(intent) }
                                             },
                                             onOpenOppositeScreen = {
-                                                onLaunchOppositeScreen(app)
+                                                launchOpposite()
                                             },
                                             onRemoveShortcut = {
                                                 onRemoveItem(item)
@@ -1559,6 +1669,12 @@ fun HomeScreen(
                             val isSelectedInEdit = isEditingUi && item.id in selectedItemIds
                             val isResizingThis = item.id == resizingWidgetId
                             val isBeingDragged = draggingHomeItem?.id == item.id
+                            val isFocusedWidget = openFolderId == null &&
+                                pagerState.currentPage == page &&
+                                focusedCell?.let { (fc, fr) ->
+                                    fc in item.col until (item.col + item.colSpan) &&
+                                        fr in item.row until (item.row + item.rowSpan)
+                                } == true
                             val widgetInfo = remember(item.appWidgetId) {
                                 widgetHostManager.getWidgetInfo(item.appWidgetId)
                             }
@@ -1587,14 +1703,27 @@ fun HomeScreen(
                                         }
                                     )
                                     .then(
-                                        if (isSelectedInEdit || isResizingThis) {
-                                            Modifier.border(
-                                                2.dp,
-                                                MaterialTheme.colorScheme.primary,
-                                                RoundedCornerShape(14.dp)
-                                            )
-                                        } else {
-                                            Modifier
+                                        when {
+                                            isSelectedInEdit || isResizingThis -> {
+                                                Modifier.border(
+                                                    2.dp,
+                                                    MaterialTheme.colorScheme.primary,
+                                                    RoundedCornerShape(14.dp)
+                                                )
+                                            }
+                                            isFocusedWidget -> {
+                                                Modifier
+                                                    .background(
+                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                                        RoundedCornerShape(14.dp)
+                                                    )
+                                                    .border(
+                                                        2.dp,
+                                                        MaterialTheme.colorScheme.primary,
+                                                        RoundedCornerShape(14.dp)
+                                                    )
+                                            }
+                                            else -> Modifier
                                         }
                                     ),
                                 contentAlignment = Alignment.Center
@@ -1602,6 +1731,7 @@ fun HomeScreen(
                                 AndroidView(
                                     factory = { ctx ->
                                         WidgetTouchContainer(ctx).apply {
+                                            boundWidgetId = item.appWidgetId
                                             val hostView = widgetHostManager.createHostView(item.appWidgetId) ?: View(ctx)
                                             addView(
                                                 hostView,
@@ -2519,6 +2649,22 @@ fun HomeScreen(
             }
         }
 
+        // Edit individual shortcut label & custom icon dialog
+        editingShortcutTarget?.let { target ->
+            com.pocketlauncher.ui.components.EditShortcutDialog(
+                shortcut = target,
+                onSave = { customLabel, customPack, customDrawable ->
+                    onUpdateShortcutCustomization(
+                        target.id,
+                        customLabel,
+                        customPack,
+                        customDrawable
+                    )
+                },
+                onDismiss = { editingShortcutTarget = null }
+            )
+        }
+
         // Confirmation dialog for deleting a folder
         confirmDeleteFolder?.let { folderToDelete ->
             CompactDialog(
@@ -2631,6 +2777,7 @@ private fun PixelDock(
     onSlotLongPress: (slot: Int, app: AppInfo?) -> Unit,
     onDismissDockMenu: () -> Unit,
     onOpenOpposite: (AppInfo) -> Unit,
+    onLaunchNativeShortcut: (packageName: String, shortcutId: String) -> Unit = { _, _ -> },
     onRemoveDockSlot: (Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -2793,10 +2940,21 @@ private fun PixelDock(
                         }
 
                         if (dockMenuSlot == slot && app != null) {
+                            var nativeShortcuts by remember(app.packageName) {
+                                mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>>(emptyList())
+                            }
+                            LaunchedEffect(app.packageName) {
+                                nativeShortcuts = com.pocketlauncher.data.AppShortcutsManager
+                                    .loadShortcutsForPackage(context, app.packageName)
+                            }
                             ShortcutPopupMenu(
                                 appLabel = app.label,
                                 isSecondaryScreen = isSecondaryScreen,
                                 hasSecondaryDisplay = hasSecondaryDisplay,
+                                nativeShortcuts = nativeShortcuts,
+                                onLaunchShortcut = { sc ->
+                                    onLaunchNativeShortcut(sc.packageName, sc.id)
+                                },
                                 onOpenAppInfo = {
                                     val intent = Intent(
                                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS
@@ -2925,16 +3083,19 @@ private fun DockAppPickerDialog(
 
 @Composable
 private fun ShortcutGridIcon(
-    app: AppInfo,
+    app: AppInfo?,
     iconPackPackage: String?,
     materialBgColor: Int,
     packVersion: Int,
     iconSize: Dp,
     showLabel: Boolean,
-    labelColor: Color = Color.White
+    labelColor: Color = Color.White,
+    labelOverride: String? = null,
+    iconOverride: androidx.compose.ui.graphics.ImageBitmap? = null
 ) {
-    val iconBitmap = remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
-        IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
+    val resolvedLabel = labelOverride ?: app?.label.orEmpty()
+    val iconBitmap = iconOverride ?: remember(app?.componentKey, iconPackPackage, packVersion, materialBgColor) {
+        app?.let { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) }
     }
 
     Column(
@@ -2945,7 +3106,7 @@ private fun ShortcutGridIcon(
         if (iconBitmap != null) {
             Image(
                 bitmap = iconBitmap,
-                contentDescription = app.label,
+                contentDescription = resolvedLabel,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(iconSize)
             )
@@ -2959,7 +3120,7 @@ private fun ShortcutGridIcon(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Android,
-                    contentDescription = app.label,
+                    contentDescription = resolvedLabel,
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
@@ -2967,7 +3128,7 @@ private fun ShortcutGridIcon(
         if (showLabel) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = app.label,
+                text = resolvedLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = labelColor,
                 maxLines = 1,

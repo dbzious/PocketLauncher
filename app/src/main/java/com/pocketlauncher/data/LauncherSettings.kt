@@ -55,6 +55,7 @@ data class ScreenSettings(
     val dockPosition: DockPosition = DockPosition.BOTTOM,
     val dockIconCount: Int = 5,
     val dockBackgroundAlpha: Float = 0.56f,
+    val wallpaperDim: Float = 0f,
     val hiddenPackages: Set<String> = emptySet(),
     val categoryOrder: List<AppCategory> = AppCategory.entries,
     val hiddenCategories: Set<AppCategory> = emptySet()
@@ -169,6 +170,7 @@ object LauncherSettings {
             }.getOrDefault(DockPosition.BOTTOM),
             dockIconCount = sp.getInt("${prefix}_dock_count", 5).coerceIn(3, 7),
             dockBackgroundAlpha = sp.getFloat("${prefix}_dock_bg_alpha", 0.56f).coerceIn(0f, 1f),
+            wallpaperDim = sp.getFloat("${prefix}_wallpaper_dim", 0f).coerceIn(0f, 0.7f),
             hiddenPackages = (sp.getStringSet("${prefix}_hidden_pkgs", emptySet()) ?: emptySet()).toSet(),
             categoryOrder = parseCategoryOrder(sp.getString("${prefix}_category_order", null)),
             hiddenCategories = (sp.getStringSet("${prefix}_hidden_categories", emptySet()) ?: emptySet())
@@ -204,6 +206,7 @@ object LauncherSettings {
             .putString("${prefix}_dock_pos", settings.dockPosition.name)
             .putInt("${prefix}_dock_count", settings.dockIconCount)
             .putFloat("${prefix}_dock_bg_alpha", settings.dockBackgroundAlpha)
+            .putFloat("${prefix}_wallpaper_dim", settings.wallpaperDim)
             .putStringSet("${prefix}_hidden_pkgs", settings.hiddenPackages)
             .putString("${prefix}_category_order", settings.categoryOrder.joinToString(",") { it.name })
             .putStringSet("${prefix}_hidden_categories", settings.hiddenCategories.map { it.name }.toSet())

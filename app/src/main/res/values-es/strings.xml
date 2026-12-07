@@ -20,6 +20,9 @@
     <string name="action_delete">Eliminar</string>
     <string name="action_remove">Quitar</string>
     <string name="action_done">Listo</string>
+    <string name="action_add">Añadir</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_reset">Restablecer</string>
     <string name="action_apply_both">Aplicar a ambas</string>
     <string name="cd_back">Volver</string>
     <string name="cd_clear">Limpiar</string>
@@ -73,6 +76,14 @@
     <string name="menu_open_top_screen">Abrir arriba</string>
     <string name="menu_open_bottom_screen">Abrir abajo</string>
     <string name="menu_remove_icon">Quitar icono</string>
+    <string name="menu_edit_shortcut">Editar</string>
+    <string name="edit_shortcut_title">Editar acceso directo</string>
+    <string name="edit_shortcut_name_label">Nombre</string>
+    <string name="edit_shortcut_icon_label">Icono personalizado</string>
+    <string name="edit_shortcut_search_icons">Buscar iconos</string>
+    <string name="pin_shortcut_title">¿Añadir acceso directo al inicio?</string>
+    <string name="pin_widget_title">¿Añadir widget al inicio?</string>
+    <string name="pin_added_success">Añadido a la pantalla de inicio</string>
     <string name="menu_uninstall">Desinstalar</string>
     <string name="menu_add_to_home">Crear acceso directo</string>
     <string name="menu_hide_app">Ocultar app</string>
@@ -143,6 +154,13 @@
     <string name="settings_dynamic_colors_sub">Adaptar la paleta al fondo de pantalla</string>
     <string name="settings_haptic">Respuesta háptica</string>
     <string name="settings_haptic_sub">Vibrar al mantener pulsado y al encajar iconos</string>
+    <string name="settings_wallpaper_dim">Oscurecer fondo de pantalla</string>
+    <string name="settings_backup_title">Copia de seguridad</string>
+    <string name="settings_backup_export">Exportar copia</string>
+    <string name="settings_backup_import">Importar copia</string>
+    <string name="settings_backup_exported">Copia de seguridad exportada</string>
+    <string name="settings_backup_imported">Copia de seguridad restaurada</string>
+    <string name="settings_backup_failed">No se pudo procesar el archivo de copia</string>
 
     <string name="settings_secondary_connected">Pantalla secundaria conectada (%1$s)</string>
     <string name="settings_secondary_none">No se detecta segunda pantalla física</string>
@@ -195,4 +213,6 @@
     <string name="action_update_now">Actualizar</string>
     <string name="action_not_now">Ahora no</string>
     <string name="settings_version_format">Versión %1$s</string>
+    <string name="edit_shortcut_stock_icons">Iconos de fábrica</string>
+    <string name="edit_shortcut_suggestions">Sugerencias</string>
 </resources>

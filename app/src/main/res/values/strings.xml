@@ -20,6 +20,9 @@
     <string name="action_delete">Delete</string>
     <string name="action_remove">Remove</string>
     <string name="action_done">Done</string>
+    <string name="action_add">Add</string>
+    <string name="action_save">Save</string>
+    <string name="action_reset">Reset</string>
     <string name="action_apply_both">Apply to both</string>
     <string name="cd_back">Back</string>
     <string name="cd_clear">Clear</string>
@@ -73,6 +76,14 @@
     <string name="menu_open_top_screen">Open on top screen</string>
     <string name="menu_open_bottom_screen">Open on bottom screen</string>
     <string name="menu_remove_icon">Remove icon</string>
+    <string name="menu_edit_shortcut">Edit</string>
+    <string name="edit_shortcut_title">Edit shortcut</string>
+    <string name="edit_shortcut_name_label">Label</string>
+    <string name="edit_shortcut_icon_label">Custom icon</string>
+    <string name="edit_shortcut_search_icons">Search icons</string>
+    <string name="pin_shortcut_title">Add shortcut to Home?</string>
+    <string name="pin_widget_title">Add widget to Home?</string>
+    <string name="pin_added_success">Added to Home screen</string>
     <string name="menu_uninstall">Uninstall</string>
     <string name="menu_add_to_home">Add to Home</string>
     <string name="menu_hide_app">Hide app</string>
@@ -143,6 +154,13 @@
     <string name="settings_dynamic_colors_sub">Adapt palette to your wallpaper</string>
     <string name="settings_haptic">Haptic feedback</string>
     <string name="settings_haptic_sub">Vibrate on long press and icon snapping</string>
+    <string name="settings_wallpaper_dim">Wallpaper dim</string>
+    <string name="settings_backup_title">Backup &amp; restore</string>
+    <string name="settings_backup_export">Export backup</string>
+    <string name="settings_backup_import">Import backup</string>
+    <string name="settings_backup_exported">Backup exported</string>
+    <string name="settings_backup_imported">Backup restored</string>
+    <string name="settings_backup_failed">Could not process backup file</string>
 
     <string name="settings_secondary_connected">Secondary display connected (%1$s)</string>
     <string name="settings_secondary_none">No physical secondary display detected</string>
@@ -195,4 +213,6 @@
     <string name="action_update_now">Update</string>
     <string name="action_not_now">Not now</string>
     <string name="settings_version_format">Version %1$s</string>
+    <string name="edit_shortcut_stock_icons">Stock icons</string>
+    <string name="edit_shortcut_suggestions">Suggestions</string>
 </resources>

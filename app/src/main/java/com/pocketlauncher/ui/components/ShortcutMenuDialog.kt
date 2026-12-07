@@ -1,6 +1,10 @@
 package com.pocketlauncher.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.rounded.Shortcut
+import androidx.compose.material.icons.rounded.Edit
+import com.pocketlauncher.data.NativeAppShortcut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,6 +57,9 @@ fun ShortcutPopupMenu(
     appLabel: String,
     isSecondaryScreen: Boolean,
     hasSecondaryDisplay: Boolean,
+    nativeShortcuts: List<NativeAppShortcut> = emptyList(),
+    onLaunchShortcut: (NativeAppShortcut) -> Unit = {},
+    onEditShortcut: (() -> Unit)? = null,
     onOpenAppInfo: () -> Unit,
     onOpenOppositeScreen: () -> Unit,
     onRemoveShortcut: () -> Unit,
@@ -141,6 +148,21 @@ fun ShortcutPopupMenu(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
 
+                if (nativeShortcuts.isNotEmpty()) {
+                    nativeShortcuts.forEach { sc ->
+                        NativeShortcutRow(
+                            shortcut = sc,
+                            onClick = {
+                                onLaunchShortcut(sc)
+                                onDismiss()
+                            }
+                        )
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                }
+
                 if (hasSecondaryDisplay) {
                     MenuActionRow(
                         icon = if (isSecondaryScreen) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
@@ -148,6 +170,18 @@ fun ShortcutPopupMenu(
                         tint = MaterialTheme.colorScheme.primary,
                         onClick = {
                             onOpenOppositeScreen()
+                            onDismiss()
+                        }
+                    )
+                }
+
+                if (onEditShortcut != null) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.Edit,
+                        label = stringResource(R.string.menu_edit_shortcut),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onEditShortcut()
                             onDismiss()
                         }
                     )
@@ -207,12 +241,51 @@ private fun MenuActionRow(
 }
 
 @Composable
+private fun NativeShortcutRow(
+    shortcut: NativeAppShortcut,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (shortcut.icon != null) {
+            Image(
+                bitmap = shortcut.icon,
+                contentDescription = shortcut.label,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Shortcut,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Text(
+            text = shortcut.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 fun DrawerAppPopupMenu(
     anchorRect: IntRect,
     appLabel: String,
     isSystemApp: Boolean,
     isSecondaryScreen: Boolean,
     hasSecondaryDisplay: Boolean,
+    nativeShortcuts: List<NativeAppShortcut> = emptyList(),
+    onLaunchShortcut: (NativeAppShortcut) -> Unit = {},
     onOpenAppInfo: () -> Unit,
     onCreateShortcut: () -> Unit,
     onOpenOppositeScreen: () -> Unit,
@@ -300,6 +373,21 @@ fun DrawerAppPopupMenu(
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
+
+                if (nativeShortcuts.isNotEmpty()) {
+                    nativeShortcuts.forEach { sc ->
+                        NativeShortcutRow(
+                            shortcut = sc,
+                            onClick = {
+                                onLaunchShortcut(sc)
+                                onDismiss()
+                            }
+                        )
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                }
 
                 MenuActionRow(
                     icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
