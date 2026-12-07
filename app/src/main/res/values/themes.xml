@@ -1,3 +1,7 @@
 <resources>
-    <style name="Theme.PocketLauncher" parent="android:Theme.DeviceDefault.Wallpaper.NoTitleBar" />
+    <style name="Theme.PocketLauncher" parent="android:Theme.DeviceDefault.Wallpaper.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>
