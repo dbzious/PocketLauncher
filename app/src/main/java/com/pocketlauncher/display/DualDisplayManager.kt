@@ -25,7 +25,7 @@ class DualDisplayManager(private val context: Context) {
     private val displayManager =
         context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
 
-    private val _displayState = MutableStateFlow(readDisplays())
+    private val _displayState = MutableStateFlow(readDisplays().also { updateGlobalFlag(it) })
     val displayState: StateFlow<DisplayState> = _displayState.asStateFlow()
 
     private val listener = object : DisplayManager.DisplayListener {
@@ -44,7 +44,19 @@ class DualDisplayManager(private val context: Context) {
     }
 
     fun refresh() {
-        _displayState.value = readDisplays()
+        val state = readDisplays()
+        _displayState.value = state
+        updateGlobalFlag(state)
+    }
+
+    companion object {
+        private val _hasDualDisplay = MutableStateFlow(false)
+        val hasDualDisplay: StateFlow<Boolean> = _hasDualDisplay.asStateFlow()
+        val isDualDisplayHardware: Boolean get() = _hasDualDisplay.value
+
+        private fun updateGlobalFlag(state: DisplayState) {
+            _hasDualDisplay.value = state.hasSecondaryDisplay
+        }
     }
 
     private fun readDisplays(): DisplayState {
@@ -67,7 +79,11 @@ class DualDisplayManager(private val context: Context) {
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_SECONDARY_HOME)
                 setPackage(context.packageName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                )
             }
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
             context.startActivity(intent, options.toBundle())

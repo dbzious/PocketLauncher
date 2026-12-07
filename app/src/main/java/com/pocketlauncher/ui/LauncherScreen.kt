@@ -16,6 +16,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -49,6 +50,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -171,16 +173,22 @@ fun LauncherScreen(
         else apps.filter { it.category != AppCategory.SYSTEM }
     }
 
+    val isDualScreenActive = prefs.isDualScreenActive(displayState.hasSecondaryDisplay)
+
     val defaultTargetDisplayId = if (isSecondaryScreen) {
         displayState.secondaryDisplayId ?: displayState.primaryDisplayId
     } else {
         displayState.primaryDisplayId
     }
 
-    val oppositeDisplayId = if (isSecondaryScreen) {
-        displayState.primaryDisplayId
+    val oppositeDisplayId = if (isDualScreenActive) {
+        if (isSecondaryScreen) {
+            displayState.primaryDisplayId
+        } else {
+            displayState.secondaryDisplayId
+        }
     } else {
-        displayState.secondaryDisplayId
+        null
     }
 
     BackHandler(enabled = true) {
@@ -234,9 +242,52 @@ fun LauncherScreen(
     val drawerGamepadDispatcher = remember { GamepadDispatcher() }
     val settingsGamepadDispatcher = remember { GamepadDispatcher() }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    var lastStickShortcutMs by remember { mutableStateOf(0L) }
 
     gamepadDispatcher?.handler = { action ->
         when {
+            action == GamepadAction.BUTTON_R3 -> {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastStickShortcutMs < 1400L) {
+                    true
+                } else {
+                    val targetKey = prefs.r3ShortcutComponent
+                    val app = targetKey?.let { key -> apps.firstOrNull { it.componentKey == key } }
+                    if (app != null) {
+                        lastStickShortcutMs = now
+                        val targetDisplayId = if (isDualScreenActive && prefs.r3ShortcutSecondary) {
+                            displayState.secondaryDisplayId ?: displayState.primaryDisplayId
+                        } else {
+                            displayState.primaryDisplayId
+                        }
+                        onLaunchOnDisplay(app, targetDisplayId)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+            action == GamepadAction.BUTTON_L3 -> {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastStickShortcutMs < 1400L) {
+                    true
+                } else {
+                    val targetKey = prefs.l3ShortcutComponent
+                    val app = targetKey?.let { key -> apps.firstOrNull { it.componentKey == key } }
+                    if (app != null) {
+                        lastStickShortcutMs = now
+                        val targetDisplayId = if (isDualScreenActive && prefs.l3ShortcutSecondary) {
+                            displayState.secondaryDisplayId ?: displayState.primaryDisplayId
+                        } else {
+                            displayState.primaryDisplayId
+                        }
+                        onLaunchOnDisplay(app, targetDisplayId)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
             !isSecondaryScreen && pendingUpdate != null -> {
                 when (action) {
                     GamepadAction.BUTTON_B -> {
@@ -302,8 +353,18 @@ fun LauncherScreen(
         }
     }
 
+    val isFullOverlayOpen = showSettings ||
+        (showDrawer && externalDraggedApp == null) ||
+        (showWidgetPicker && externalDraggedWidget == null)
+
+    val homeAlpha by animateFloatAsState(
+        targetValue = if (isFullOverlayOpen) 0f else 1f,
+        animationSpec = tween(180),
+        label = "home_alpha"
+    )
+
     val homeBlurDp by animateDpAsState(
-        targetValue = if (showSettings || (showDrawer && externalDraggedApp == null)) 6.dp else 0.dp,
+        targetValue = if (isFullOverlayOpen) 6.dp else 0.dp,
         animationSpec = tween(200),
         label = "home_blur"
     )
@@ -311,11 +372,15 @@ fun LauncherScreen(
     Box(modifier = modifier.fillMaxSize()) {
 
         HomeScreen(
-            modifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && homeBlurDp > 0.dp) {
-                Modifier.blur(homeBlurDp)
-            } else {
-                Modifier
-            },
+            modifier = Modifier
+                .graphicsLayer { alpha = homeAlpha }
+                .then(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && homeBlurDp > 0.dp) {
+                        Modifier.blur(homeBlurDp)
+                    } else {
+                        Modifier
+                    }
+                ),
             apps = apps,
             homeItems = homeItems,
             dockItems = dockItems,
@@ -324,6 +389,8 @@ fun LauncherScreen(
             screenSettings = screenSettings,
             hapticEnabled = prefs.hapticEnabled,
             displayState = displayState,
+            isDualScreenActive = isDualScreenActive,
+            iconSwipeGesturesEnabled = prefs.iconSwipeGesturesEnabled,
             widgetHostManager = widgetHostManager,
             isSecondaryScreen = isSecondaryScreen,
             isPreviewMode = isPreviewMode,
@@ -337,7 +404,9 @@ fun LauncherScreen(
             onGroupIntoFolder = onGroupIntoFolder,
             onLaunchApp = { app -> onLaunchOnDisplay(app, defaultTargetDisplayId) },
             onLaunchOppositeScreen = { app ->
-                onLaunchOnDisplay(app, oppositeDisplayId)
+                if (isDualScreenActive && oppositeDisplayId != null) {
+                    onLaunchOnDisplay(app, oppositeDisplayId)
+                }
             },
             onRequestAddWidget = { _, _, _ ->
                 widgetPickerClosedByDrag = false
@@ -376,7 +445,7 @@ fun LauncherScreen(
         )
 
         AnimatedVisibility(
-            visible = showDrawer,
+            visible = showDrawer && !showSettings,
             enter = slideInVertically(
                 animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                 initialOffsetY = { it }
@@ -393,9 +462,14 @@ fun LauncherScreen(
             AppDrawerScreen(
                 apps = drawerApps,
                 screenSettings = screenSettings,
+                isDualScreenActive = isDualScreenActive,
                 isDraggingAppOut = externalDraggedApp != null || drawerClosedByDrag,
                 onLaunchApp = { app -> onLaunchOnDisplay(app, defaultTargetDisplayId) },
-                onLaunchOppositeScreen = { app -> onLaunchOnDisplay(app, oppositeDisplayId) },
+                onLaunchOppositeScreen = { app ->
+                    if (isDualScreenActive && oppositeDisplayId != null) {
+                        onLaunchOnDisplay(app, oppositeDisplayId)
+                    }
+                },
                 onAppLongClick = { app, rect -> drawerMenuTarget = app to rect },
                 onDragAppOutStart = { app, rootPos ->
                     drawerMenuTarget = null
@@ -576,7 +650,7 @@ fun LauncherScreen(
                 appLabel = app.label,
                 isSystemApp = app.isSystemApp,
                 isSecondaryScreen = isSecondaryScreen,
-                hasSecondaryDisplay = displayState.hasSecondaryDisplay,
+                hasSecondaryDisplay = isDualScreenActive,
                 onOpenAppInfo = {
                     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                         data = Uri.fromParts("package", app.packageName, null)

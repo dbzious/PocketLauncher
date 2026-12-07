@@ -88,7 +88,7 @@ PocketLauncher is fully navigable with physical console controls (can be toggled
 
 ## Compatibility
 
-- **Android 13+** (tested on **Retroid Pocket** dual-screen hardware / Android 16)
+- **Android 12+** (tested on **Retroid Pocket** dual-screen hardware / Android 16 and single-screen Android 12 handhelds)
 
 ---
 

@@ -5,6 +5,7 @@
     <!-- Initial & onboarding dialogs -->
     <string name="default_home_dialog_title">Welcome to PocketLauncher</string>
     <string name="default_home_dialog_message">Would you like to set it as your default launcher for full dual-screen support?</string>
+    <string name="default_home_dialog_message_single">Would you like to set PocketLauncher as your default launcher?</string>
     <string name="default_home_dialog_confirm">Set as default</string>
     <string name="default_home_dialog_dismiss">Not now</string>
 
@@ -122,6 +123,8 @@
     <string name="settings_dock_alpha">Dock background transparency</string>
     <string name="settings_dock_invisible">Invisible</string>
     <string name="settings_dock_opaque">Opaque</string>
+    <string name="settings_icon_swipe_gestures">Icon swipe gestures</string>
+    <string name="settings_icon_swipe_gestures_sub">Swipe an icon up on bottom screen or down on top screen to open it on the opposite screen</string>
 
     <string name="settings_drawer_columns">Drawer columns</string>
     <string name="settings_show_categories">Show categories</string>
@@ -143,6 +146,16 @@
 
     <string name="settings_secondary_connected">Secondary display connected (%1$s)</string>
     <string name="settings_secondary_none">No physical secondary display detected</string>
+    <string name="settings_dual_screen_mode">Dual-screen mode</string>
+    <string name="settings_dual_screen_mode_on">Using both screens (%1$s)</string>
+    <string name="settings_dual_screen_mode_off">Single-screen mode active</string>
+    <string name="settings_r3_shortcut">R3 quick launch</string>
+    <string name="settings_l3_shortcut">L3 quick launch</string>
+    <string name="settings_top_screen">Top screen</string>
+    <string name="settings_bottom_screen">Bottom screen</string>
+    <string name="settings_shortcut_screen_sub">%1$s · %2$s</string>
+    <string name="settings_shortcut_none">None</string>
+    <string name="settings_choose_app">Choose app</string>
     <string name="settings_choose_default_launcher">Choose default launcher</string>
     <string name="settings_auto_updates">Automatic updates</string>
     <string name="settings_auto_updates_sub">Check GitHub Releases once a day</string>
@@ -169,6 +182,8 @@
     <string name="legend_desc_start">Open context menu on focused item</string>
     <string name="legend_key_select">Select</string>
     <string name="legend_desc_select">Toggle UI Edit Mode (Home)</string>
+    <string name="legend_key_l3_r3">L3 / R3</string>
+    <string name="legend_desc_l3_r3">Quick-launch assigned apps</string>
     <string name="settings_check_updates">Check for updates</string>
     <string name="settings_checking_updates">Checking…</string>
     <string name="update_up_to_date">You are already on the latest version</string>

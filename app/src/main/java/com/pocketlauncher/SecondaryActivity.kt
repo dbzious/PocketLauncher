@@ -1,5 +1,6 @@
 package com.pocketlauncher
 
+import android.app.ActivityManager
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Build
@@ -11,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,14 +67,27 @@ class SecondaryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        excludeTaskFromRecents()
 
         dualDisplayManager = DualDisplayManager(applicationContext)
-        widgetHostManager = WidgetHostManager(applicationContext, WIDGET_HOST_ID)
+        widgetHostManager = WidgetHostManager(applicationContext, WIDGET_HOST_ID).also {
+            it.startListening()
+        }
         LauncherSettings.load(applicationContext)
+        if (!LauncherSettings.prefs.value.dualScreenModeEnabled) {
+            finish()
+            return
+        }
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
 
         setContent {
             val prefs by LauncherSettings.prefs.collectAsState()
+
+            LaunchedEffect(prefs.dualScreenModeEnabled) {
+                if (!prefs.dualScreenModeEnabled) {
+                    finish()
+                }
+            }
 
             PocketLauncherTheme(dynamicColor = prefs.useDynamicColors) {
                 val apps by AppRepository.apps.collectAsState()
@@ -400,6 +415,7 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     @Deprecated("Required for AppWidgetHost configuration flow")
+    @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_CONFIGURE_WIDGET) {
@@ -454,9 +470,17 @@ class SecondaryActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
+    private fun excludeTaskFromRecents() {
+        runCatching {
+            val am = getSystemService(ActivityManager::class.java)
+            am?.appTasks?.forEach { it.setExcludeFromRecents(true) }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        excludeTaskFromRecents()
         homePressTick++
         disableTransitionAnimations()
     }
@@ -473,15 +497,17 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         disableTransitionAnimations()
         dualDisplayManager.startListening()
-        widgetHostManager.startListening()
+        widgetHostManager.refreshActiveWidgets()
     }
 
     override fun onResume() {
         super.onResume()
+        excludeTaskFromRecents()
         lifecycleScope.launch {
-            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = false)
+            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
         }
     }
 
@@ -490,6 +516,11 @@ class SecondaryActivity : ComponentActivity() {
         gamepadInputHandler.cancelPending()
         dualDisplayManager.stopListening()
         widgetHostManager.stopListening()
+    }
+
+    override fun onDestroy() {
+        AppRepository.unregisterDisplayActivity(this)
+        super.onDestroy()
     }
 
     companion object {

@@ -65,6 +65,12 @@ data class ScreenSettings(
 @Immutable
 data class LauncherPrefs(
     val syncScreens: Boolean = true,
+    val dualScreenModeEnabled: Boolean = true,
+    val iconSwipeGesturesEnabled: Boolean = true,
+    val r3ShortcutComponent: String? = null,
+    val r3ShortcutSecondary: Boolean = false,
+    val l3ShortcutComponent: String? = null,
+    val l3ShortcutSecondary: Boolean = true,
     val hapticEnabled: Boolean = true,
     val useDynamicColors: Boolean = true,
     val autoCheckUpdates: Boolean = true,
@@ -77,11 +83,21 @@ data class LauncherPrefs(
     fun forScreen(isSecondary: Boolean): ScreenSettings {
         return if (isSecondary) secondary else primary
     }
+
+    fun isDualScreenActive(
+        hasHardwareDualScreen: Boolean = com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
+    ): Boolean = hasHardwareDualScreen && dualScreenModeEnabled
 }
 
 object LauncherSettings {
     private const val PREFS_NAME = "pocket_launcher_settings"
     private const val KEY_SYNC_SCREENS = "sync_screens"
+    private const val KEY_DUAL_SCREEN_MODE = "dual_screen_mode_enabled"
+    private const val KEY_ICON_SWIPE_GESTURES = "icon_swipe_gestures_enabled"
+    private const val KEY_R3_SHORTCUT = "r3_shortcut_component"
+    private const val KEY_R3_SHORTCUT_SECONDARY = "r3_shortcut_secondary"
+    private const val KEY_L3_SHORTCUT = "l3_shortcut_component"
+    private const val KEY_L3_SHORTCUT_SECONDARY = "l3_shortcut_secondary"
     private const val KEY_HAPTIC = "haptic_enabled"
     private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
     private const val KEY_AUTO_UPDATES = "auto_check_updates"
@@ -96,6 +112,12 @@ object LauncherSettings {
     fun load(context: Context) {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val sync = sp.getBoolean(KEY_SYNC_SCREENS, true)
+        val dualScreenMode = sp.getBoolean(KEY_DUAL_SCREEN_MODE, true)
+        val iconSwipeGestures = sp.getBoolean(KEY_ICON_SWIPE_GESTURES, true)
+        val r3Shortcut = sp.getString(KEY_R3_SHORTCUT, null)?.takeIf { it.isNotBlank() }
+        val r3Secondary = sp.getBoolean(KEY_R3_SHORTCUT_SECONDARY, false)
+        val l3Shortcut = sp.getString(KEY_L3_SHORTCUT, null)?.takeIf { it.isNotBlank() }
+        val l3Secondary = sp.getBoolean(KEY_L3_SHORTCUT_SECONDARY, true)
         val haptic = sp.getBoolean(KEY_HAPTIC, true)
         val dynamicColors = sp.getBoolean(KEY_DYNAMIC_COLORS, true)
         val autoUpdates = sp.getBoolean(KEY_AUTO_UPDATES, true)
@@ -106,6 +128,12 @@ object LauncherSettings {
         val secondary = loadScreen(sp, "secondary")
         _prefs.value = LauncherPrefs(
             syncScreens = sync,
+            dualScreenModeEnabled = dualScreenMode,
+            iconSwipeGesturesEnabled = iconSwipeGestures,
+            r3ShortcutComponent = r3Shortcut,
+            r3ShortcutSecondary = r3Secondary,
+            l3ShortcutComponent = l3Shortcut,
+            l3ShortcutSecondary = l3Secondary,
             hapticEnabled = haptic,
             useDynamicColors = dynamicColors,
             autoCheckUpdates = autoUpdates,
@@ -187,6 +215,54 @@ object LauncherSettings {
         _prefs.value = current.copy(syncScreens = sync)
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         sp.edit().putBoolean(KEY_SYNC_SCREENS, sync).apply()
+    }
+
+    fun setDualScreenModeEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(dualScreenModeEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DUAL_SCREEN_MODE, enabled)
+            .apply()
+    }
+
+    fun setIconSwipeGesturesEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(iconSwipeGesturesEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ICON_SWIPE_GESTURES, enabled)
+            .apply()
+    }
+
+    fun setR3ShortcutComponent(context: Context, componentKey: String?) {
+        _prefs.value = _prefs.value.copy(r3ShortcutComponent = componentKey)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_R3_SHORTCUT, componentKey)
+            .apply()
+    }
+
+    fun setR3ShortcutSecondary(context: Context, secondary: Boolean) {
+        _prefs.value = _prefs.value.copy(r3ShortcutSecondary = secondary)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_R3_SHORTCUT_SECONDARY, secondary)
+            .apply()
+    }
+
+    fun setL3ShortcutComponent(context: Context, componentKey: String?) {
+        _prefs.value = _prefs.value.copy(l3ShortcutComponent = componentKey)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_L3_SHORTCUT, componentKey)
+            .apply()
+    }
+
+    fun setL3ShortcutSecondary(context: Context, secondary: Boolean) {
+        _prefs.value = _prefs.value.copy(l3ShortcutSecondary = secondary)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_L3_SHORTCUT_SECONDARY, secondary)
+            .apply()
     }
 
     fun setHapticEnabled(context: Context, enabled: Boolean) {

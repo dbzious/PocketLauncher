@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.pocketlauncher.data.GridConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 import kotlin.math.ceil
 import kotlin.math.hypot
 
@@ -51,9 +52,23 @@ class WidgetHostManager(
 ) {
     val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(context)
     val appWidgetHost: AppWidgetHost = AppWidgetHost(context.applicationContext, hostId)
+    private val activeHostViews = mutableListOf<WeakReference<AppWidgetHostView>>()
 
     fun startListening() {
         runCatching { appWidgetHost.startListening() }
+    }
+
+    fun refreshActiveWidgets() {
+        startListening()
+        val iterator = activeHostViews.iterator()
+        while (iterator.hasNext()) {
+            val view = iterator.next().get()
+            if (view == null) {
+                iterator.remove()
+            } else {
+                (view.parent as? WidgetTouchContainer)?.refreshWidget()
+            }
+        }
     }
 
     fun stopListening() {
@@ -107,6 +122,17 @@ class WidgetHostManager(
         val info = getProviderInfo(appWidgetId) ?: return null
         return appWidgetHost.createView(context.applicationContext, appWidgetId, info).apply {
             setAppWidget(appWidgetId, info)
+            setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
+                override fun onChildViewAdded(parent: android.view.View?, child: android.view.View?) {
+                    (this@apply.parent as? WidgetTouchContainer)?.scheduleRelayout()
+                }
+
+                override fun onChildViewRemoved(parent: android.view.View?, child: android.view.View?) {
+                    (this@apply.parent as? WidgetTouchContainer)?.scheduleRelayout()
+                }
+            })
+            activeHostViews.removeAll { it.get() == null || it.get()?.appWidgetId == appWidgetId }
+            activeHostViews.add(WeakReference(this))
         }
     }
 
@@ -230,23 +256,56 @@ class WidgetTouchContainer(
             Bundle(),
             listOf(SizeF(widthDp.toFloat(), heightDp.toFloat()))
         )
-        requestLayout()
+        scheduleRelayout()
+    }
+
+    fun refreshWidget() {
+        val host = getChildAt(0) as? AppWidgetHostView ?: return
+        val size = lastSizeDp
+        if (size != null) {
+            runCatching {
+                host.updateAppWidgetSize(
+                    Bundle(),
+                    listOf(SizeF(size.first.toFloat(), size.second.toFloat()))
+                )
+            }
+        }
+        scheduleRelayout()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        scheduleRelayout()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) {
+            scheduleRelayout()
+        }
+    }
+
+    fun scheduleRelayout() {
+        if (pendingRelayout) return
+        pendingRelayout = true
+        post {
+            pendingRelayout = false
+            if (isAttachedToWindow && width > 0 && height > 0) {
+                measure(
+                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+                )
+                layout(left, top, right, bottom)
+                invalidate()
+                getChildAt(0)?.invalidate()
+            }
+        }
     }
 
     override fun requestLayout() {
         super.requestLayout()
-        if (!pendingRelayout && isAttachedToWindow && width > 0 && height > 0) {
-            pendingRelayout = true
-            post {
-                pendingRelayout = false
-                if (isAttachedToWindow && width > 0 && height > 0) {
-                    measure(
-                        MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                        MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
-                    )
-                    layout(left, top, right, bottom)
-                }
-            }
+        if (isAttachedToWindow && width > 0 && height > 0) {
+            scheduleRelayout()
         }
     }
 
