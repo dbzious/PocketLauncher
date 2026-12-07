@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.pocketlauncher"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.pocketlauncher"
-        minSdk = 28
-        targetSdk = 35
+        minSdk = 33
+        targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.1"
     }
 
     buildTypes {
@@ -51,5 +51,6 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
+    implementation(libs.androidx.recyclerview)
     debugImplementation(libs.androidx.ui.tooling)
 }
