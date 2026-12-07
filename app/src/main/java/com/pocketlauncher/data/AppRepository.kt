@@ -5,7 +5,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -20,20 +19,21 @@ import kotlinx.coroutines.withContext
 
 object AppRepository {
 
-    private const val PREFS_NAME = "pocket_launcher_prefs"
-    private const val KEY_FAVORITES = "favorite_packages"
+    private const val ICON_SIZE_PX = 112
 
     private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
 
-    private val _favoritePackages = MutableStateFlow<Set<String>>(emptySet())
-    val favoritePackages: StateFlow<Set<String>> = _favoritePackages.asStateFlow()
+    private val frontendOrToolKeywords = listOf(
+        "es-de", "daijisho", "pegasus", "beacon", "launchbox", "resetcollection"
+    )
 
-    private val emulatorOrGameKeywords = listOf(
+    private val emulatorKeywords = listOf(
         "retroarch", "dolphin", "ppsspp", "citra", "lime3ds", "azahar",
-        "duckstation", "nethersx2", "aethersx2", "yuzu", "sudachi", "ryujinx",
-        "melonds", "drastic", "cemu", "winlator", "daijisho", "es-de",
-        "pegasus", "mupen", "redream", "flycast", "vita3k", "rpcs3", "scummvm"
+        "duckstation", "nethersx2", "aethersx2", "armsx2", "yuzu", "sudachi",
+        "ryujinx", "melonds", "drastic", "cemu", "winlator", "mupen",
+        "redream", "flycast", "vita3k", "rpcs3", "scummvm", "lemuroid",
+        "citron", "eden", "pcsx2", "snes9x", "myboy", "pizza", "droiddeck"
     )
 
     private val internetKeywords = listOf(
@@ -46,25 +46,13 @@ object AppRepository {
         "gallery", "photos", "netflix", "tidal", "soundcloud"
     )
 
-    fun loadFavorites(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet()
-        _favoritePackages.value = saved.toSet()
-    }
-
-    fun toggleFavorite(context: Context, packageName: String) {
-        val updated = _favoritePackages.value.toMutableSet()
-        if (!updated.add(packageName)) {
-            updated.remove(packageName)
-        }
-        _favoritePackages.value = updated
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putStringSet(KEY_FAVORITES, updated)
-            .apply()
-    }
-
-    suspend fun loadApps(context: Context) {
+    suspend fun loadAppsIfNeeded(
+        context: Context,
+        forceRefresh: Boolean = false,
+        changedPackage: String? = null
+    ) {
+        if (!forceRefresh && _apps.value.isNotEmpty()) return
+        val existingByComponent = _apps.value.associateBy { it.componentKey }
         val loaded = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val intent = Intent(Intent.ACTION_MAIN, null).apply {
@@ -76,26 +64,38 @@ object AppRepository {
                 .filter { it.activityInfo.packageName != context.packageName }
                 .map { resolveInfo ->
                     val activityInfo = resolveInfo.activityInfo
+                    val pkg = activityInfo.packageName
+                    val componentKey = "$pkg/${activityInfo.name}"
+                    val cached = existingByComponent[componentKey]
+                    if (cached != null && pkg != changedPackage) {
+                        return@map cached
+                    }
+
                     val appInfo = activityInfo.applicationInfo
                     val label = resolveInfo.loadLabel(pm).toString()
-                    val pkg = activityInfo.packageName
                     val iconBitmap = runCatching {
                         drawableToImageBitmap(resolveInfo.loadIcon(pm))
                     }.getOrNull()
 
+                    val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                     AppInfo(
                         label = label,
                         packageName = pkg,
                         activityName = activityInfo.name,
                         category = classifyApp(pkg, label, appInfo),
-                        icon = iconBitmap
+                        icon = iconBitmap,
+                        isSystemApp = isSystem
                     )
                 }
                 .distinctBy { it.componentKey }
                 .sortedBy { it.label.lowercase() }
                 .toList()
         }
-        _apps.value = loaded
+        val oldKeys = _apps.value.map { it.componentKey }
+        val newKeys = loaded.map { it.componentKey }
+        if (oldKeys != newKeys || changedPackage != null || _apps.value.isEmpty()) {
+            _apps.value = loaded
+        }
     }
 
     fun launchApp(context: Context, app: AppInfo, targetDisplayId: Int? = null): Result<Unit> {
@@ -122,8 +122,11 @@ object AppRepository {
         val lowerPkg = packageName.lowercase()
         val lowerLabel = label.lowercase()
 
-        if (emulatorOrGameKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }) {
-            return AppCategory.GAMES
+        if (frontendOrToolKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }) {
+            return AppCategory.TOOLS
+        }
+        if (emulatorKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }) {
+            return AppCategory.EMULATORS
         }
         if (internetKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }) {
             return AppCategory.INTERNET
@@ -148,17 +151,16 @@ object AppRepository {
         }
     }
 
-    private fun drawableToImageBitmap(drawable: Drawable, sizePx: Int = 128): ImageBitmap {
+    private fun drawableToImageBitmap(drawable: Drawable): ImageBitmap {
         if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            return drawable.bitmap.asImageBitmap()
+            val src = drawable.bitmap
+            if (src.width <= ICON_SIZE_PX && src.height <= ICON_SIZE_PX) {
+                return src.asImageBitmap()
+            }
+            val scaled = Bitmap.createScaledBitmap(src, ICON_SIZE_PX, ICON_SIZE_PX, true)
+            return scaled.asImageBitmap()
         }
-        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: sizePx
-        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: sizePx
-        val bitmap = Bitmap.createBitmap(
-            width.coerceAtMost(sizePx),
-            height.coerceAtMost(sizePx),
-            Bitmap.Config.ARGB_8888
-        )
+        val bitmap = Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)
