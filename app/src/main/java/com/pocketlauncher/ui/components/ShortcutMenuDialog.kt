@@ -1,0 +1,611 @@
+package com.pocketlauncher.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.TabletAndroid
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import com.pocketlauncher.R
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+
+@Composable
+fun ShortcutPopupMenu(
+    appLabel: String,
+    isSecondaryScreen: Boolean,
+    hasSecondaryDisplay: Boolean,
+    onOpenAppInfo: () -> Unit,
+    onOpenOppositeScreen: () -> Unit,
+    onRemoveShortcut: () -> Unit,
+    onUninstallApp: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val positionProvider = remember {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val spaceBelow = windowSize.height - anchorBounds.bottom
+                val spaceAbove = anchorBounds.top
+                val showBelow =
+                    spaceBelow >= popupContentSize.height || spaceBelow >= spaceAbove
+
+                val y = if (showBelow) {
+                    anchorBounds.bottom.coerceAtMost(
+                        (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+                    )
+                } else {
+                    (anchorBounds.top - popupContentSize.height).coerceAtLeast(0)
+                }
+
+                val alignLeft = anchorBounds.left + popupContentSize.width <= windowSize.width
+                val x = if (alignLeft) {
+                    anchorBounds.left.coerceAtLeast(0)
+                } else {
+                    (anchorBounds.right - popupContentSize.width).coerceAtLeast(0)
+                }
+
+                return IntOffset(x, y)
+            }
+        }
+    }
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier.width(248.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Header: App Name + Info (i) icon
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = appLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            onOpenAppInfo()
+                            onDismiss()
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.cd_app_info),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+
+                if (hasSecondaryDisplay) {
+                    MenuActionRow(
+                        icon = if (isSecondaryScreen) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
+                        label = stringResource(if (isSecondaryScreen) R.string.menu_open_top_screen else R.string.menu_open_bottom_screen),
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            onOpenOppositeScreen()
+                            onDismiss()
+                        }
+                    )
+                }
+
+                MenuActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = stringResource(R.string.menu_remove_icon),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = {
+                        onRemoveShortcut()
+                        onDismiss()
+                    }
+                )
+
+                MenuActionRow(
+                    icon = Icons.Rounded.DeleteForever,
+                    label = stringResource(R.string.menu_uninstall),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = {
+                        onUninstallApp()
+                        onDismiss()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(19.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = tint
+        )
+    }
+}
+
+@Composable
+fun DrawerAppPopupMenu(
+    anchorRect: IntRect,
+    appLabel: String,
+    isSystemApp: Boolean,
+    isSecondaryScreen: Boolean,
+    hasSecondaryDisplay: Boolean,
+    onOpenAppInfo: () -> Unit,
+    onCreateShortcut: () -> Unit,
+    onOpenOppositeScreen: () -> Unit,
+    onUninstallApp: () -> Unit,
+    onHideApp: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val positionProvider = remember(anchorRect) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val spaceBelow = windowSize.height - anchorRect.bottom
+                val spaceAbove = anchorRect.top
+                val showBelow =
+                    spaceBelow >= popupContentSize.height || spaceBelow >= spaceAbove
+
+                val y = if (showBelow) {
+                    anchorRect.bottom.coerceAtMost(
+                        (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+                    )
+                } else {
+                    (anchorRect.top - popupContentSize.height).coerceAtLeast(0)
+                }
+
+                val alignLeft = anchorRect.left + popupContentSize.width <= windowSize.width
+                val x = if (alignLeft) {
+                    anchorRect.left.coerceAtLeast(0)
+                } else {
+                    (anchorRect.right - popupContentSize.width).coerceAtLeast(0)
+                }
+
+                return IntOffset(x, y)
+            }
+        }
+    }
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier.width(248.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = appLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            onOpenAppInfo()
+                            onDismiss()
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.cd_app_info),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+
+                MenuActionRow(
+                    icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
+                    label = stringResource(R.string.menu_add_to_home),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = {
+                        onCreateShortcut()
+                        onDismiss()
+                    }
+                )
+
+                if (hasSecondaryDisplay) {
+                    MenuActionRow(
+                        icon = if (isSecondaryScreen) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
+                        label = stringResource(if (isSecondaryScreen) R.string.menu_open_top_screen else R.string.menu_open_bottom_screen),
+                        tint = MaterialTheme.colorScheme.primary,
+                        onClick = {
+                            onOpenOppositeScreen()
+                            onDismiss()
+                        }
+                    )
+                }
+
+                if (isSystemApp) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.VisibilityOff,
+                        label = stringResource(R.string.menu_hide_app),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onHideApp()
+                            onDismiss()
+                        }
+                    )
+                } else {
+                    MenuActionRow(
+                        icon = Icons.Rounded.DeleteForever,
+                        label = stringResource(R.string.menu_uninstall),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            onUninstallApp()
+                            onDismiss()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FolderPopupMenu(
+    folderTitle: String,
+    onDeleteFolder: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val positionProvider = rememberAnchoredPositionProvider()
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier.width(232.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = folderTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+                MenuActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = stringResource(R.string.menu_delete_folder),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = {
+                        onDeleteFolder()
+                        onDismiss()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun WidgetPopupMenu(
+    widgetTitle: String,
+    onOpenAppInfo: () -> Unit,
+    onResizeWidget: () -> Unit,
+    onDeleteWidget: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val positionProvider = rememberAnchoredPositionProvider()
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier.width(240.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = widgetTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            onOpenAppInfo()
+                            onDismiss()
+                        },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = stringResource(R.string.cd_app_info),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+                MenuActionRow(
+                    icon = Icons.Rounded.OpenInFull,
+                    label = stringResource(R.string.menu_resize),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = {
+                        onResizeWidget()
+                        onDismiss()
+                    }
+                )
+                MenuActionRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = stringResource(R.string.menu_remove_widget),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = {
+                        onDeleteWidget()
+                        onDismiss()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EmptyCellPopupMenu(
+    screenTitle: String,
+    canDeletePage: Boolean,
+    showSecondaryPreviewOption: Boolean,
+    isPreviewMode: Boolean,
+    onAddWidget: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onEditUi: () -> Unit,
+    onDeletePage: () -> Unit,
+    onTogglePreview: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val positionProvider = rememberAnchoredPositionProvider()
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier.width(248.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = screenTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+                MenuActionRow(
+                    icon = Icons.Rounded.Widgets,
+                    label = stringResource(R.string.menu_add_widget),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = {
+                        onAddWidget()
+                        onDismiss()
+                    }
+                )
+                MenuActionRow(
+                    icon = Icons.Rounded.Settings,
+                    label = stringResource(R.string.menu_app_settings),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = {
+                        onOpenSettings()
+                        onDismiss()
+                    }
+                )
+                MenuActionRow(
+                    icon = Icons.Rounded.OpenWith,
+                    label = stringResource(R.string.menu_edit_ui),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = {
+                        onEditUi()
+                        onDismiss()
+                    }
+                )
+                if (showSecondaryPreviewOption) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.TabletAndroid,
+                        label = stringResource(if (isPreviewMode) R.string.menu_back_to_screen_1 else R.string.menu_simulate_screen_2),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onTogglePreview()
+                            onDismiss()
+                        }
+                    )
+                }
+                if (canDeletePage) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.DeleteSweep,
+                        label = stringResource(R.string.menu_delete_screen),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            onDeletePage()
+                            onDismiss()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberAnchoredPositionProvider(): PopupPositionProvider {
+    return remember {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val spaceBelow = windowSize.height - anchorBounds.bottom
+                val spaceAbove = anchorBounds.top
+                val showBelow =
+                    spaceBelow >= popupContentSize.height || spaceBelow >= spaceAbove
+
+                val y = if (showBelow) {
+                    anchorBounds.bottom.coerceAtMost(
+                        (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+                    )
+                } else {
+                    (anchorBounds.top - popupContentSize.height).coerceAtLeast(0)
+                }
+
+                val alignLeft = anchorBounds.left + popupContentSize.width <= windowSize.width
+                val x = if (alignLeft) {
+                    anchorBounds.left.coerceAtLeast(0)
+                } else {
+                    (anchorBounds.right - popupContentSize.width).coerceAtLeast(0)
+                }
+
+                return IntOffset(x, y)
+            }
+        }
+    }
+}
