@@ -1,0 +1,693 @@
+package com.pocketlauncher.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlin.math.roundToInt
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.dp
+import com.pocketlauncher.R
+import com.pocketlauncher.data.AppCategory
+import com.pocketlauncher.data.AppInfo
+import com.pocketlauncher.data.FolderItemRef
+import com.pocketlauncher.data.GridConfig
+import com.pocketlauncher.data.HomeItem
+import com.pocketlauncher.data.IconPackManager
+import com.pocketlauncher.data.LauncherPrefs
+import com.pocketlauncher.data.LauncherSettings
+import com.pocketlauncher.data.ScreenSettings
+import com.pocketlauncher.display.DisplayState
+import com.pocketlauncher.input.GamepadAction
+import com.pocketlauncher.input.GamepadDispatcher
+import com.pocketlauncher.ui.components.CompactDialog
+import com.pocketlauncher.ui.components.CompactDialogButton
+import com.pocketlauncher.ui.components.DrawerAppPopupMenu
+import com.pocketlauncher.ui.drawer.AppDrawerScreen
+import com.pocketlauncher.ui.home.HomeScreen
+import com.pocketlauncher.ui.settings.SettingsScreen
+import com.pocketlauncher.ui.widgets.WidgetPickerSheet
+import com.pocketlauncher.widget.WidgetHostManager
+import com.pocketlauncher.widget.WidgetOption
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun LauncherScreen(
+    apps: List<AppInfo>,
+    homeItems: List<HomeItem>,
+    dockItems: Map<Int, FolderItemRef>,
+    pageCount: Int,
+    prefs: LauncherPrefs,
+    displayState: DisplayState,
+    widgetHostManager: WidgetHostManager,
+    isSecondaryScreen: Boolean,
+    isPreviewMode: Boolean = false,
+    homePressTick: Int = 0,
+    gamepadDispatcher: GamepadDispatcher? = null,
+    onLaunchOnDisplay: (AppInfo, Int?) -> Unit,
+    onCreateShortcut: (AppInfo, preferredPage: Int) -> Unit,
+    onDropAppAt: (AppInfo, page: Int, col: Int, row: Int) -> Unit = { _, _, _, _ -> },
+    onGroupIntoFolder: (Set<String>) -> Unit = {},
+    onSelectWidgetAuto: (WidgetOption, preferredPage: Int) -> Unit,
+    onDropWidgetAt: (WidgetOption, page: Int, col: Int, row: Int) -> Unit,
+    onMoveWidgetWithDisplacement: (widgetId: String, newPage: Int, newCol: Int, newRow: Int) -> Boolean,
+    onResizeWidget: (widgetId: String, newColSpan: Int, newRowSpan: Int) -> Boolean,
+    onResizeWidgetBounds: (widgetId: String, newCol: Int, newRow: Int, newColSpan: Int, newRowSpan: Int) -> Boolean = { _, _, _, _, _ -> false },
+    onAddPage: () -> Int,
+    onRemovePage: (pageIndex: Int) -> Unit,
+    onMoveItem: (itemId: String, newPage: Int, newCol: Int, newRow: Int) -> Unit,
+    onCreateFolder: (targetShortcutId: String, draggedShortcutId: String) -> Unit,
+    onAddToFolder: (folderId: String, draggedShortcutId: String) -> Unit,
+    onExtractFromFolder: (folderId: String, itemIndex: Int, newPage: Int, newCol: Int, newRow: Int) -> Unit,
+    onRenameFolder: (folderId: String, newTitle: String) -> Unit,
+    onRemoveItem: (HomeItem) -> Unit,
+    onSetDockItem: (slot: Int, app: AppInfo) -> Unit,
+    onRemoveDockItem: (slot: Int) -> Unit,
+    onSyncScreensChange: (Boolean) -> Unit,
+    onUpdateScreenSettings: (isSecondary: Boolean, (ScreenSettings) -> ScreenSettings) -> Unit,
+    onHapticToggle: (Boolean) -> Unit,
+    onDynamicColorsToggle: (Boolean) -> Unit,
+    onSecondaryActionClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val horizontalPagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { pageCount.coerceAtLeast(1) }
+    )
+    val coroutineScope = rememberCoroutineScope()
+    var drawerMenuTarget by remember { mutableStateOf<Pair<AppInfo, IntRect>?>(null) }
+    var showDrawer by remember { mutableStateOf(false) }
+    var drawerClosedByDrag by remember { mutableStateOf(false) }
+    var externalDraggedApp by remember { mutableStateOf<AppInfo?>(null) }
+    var externalAppDragRootPos by remember { mutableStateOf<Offset?>(null) }
+    var externalAppDropTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var openDrawerSettingsFromDrawer by remember { mutableStateOf(false) }
+    var showWidgetPicker by remember { mutableStateOf(false) }
+    var widgetPickerClosedByDrag by remember { mutableStateOf(false) }
+    var externalDraggedWidget by remember { mutableStateOf<WidgetOption?>(null) }
+    var externalDragRootPos by remember { mutableStateOf<Offset?>(null) }
+    var externalDropTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    var isFolderOpen by remember { mutableStateOf(false) }
+    val blurAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(homePressTick) {
+        if (homePressTick > 0) {
+            showSettings = false
+            showDrawer = false
+            showWidgetPicker = false
+            drawerMenuTarget = null
+            if (horizontalPagerState.currentPage != 0) {
+                horizontalPagerState.animateScrollToPage(0)
+            }
+        }
+    }
+
+    val screenSettings = prefs.forScreen(isSecondaryScreen)
+    val materialBgColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
+    val materialTintColor = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
+
+    LaunchedEffect(screenSettings.iconPackPackage, apps, materialBgColor, materialTintColor) {
+        IconPackManager.ensurePackLoaded(
+            context = context,
+            iconPackPackage = screenSettings.iconPackPackage,
+            apps = apps,
+            materialBgColor = materialBgColor,
+            materialTintColor = materialTintColor
+        )
+    }
+
+    val drawerApps = remember(apps, screenSettings.showSystemApps) {
+        if (screenSettings.showSystemApps) apps
+        else apps.filter { it.category != AppCategory.SYSTEM }
+    }
+
+    val defaultTargetDisplayId = if (isSecondaryScreen) {
+        displayState.secondaryDisplayId ?: displayState.primaryDisplayId
+    } else {
+        displayState.primaryDisplayId
+    }
+
+    val oppositeDisplayId = if (isSecondaryScreen) {
+        displayState.primaryDisplayId
+    } else {
+        displayState.secondaryDisplayId
+    }
+
+    BackHandler(enabled = true) {
+        when {
+            showSettings -> showSettings = false
+            showWidgetPicker -> showWidgetPicker = false
+            showDrawer -> showDrawer = false
+        }
+    }
+
+    val targetBlurRadius = when {
+        showSettings || (showDrawer && externalDraggedApp == null) || (showWidgetPicker && externalDraggedWidget == null) -> 72f
+        isFolderOpen -> 36f
+        else -> 0f
+    }
+
+    LaunchedEffect(targetBlurRadius) {
+        blurAnim.animateTo(targetBlurRadius, animationSpec = tween(200))
+    }
+
+    LaunchedEffect(Unit) {
+        val activity = context as? Activity ?: return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val win = activity.window
+            win.setBackgroundDrawable(ColorDrawable(AndroidColor.argb(6, 0, 0, 0)))
+            snapshotFlow { blurAnim.value.roundToInt().coerceAtLeast(0) }.collect { radius ->
+                if (radius > 0) {
+                    win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    win.attributes = win.attributes.apply { blurBehindRadius = radius }
+                    win.setBackgroundBlurRadius(radius)
+                } else {
+                    win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    win.attributes = win.attributes.apply { blurBehindRadius = 0 }
+                    win.setBackgroundBlurRadius(0)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!isSecondaryScreen) {
+            com.pocketlauncher.update.UpdateManager.checkForUpdatesIfNeeded(context)
+        }
+    }
+
+    val pendingUpdate by com.pocketlauncher.update.UpdateManager.pendingUpdate.collectAsState()
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+
+    val homeGamepadDispatcher = remember { GamepadDispatcher() }
+    val drawerGamepadDispatcher = remember { GamepadDispatcher() }
+    val settingsGamepadDispatcher = remember { GamepadDispatcher() }
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+
+    gamepadDispatcher?.handler = { action ->
+        when {
+            !isSecondaryScreen && pendingUpdate != null -> {
+                when (action) {
+                    GamepadAction.BUTTON_B -> {
+                        if (!isDownloadingUpdate) {
+                            com.pocketlauncher.update.UpdateManager.dismissPendingUpdate()
+                        }
+                        true
+                    }
+                    GamepadAction.DPAD_UP,
+                    GamepadAction.DPAD_DOWN,
+                    GamepadAction.DPAD_LEFT,
+                    GamepadAction.DPAD_RIGHT,
+                    GamepadAction.BUTTON_A -> false
+                    else -> true
+                }
+            }
+            showSettings -> {
+                when (action) {
+                    GamepadAction.BUTTON_X -> {
+                        showSettings = false
+                        true
+                    }
+                    else -> settingsGamepadDispatcher.handler?.invoke(action) ?: false
+                }
+            }
+            showWidgetPicker -> {
+                when (action) {
+                    GamepadAction.BUTTON_B -> {
+                        showWidgetPicker = false
+                        true
+                    }
+                    GamepadAction.DPAD_UP,
+                    GamepadAction.DPAD_DOWN,
+                    GamepadAction.DPAD_LEFT,
+                    GamepadAction.DPAD_RIGHT,
+                    GamepadAction.BUTTON_A -> false
+                    else -> true
+                }
+            }
+            showDrawer -> {
+                if (drawerMenuTarget != null) {
+                    when (action) {
+                        GamepadAction.BUTTON_B -> {
+                            drawerMenuTarget = null
+                            true
+                        }
+                        GamepadAction.DPAD_UP,
+                        GamepadAction.DPAD_DOWN,
+                        GamepadAction.DPAD_LEFT,
+                        GamepadAction.DPAD_RIGHT,
+                        GamepadAction.BUTTON_A -> false
+                        else -> true
+                    }
+                } else if (action == GamepadAction.BUTTON_X) {
+                    openDrawerSettingsFromDrawer = false
+                    showSettings = true
+                    true
+                } else {
+                    drawerGamepadDispatcher.handler?.invoke(action) ?: false
+                }
+            }
+            else -> homeGamepadDispatcher.handler?.invoke(action) ?: false
+        }
+    }
+
+    val homeBlurDp by animateDpAsState(
+        targetValue = if (showSettings || (showDrawer && externalDraggedApp == null)) 6.dp else 0.dp,
+        animationSpec = tween(200),
+        label = "home_blur"
+    )
+
+    Box(modifier = modifier.fillMaxSize()) {
+
+        HomeScreen(
+            modifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && homeBlurDp > 0.dp) {
+                Modifier.blur(homeBlurDp)
+            } else {
+                Modifier
+            },
+            apps = apps,
+            homeItems = homeItems,
+            dockItems = dockItems,
+            pageCount = pageCount,
+            pagerState = horizontalPagerState,
+            screenSettings = screenSettings,
+            hapticEnabled = prefs.hapticEnabled,
+            displayState = displayState,
+            widgetHostManager = widgetHostManager,
+            isSecondaryScreen = isSecondaryScreen,
+            isPreviewMode = isPreviewMode,
+            homePressTick = homePressTick,
+            externalDraggedWidget = externalDraggedWidget,
+            externalDragFingerRootPos = externalDragRootPos,
+            onExternalWidgetTargetChange = { externalDropTarget = it },
+            externalDraggedApp = externalDraggedApp,
+            externalAppDragFingerRootPos = externalAppDragRootPos,
+            onExternalAppTargetChange = { externalAppDropTarget = it },
+            onGroupIntoFolder = onGroupIntoFolder,
+            onLaunchApp = { app -> onLaunchOnDisplay(app, defaultTargetDisplayId) },
+            onLaunchOppositeScreen = { app ->
+                onLaunchOnDisplay(app, oppositeDisplayId)
+            },
+            onRequestAddWidget = { _, _, _ ->
+                widgetPickerClosedByDrag = false
+                showWidgetPicker = true
+            },
+            onAddPage = onAddPage,
+            onRemovePage = { pageToRemove ->
+                onRemovePage(pageToRemove)
+                val targetAfterDelete = (pageToRemove - 1).coerceAtLeast(0)
+                coroutineScope.launch {
+                    horizontalPagerState.animateScrollToPage(targetAfterDelete)
+                }
+            },
+            onMoveItem = onMoveItem,
+            onMoveWidgetWithDisplacement = onMoveWidgetWithDisplacement,
+            onResizeWidget = onResizeWidget,
+            onResizeWidgetBounds = onResizeWidgetBounds,
+            onCreateFolder = onCreateFolder,
+            onAddToFolder = onAddToFolder,
+            onExtractFromFolder = onExtractFromFolder,
+            onRenameFolder = onRenameFolder,
+            onRemoveItem = onRemoveItem,
+            onSetDockItem = onSetDockItem,
+            onRemoveDockItem = onRemoveDockItem,
+            onOpenSettings = {
+                openDrawerSettingsFromDrawer = false
+                showSettings = true
+            },
+            onOpenDrawer = {
+                drawerClosedByDrag = false
+                showDrawer = true
+            },
+            onFolderOpenChange = { isFolderOpen = it },
+            onSecondaryActionClick = onSecondaryActionClick,
+            gamepadDispatcher = homeGamepadDispatcher
+        )
+
+        AnimatedVisibility(
+            visible = showDrawer,
+            enter = slideInVertically(
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                initialOffsetY = { it }
+            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+            exit = if (drawerClosedByDrag) {
+                ExitTransition.None
+            } else {
+                slideOutVertically(
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    targetOffsetY = { it }
+                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+            }
+        ) {
+            AppDrawerScreen(
+                apps = drawerApps,
+                screenSettings = screenSettings,
+                isDraggingAppOut = externalDraggedApp != null || drawerClosedByDrag,
+                onLaunchApp = { app -> onLaunchOnDisplay(app, defaultTargetDisplayId) },
+                onLaunchOppositeScreen = { app -> onLaunchOnDisplay(app, oppositeDisplayId) },
+                onAppLongClick = { app, rect -> drawerMenuTarget = app to rect },
+                onDragAppOutStart = { app, rootPos ->
+                    drawerMenuTarget = null
+                    externalDraggedApp = app
+                    externalAppDragRootPos = rootPos
+                },
+                onDragAppOutMove = { rootPos ->
+                    externalAppDragRootPos = rootPos
+                },
+                onDragAppOutEnd = {
+                    val droppedApp = externalDraggedApp
+                    val target = externalAppDropTarget
+                    drawerClosedByDrag = true
+                    externalDraggedApp = null
+                    externalAppDragRootPos = null
+                    showDrawer = false
+                    if (droppedApp != null && target != null) {
+                        onDropAppAt(droppedApp, target.first, target.second, target.third)
+                    }
+                },
+                onHideCategory = { category ->
+                    onUpdateScreenSettings(isSecondaryScreen) { current ->
+                        current.copy(hiddenCategories = current.hiddenCategories + category)
+                    }
+                },
+                onReorderCategories = { newOrder ->
+                    onUpdateScreenSettings(isSecondaryScreen) { current ->
+                        current.copy(categoryOrder = newOrder)
+                    }
+                },
+                onOpenDrawerSettings = {
+                    openDrawerSettingsFromDrawer = true
+                    showSettings = true
+                },
+                gamepadDispatcher = drawerGamepadDispatcher,
+                onPullFractionChange = { fraction ->
+                    if (showDrawer && externalDraggedApp == null) {
+                        coroutineScope.launch {
+                            blurAnim.snapTo((72f * (1f - fraction)).coerceAtLeast(0f))
+                        }
+                    }
+                },
+                onBackToHome = { showDrawer = false }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showWidgetPicker && !showSettings && !showDrawer,
+            enter = slideInVertically(
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                initialOffsetY = { it }
+            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+            exit = if (widgetPickerClosedByDrag) {
+                ExitTransition.None
+            } else {
+                slideOutVertically(
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    targetOffsetY = { it }
+                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+            }
+        ) {
+            WidgetPickerSheet(
+                widgetHostManager = widgetHostManager,
+                gridConfig = GridConfig(screenSettings.gridColumns, screenSettings.gridRows),
+                hapticEnabled = prefs.hapticEnabled,
+                isDraggingWidgetOut = externalDraggedWidget != null || widgetPickerClosedByDrag,
+                onSelectWidgetAuto = { option ->
+                    showWidgetPicker = false
+                    onSelectWidgetAuto(option, horizontalPagerState.currentPage)
+                },
+                onDragWidgetOutStart = { option, rootPos ->
+                    externalDraggedWidget = option
+                    externalDragRootPos = rootPos
+                },
+                onDragWidgetOutMove = { delta ->
+                    externalDragRootPos = (externalDragRootPos ?: Offset.Zero) + delta
+                },
+                onDragWidgetOutEnd = {
+                    val dropped = externalDraggedWidget
+                    val target = externalDropTarget
+                    widgetPickerClosedByDrag = true
+                    externalDraggedWidget = null
+                    externalDragRootPos = null
+                    showWidgetPicker = false
+                    if (dropped != null && target != null) {
+                        onDropWidgetAt(dropped, target.first, target.second, target.third)
+                    }
+                },
+                onPullFractionChange = { fraction ->
+                    if (showWidgetPicker && externalDraggedWidget == null) {
+                        coroutineScope.launch {
+                            blurAnim.snapTo((72f * (1f - fraction)).coerceAtLeast(0f))
+                        }
+                    }
+                },
+                onDismiss = { showWidgetPicker = false }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = slideInVertically(
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                initialOffsetY = { it }
+            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+            exit = slideOutVertically(
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                targetOffsetY = { it }
+            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+        ) {
+            SettingsScreen(
+                apps = apps,
+                prefs = prefs,
+                displayState = displayState,
+                initialEditingSecondary = isSecondaryScreen,
+                initialOpenDrawerSettings = openDrawerSettingsFromDrawer,
+                onSyncScreensChange = onSyncScreensChange,
+                onUpdateScreenSettings = onUpdateScreenSettings,
+                onHapticToggle = onHapticToggle,
+                onDynamicColorsToggle = onDynamicColorsToggle,
+                onSecondaryActionClick = onSecondaryActionClick,
+                gamepadDispatcher = settingsGamepadDispatcher,
+                onPullFractionChange = { fraction ->
+                    if (showSettings) {
+                        coroutineScope.launch {
+                            blurAnim.snapTo((72f * (1f - fraction)).coerceAtLeast(0f))
+                        }
+                    }
+                },
+                onBack = { showSettings = false }
+            )
+        }
+
+        if (showDrawer && !showSettings && !prefs.hasPromptedCategories) {
+            CompactDialog(
+                onDismissRequest = {
+                    LauncherSettings.setHasPromptedCategories(context, true)
+                },
+                title = {
+                    Text(
+                        text = stringResource(R.string.categories_dialog_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                },
+                content = {
+                    Text(
+                        text = stringResource(R.string.categories_dialog_message),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                footer = {
+                    CompactDialogButton(
+                        onClick = {
+                            LauncherSettings.setHasPromptedCategories(context, true)
+                        }
+                    ) {
+                        Text(stringResource(R.string.categories_dialog_dismiss))
+                    }
+                    CompactDialogButton(
+                        onClick = {
+                            onUpdateScreenSettings(isSecondaryScreen) {
+                                it.copy(showCategories = true)
+                            }
+                            LauncherSettings.setHasPromptedCategories(context, true)
+                        }
+                    ) {
+                        Text(stringResource(R.string.categories_dialog_confirm))
+                    }
+                }
+            )
+        }
+
+        drawerMenuTarget?.let { (app, rect) ->
+            DrawerAppPopupMenu(
+                anchorRect = rect,
+                appLabel = app.label,
+                isSystemApp = app.isSystemApp,
+                isSecondaryScreen = isSecondaryScreen,
+                hasSecondaryDisplay = displayState.hasSecondaryDisplay,
+                onOpenAppInfo = {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                onCreateShortcut = {
+                    onCreateShortcut(app, horizontalPagerState.currentPage)
+                    showDrawer = false
+                },
+                onOpenOppositeScreen = {
+                    onLaunchOnDisplay(app, oppositeDisplayId)
+                },
+                onUninstallApp = {
+                    val intent = Intent(Intent.ACTION_DELETE).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                onHideApp = {
+                    onUpdateScreenSettings(isSecondaryScreen) { current ->
+                        current.copy(hiddenPackages = current.hiddenPackages + app.packageName)
+                    }
+                },
+                onDismiss = { drawerMenuTarget = null }
+            )
+        }
+
+        if (!isSecondaryScreen && pendingUpdate != null) {
+            val update = pendingUpdate!!
+            CompactDialog(
+                onDismissRequest = {
+                    if (!isDownloadingUpdate) {
+                        com.pocketlauncher.update.UpdateManager.dismissPendingUpdate()
+                    }
+                },
+                title = {
+                    Text(
+                        text = stringResource(R.string.update_available_title, update.versionName),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                },
+                content = {
+                    Column {
+                        Text(
+                            text = update.releaseNotes.ifBlank {
+                                stringResource(R.string.update_available_message)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (isDownloadingUpdate) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = stringResource(R.string.update_downloading),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            val progress = downloadProgress
+                            if (progress != null) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                },
+                footer = {
+                    CompactDialogButton(
+                        enabled = !isDownloadingUpdate,
+                        onClick = {
+                            com.pocketlauncher.update.UpdateManager.dismissPendingUpdate()
+                        }
+                    ) {
+                        Text(stringResource(R.string.action_not_now))
+                    }
+                    CompactDialogButton(
+                        enabled = !isDownloadingUpdate,
+                        onClick = {
+                            isDownloadingUpdate = true
+                            downloadProgress = null
+                            coroutineScope.launch {
+                                val ok = com.pocketlauncher.update.UpdateManager.downloadAndInstall(
+                                    context = context,
+                                    info = update,
+                                    onProgress = { p -> downloadProgress = p }
+                                )
+                                isDownloadingUpdate = false
+                                if (ok) {
+                                    com.pocketlauncher.update.UpdateManager.dismissPendingUpdate()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.update_download_failed),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.action_update_now))
+                    }
+                }
+            )
+        }
+    }
+}
