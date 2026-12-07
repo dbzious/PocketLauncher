@@ -203,7 +203,8 @@ object IconPackManager {
                             back = back,
                             mask = maskBitmap,
                             upon = uponBitmap,
-                            scaleFactor = filterData.scaleFactor
+                            scaleFactor = filterData.scaleFactor,
+                            tintColor = materialTintColor
                         )
                     } else {
                         composeAdaptiveFallback(
@@ -402,12 +403,16 @@ object IconPackManager {
         back: Bitmap?,
         mask: Bitmap?,
         upon: Bitmap?,
-        scaleFactor: Float
+        scaleFactor: Float,
+        tintColor: Int
     ): Bitmap {
         val result = Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         val fullRect = Rect(0, 0, ICON_SIZE_PX, ICON_SIZE_PX)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val tintedIconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = createMonochromeTintFilter(tintColor)
+        }
 
         if (back != null) {
             canvas.drawBitmap(back, null, fullRect, paint)
@@ -419,7 +424,7 @@ object IconPackManager {
         val scaledSize = ICON_SIZE_PX * effectiveScale
         val inset = (ICON_SIZE_PX - scaledSize) / 2f
         val dstRect = RectF(inset, inset, inset + scaledSize, inset + scaledSize)
-        layerCanvas.drawBitmap(base, null, dstRect, paint)
+        layerCanvas.drawBitmap(base, null, dstRect, tintedIconPaint)
 
         if (mask != null) {
             val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
