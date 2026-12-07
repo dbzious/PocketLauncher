@@ -9,8 +9,7 @@
 ![Android 13+](https://img.shields.io/badge/Android-13%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203%20Expressive-6750A4?style=flat-square)
 ![Languages](https://img.shields.io/badge/Languages-English%20%7C%20Espa%C3%B1ol-E0534A?style=flat-square)
-
-Most launchers treat a second display like an extra monitor—or ignore it completely.  
+  
 **PocketLauncher** gives both screens a life of their own, so your handheld feels like a true dual-screen console.
 
 </div>
@@ -68,7 +67,7 @@ PocketLauncher runs natively on both your top and bottom displays as **two compl
 
 ---
 
-## Controller Controls
+## Controller Support
 
 PocketLauncher is fully navigable with physical console controls (can be toggled in **Settings → System**):
 
