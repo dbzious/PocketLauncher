@@ -1,0 +1,637 @@
+package com.pocketlauncher
+
+import android.app.role.RoleManager
+import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
+import com.pocketlauncher.data.AppRepository
+import com.pocketlauncher.data.GridConfig
+import com.pocketlauncher.data.HomeGridRepository
+import com.pocketlauncher.data.HomeItem
+import com.pocketlauncher.data.IconPackManager
+import com.pocketlauncher.data.LauncherSettings
+import com.pocketlauncher.display.DualDisplayManager
+import com.pocketlauncher.input.GamepadDispatcher
+import com.pocketlauncher.input.GamepadInputHandler
+import com.pocketlauncher.ui.LauncherScreen
+import com.pocketlauncher.ui.theme.PocketLauncherTheme
+import com.pocketlauncher.widget.WidgetHostManager
+import com.pocketlauncher.widget.WidgetOption
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var dualDisplayManager: DualDisplayManager
+    private lateinit var widgetHostManager: WidgetHostManager
+
+    private var pendingWidgetOption: WidgetOption? = null
+    private var pendingWidgetAutoMode: Boolean = false
+    private var pendingWidgetPage: Int = 0
+    private var pendingWidgetCell: Pair<Int, Int> = 0 to 0
+    private var pendingWidgetScreenKey: String = SCREEN_KEY
+    private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var homePressTick by mutableIntStateOf(0)
+    private val gamepadDispatcher = GamepadDispatcher()
+    private val gamepadInputHandler = GamepadInputHandler()
+
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val changedPkg = intent?.data?.schemeSpecificPart
+            lifecycleScope.launch {
+                AppRepository.loadAppsIfNeeded(
+                    applicationContext,
+                    forceRefresh = true,
+                    changedPackage = changedPkg
+                )
+                IconPackManager.discoverIconPacks(applicationContext)
+            }
+        }
+    }
+
+    private val bindWidgetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val widgetId = result.data?.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            pendingWidgetId
+        ) ?: pendingWidgetId
+
+        if (result.resultCode == RESULT_OK && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            configureOrPlacePendingWidget(widgetId)
+        } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            widgetHostManager.deleteWidgetId(widgetId)
+            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            pendingWidgetOption = null
+        }
+    }
+
+    private val defaultHomeRoleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { }
+
+    private fun isDefaultHomeLauncher(): Boolean {
+        val roleManager = getSystemService(RoleManager::class.java)
+        if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+            return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == packageName
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        dualDisplayManager = DualDisplayManager(applicationContext)
+        widgetHostManager = WidgetHostManager(applicationContext, WIDGET_HOST_ID)
+        LauncherSettings.load(applicationContext)
+        HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
+        HomeGridRepository.loadItems(applicationContext, "secondary")
+
+        setContent {
+            val prefs by LauncherSettings.prefs.collectAsState()
+
+            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors) {
+                val apps by AppRepository.apps.collectAsState()
+                val itemsByScreen by HomeGridRepository.itemsByScreen.collectAsState()
+                val dockByScreen by HomeGridRepository.dockByScreen.collectAsState()
+                val pageCountByScreen by HomeGridRepository.pageCountByScreen.collectAsState()
+                val displayState by dualDisplayManager.displayState.collectAsState()
+                var showSecondaryPreview by remember { mutableStateOf(false) }
+                var showDefaultHomePrompt by remember(prefs.hasPromptedDefaultHome) {
+                    mutableStateOf(!prefs.hasPromptedDefaultHome && !isDefaultHomeLauncher())
+                }
+
+                LaunchedEffect(displayState.secondaryDisplayId) {
+                    val secId = displayState.secondaryDisplayId
+                    if (secId != null) {
+                        dualDisplayManager.launchSecondaryActivity(secId)
+                    }
+                }
+
+                val isSecondaryActive = showSecondaryPreview && !displayState.hasSecondaryDisplay
+                val activeScreenKey = if (isSecondaryActive) "secondary" else SCREEN_KEY
+                val activeScreenSettings = prefs.forScreen(isSecondaryActive)
+                val currentGridConfig = GridConfig(
+                    activeScreenSettings.gridColumns,
+                    activeScreenSettings.gridRows
+                )
+
+                Box(modifier = Modifier.safeDrawingPadding()) {
+                    LauncherScreen(
+                        apps = apps,
+                        homeItems = itemsByScreen[activeScreenKey] ?: emptyList(),
+                        dockItems = dockByScreen[activeScreenKey] ?: emptyMap(),
+                        pageCount = pageCountByScreen[activeScreenKey] ?: 1,
+                        prefs = prefs,
+                        displayState = displayState,
+                        widgetHostManager = widgetHostManager,
+                        isSecondaryScreen = isSecondaryActive,
+                        isPreviewMode = isSecondaryActive,
+                        homePressTick = homePressTick,
+                        gamepadDispatcher = gamepadDispatcher,
+                        onLaunchOnDisplay = { app, displayId ->
+                            AppRepository.launchApp(this@MainActivity, app, displayId)
+                        },
+                        onCreateShortcut = { app, preferredPage ->
+                            val added = HomeGridRepository.addShortcut(
+                                applicationContext,
+                                activeScreenKey,
+                                app,
+                                preferredPage,
+                                currentGridConfig
+                            )
+                            if (!added) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(R.string.error_no_more_space),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onDropAppAt = { app, page, col, row ->
+                            val added = HomeGridRepository.addShortcutAt(
+                                applicationContext,
+                                activeScreenKey,
+                                app,
+                                page,
+                                col,
+                                row,
+                                currentGridConfig
+                            )
+                            if (!added) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(R.string.error_no_space_here),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onGroupIntoFolder = { itemIds ->
+                            HomeGridRepository.groupItemsIntoFolder(
+                                applicationContext,
+                                activeScreenKey,
+                                itemIds
+                            )
+                        },
+                        onSelectWidgetAuto = { option, preferredPage ->
+                            startAddWidgetFlow(
+                                option = option,
+                                screenKey = activeScreenKey,
+                                autoMode = true,
+                                page = preferredPage,
+                                col = 0,
+                                row = 0
+                            )
+                        },
+                        onDropWidgetAt = { option, page, col, row ->
+                            startAddWidgetFlow(
+                                option = option,
+                                screenKey = activeScreenKey,
+                                autoMode = false,
+                                page = page,
+                                col = col,
+                                row = row
+                            )
+                        },
+                        onMoveWidgetWithDisplacement = { widgetId, newPage, newCol, newRow ->
+                            val existing = (HomeGridRepository.itemsByScreen.value[activeScreenKey] ?: emptyList())
+                                .firstOrNull { it.id == widgetId } as? HomeItem.Widget
+                            if (existing != null) {
+                                HomeGridRepository.placeOrMoveWidgetWithDisplacement(
+                                    context = applicationContext,
+                                    screenKey = activeScreenKey,
+                                    widgetId = existing.id,
+                                    appWidgetId = existing.appWidgetId,
+                                    page = newPage,
+                                    col = newCol,
+                                    row = newRow,
+                                    colSpan = existing.colSpan,
+                                    rowSpan = existing.rowSpan,
+                                    config = currentGridConfig
+                                )
+                            } else {
+                                false
+                            }
+                        },
+                        onResizeWidget = { widgetId, newColSpan, newRowSpan ->
+                            HomeGridRepository.resizeWidget(
+                                context = applicationContext,
+                                screenKey = activeScreenKey,
+                                widgetId = widgetId,
+                                newColSpan = newColSpan,
+                                newRowSpan = newRowSpan,
+                                config = currentGridConfig
+                            )
+                        },
+                        onResizeWidgetBounds = { widgetId, newCol, newRow, newColSpan, newRowSpan ->
+                            HomeGridRepository.resizeWidget(
+                                context = applicationContext,
+                                screenKey = activeScreenKey,
+                                widgetId = widgetId,
+                                newColSpan = newColSpan,
+                                newRowSpan = newRowSpan,
+                                config = currentGridConfig,
+                                newCol = newCol,
+                                newRow = newRow
+                            )
+                        },
+                        onAddPage = {
+                            HomeGridRepository.addPage(applicationContext, activeScreenKey)
+                        },
+                        onRemovePage = { pageIndex ->
+                            HomeGridRepository.removePage(
+                                applicationContext,
+                                activeScreenKey,
+                                pageIndex
+                            ) { widgetId -> widgetHostManager.deleteWidgetId(widgetId) }
+                        },
+                        onMoveItem = { itemId, newPage, newCol, newRow ->
+                            HomeGridRepository.moveItem(
+                                applicationContext,
+                                activeScreenKey,
+                                itemId,
+                                newPage,
+                                newCol,
+                                newRow,
+                                currentGridConfig
+                            )
+                        },
+                        onCreateFolder = { targetId, draggedId ->
+                            HomeGridRepository.createFolder(
+                                applicationContext,
+                                activeScreenKey,
+                                targetId,
+                                draggedId
+                            )
+                        },
+                        onAddToFolder = { folderId, draggedId ->
+                            HomeGridRepository.addToFolder(
+                                applicationContext,
+                                activeScreenKey,
+                                folderId,
+                                draggedId
+                            )
+                        },
+                        onExtractFromFolder = { folderId, itemIndex, newPage, newCol, newRow ->
+                            HomeGridRepository.extractFromFolder(
+                                applicationContext,
+                                activeScreenKey,
+                                folderId,
+                                itemIndex,
+                                newPage,
+                                newCol,
+                                newRow,
+                                currentGridConfig
+                            )
+                        },
+                        onRenameFolder = { folderId, newTitle ->
+                            HomeGridRepository.renameFolder(
+                                applicationContext,
+                                activeScreenKey,
+                                folderId,
+                                newTitle
+                            )
+                        },
+                        onRemoveItem = { item ->
+                            if (item is HomeItem.Widget) {
+                                widgetHostManager.deleteWidgetId(item.appWidgetId)
+                            }
+                            HomeGridRepository.removeItem(
+                                applicationContext,
+                                activeScreenKey,
+                                item.id
+                            )
+                        },
+                        onSetDockItem = { slot, app ->
+                            HomeGridRepository.setDockItem(
+                                applicationContext,
+                                activeScreenKey,
+                                slot,
+                                app
+                            )
+                        },
+                        onRemoveDockItem = { slot ->
+                            HomeGridRepository.removeDockItem(
+                                applicationContext,
+                                activeScreenKey,
+                                slot
+                            )
+                        },
+                        onSyncScreensChange = { sync ->
+                            LauncherSettings.setSyncScreens(applicationContext, sync)
+                        },
+                        onUpdateScreenSettings = { isSec, transform ->
+                            val before = LauncherSettings.prefs.value
+                            LauncherSettings.updateScreenSettings(
+                                applicationContext,
+                                isSec,
+                                transform
+                            )
+                            val after = LauncherSettings.prefs.value
+                            if (before.primary.gridColumns != after.primary.gridColumns ||
+                                before.primary.gridRows != after.primary.gridRows
+                            ) {
+                                HomeGridRepository.reflowForGridConfig(
+                                    context = applicationContext,
+                                    screenKey = SCREEN_KEY,
+                                    newConfig = GridConfig(after.primary.gridColumns, after.primary.gridRows)
+                                ) { widgetId -> widgetHostManager.deleteWidgetId(widgetId) }
+                            }
+                            if (before.secondary.gridColumns != after.secondary.gridColumns ||
+                                before.secondary.gridRows != after.secondary.gridRows
+                            ) {
+                                HomeGridRepository.reflowForGridConfig(
+                                    context = applicationContext,
+                                    screenKey = "secondary",
+                                    newConfig = GridConfig(after.secondary.gridColumns, after.secondary.gridRows)
+                                ) { widgetId -> widgetHostManager.deleteWidgetId(widgetId) }
+                            }
+                        },
+                        onHapticToggle = { enabled ->
+                            LauncherSettings.setHapticEnabled(applicationContext, enabled)
+                        },
+                        onDynamicColorsToggle = { enabled ->
+                            LauncherSettings.setDynamicColors(applicationContext, enabled)
+                        },
+                        onSecondaryActionClick = {
+                            if (displayState.hasSecondaryDisplay) {
+                                dualDisplayManager.launchSecondaryActivity()
+                            } else {
+                                showSecondaryPreview = !showSecondaryPreview
+                            }
+                        }
+                    )
+
+                    if (showDefaultHomePrompt) {
+                        com.pocketlauncher.ui.components.CompactDialog(
+                            onDismissRequest = {
+                                showDefaultHomePrompt = false
+                                LauncherSettings.setHasPromptedDefaultHome(applicationContext, true)
+                            },
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.default_home_dialog_title),
+                                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            content = {
+                                Text(
+                                    text = stringResource(R.string.default_home_dialog_message),
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            footer = {
+                                com.pocketlauncher.ui.components.CompactDialogButton(
+                                    onClick = {
+                                        showDefaultHomePrompt = false
+                                        LauncherSettings.setHasPromptedDefaultHome(applicationContext, true)
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.default_home_dialog_dismiss))
+                                }
+                                com.pocketlauncher.ui.components.CompactDialogButton(
+                                    onClick = {
+                                        showDefaultHomePrompt = false
+                                        LauncherSettings.setHasPromptedDefaultHome(applicationContext, true)
+                                        val roleManager = getSystemService(RoleManager::class.java)
+                                        if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                                            defaultHomeRoleLauncher.launch(
+                                                roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                                            )
+                                        } else {
+                                            runCatching {
+                                                startActivity(
+                                                    Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.default_home_dialog_confirm))
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startAddWidgetFlow(
+        option: WidgetOption,
+        screenKey: String,
+        autoMode: Boolean,
+        page: Int,
+        col: Int,
+        row: Int
+    ) {
+        val widgetId = widgetHostManager.allocateWidgetId()
+        pendingWidgetOption = option
+        pendingWidgetAutoMode = autoMode
+        pendingWidgetScreenKey = screenKey
+        pendingWidgetPage = page
+        pendingWidgetCell = col to row
+        pendingWidgetId = widgetId
+
+        val bound = widgetHostManager.bindAppWidgetIdIfAllowed(widgetId, option.providerInfo)
+        if (bound) {
+            configureOrPlacePendingWidget(widgetId)
+        } else {
+            bindWidgetLauncher.launch(widgetHostManager.createBindIntent(widgetId, option.providerInfo))
+        }
+    }
+
+    private fun configureOrPlacePendingWidget(widgetId: Int) {
+        val needsConfig = runCatching {
+            widgetHostManager.startConfigureIfNeeded(
+                this,
+                widgetId,
+                REQUEST_CONFIGURE_WIDGET
+            )
+        }.getOrDefault(false)
+
+        if (!needsConfig) {
+            addPendingWidgetToGrid(widgetId)
+        } else {
+            pendingWidgetId = widgetId
+        }
+    }
+
+    private fun addPendingWidgetToGrid(widgetId: Int) {
+        val screenSettings = LauncherSettings.prefs.value.forScreen(
+            pendingWidgetScreenKey == "secondary"
+        )
+        val config = GridConfig(screenSettings.gridColumns, screenSettings.gridRows)
+        val option = pendingWidgetOption
+        val colSpan = option?.colSpan ?: 2
+        val rowSpan = option?.rowSpan ?: 2
+
+        if (pendingWidgetAutoMode) {
+            val addedPage = HomeGridRepository.addWidgetAuto(
+                context = applicationContext,
+                screenKey = pendingWidgetScreenKey,
+                appWidgetId = widgetId,
+                preferredPage = pendingWidgetPage,
+                colSpan = colSpan,
+                rowSpan = rowSpan,
+                config = config
+            )
+            if (addedPage == null) {
+                widgetHostManager.deleteWidgetId(widgetId)
+                Toast.makeText(
+                    this,
+                    getString(R.string.error_no_more_space),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        } else {
+            val ok = HomeGridRepository.placeOrMoveWidgetWithDisplacement(
+                context = applicationContext,
+                screenKey = pendingWidgetScreenKey,
+                widgetId = null,
+                appWidgetId = widgetId,
+                page = pendingWidgetPage,
+                col = pendingWidgetCell.first,
+                row = pendingWidgetCell.second,
+                colSpan = colSpan,
+                rowSpan = rowSpan,
+                config = config
+            )
+            if (!ok) {
+                widgetHostManager.deleteWidgetId(widgetId)
+                Toast.makeText(this, getString(R.string.error_no_space_here), Toast.LENGTH_SHORT).show()
+            }
+        }
+        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+        pendingWidgetOption = null
+    }
+
+    @Deprecated("Required for AppWidgetHost configuration flow")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CONFIGURE_WIDGET) {
+            val widgetId = data?.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                pendingWidgetId
+            ) ?: pendingWidgetId
+            if (resultCode == RESULT_OK && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                addPendingWidgetToGrid(widgetId)
+            } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                widgetHostManager.deleteWidgetId(widgetId)
+                pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val handled = gamepadInputHandler.handleKeyEvent(event) { action ->
+            gamepadDispatcher.handler?.invoke(action) ?: false
+        }
+        if (handled) return true
+        if (LauncherSettings.prefs.value.gamepadNavigationEnabled &&
+            event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A
+        ) {
+            val mapped = android.view.KeyEvent(
+                event.downTime,
+                event.eventTime,
+                event.action,
+                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                event.repeatCount,
+                event.metaState,
+                event.deviceId,
+                event.scanCode
+            )
+            return super.dispatchKeyEvent(mapped)
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        val handled = gamepadInputHandler.handleGenericMotionEvent(
+            event = ev,
+            injectDpadKey = { keyCode ->
+                super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
+                super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+            },
+            onAction = { action ->
+                gamepadDispatcher.handler?.invoke(action) ?: false
+            }
+        )
+        if (handled) return true
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        homePressTick++
+        dualDisplayManager.refresh()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        dualDisplayManager.startListening()
+        widgetHostManager.startListening()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        registerReceiver(packageReceiver, filter)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = false)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        gamepadInputHandler.cancelPending()
+        dualDisplayManager.stopListening()
+        widgetHostManager.stopListening()
+        runCatching { unregisterReceiver(packageReceiver) }
+    }
+
+    companion object {
+        private const val SCREEN_KEY = "primary"
+        private const val WIDGET_HOST_ID = 1024
+        private const val REQUEST_CONFIGURE_WIDGET = 9001
+    }
+}

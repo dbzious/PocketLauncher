@@ -64,8 +64,10 @@ class DualDisplayManager(private val context: Context) {
     fun launchSecondaryActivity(targetDisplayId: Int? = _displayState.value.secondaryDisplayId): Boolean {
         val displayId = targetDisplayId ?: return false
         return runCatching {
-            val intent = Intent(context, SecondaryActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            val intent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_SECONDARY_HOME)
+                setPackage(context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
             context.startActivity(intent, options.toBundle())
