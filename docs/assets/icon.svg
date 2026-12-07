@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="128" height="128">
+  <rect x="18" y="18" width="72" height="72" rx="16" fill="#000000" />
+  <!-- Bottom 4:3 screen remainder (white) -->
+  <path
+    d="M42,61.5 Q42,58 45.5,58 L62.5,58 Q66,58 66,61.5 L66,72.5 Q66,76 62.5,76 L54,76"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="3.8"
+    stroke-linecap="round"
+    stroke-linejoin="round" />
+  <!-- Top 5:3 screen (soft red) -->
+  <path
+    d="M42.5,32 L65.5,32 Q69,32 69,35.5 L69,46.5 Q69,50 65.5,50 L42.5,50 Q39,50 39,46.5 L39,35.5 Q39,32 42.5,32 Z"
+    fill="none"
+    stroke="#E0534A"
+    stroke-width="3.8"
+    stroke-linecap="round"
+    stroke-linejoin="round" />
+  <!-- "L" formed by 2:3 of the bottom 4:3 screen (soft red) -->
+  <path
+    d="M42,61.5 L42,72.5 Q42,76 45.5,76 L54,76"
+    fill="none"
+    stroke="#E0534A"
+    stroke-width="3.8"
+    stroke-linecap="round"
+    stroke-linejoin="round" />
+</svg>
