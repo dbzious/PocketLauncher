@@ -89,3 +89,10 @@ PocketLauncher is fully navigable with physical console controls (can be toggled
 ## Compatibility
 
 - **Android 13+** (tested on **Retroid Pocket** dual-screen hardware / Android 16)
+
+---
+
+## License
+
+PocketLauncher is free software released under the [GNU General Public License v3.0](LICENSE).
+Copyright © 2026 dbzious.
