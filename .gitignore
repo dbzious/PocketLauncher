@@ -1,9 +1,32 @@
+# Project agent instructions
+AGENTS.md
+
+# macOS clutter
+.DS_Store
+**/.DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+
+# Android / Gradle / Kotlin
 *.iml
 .gradle
+.gradle/
+.kotlin/
 /local.properties
-.DS_Store
+local.properties
 /build
+**/build/
 /captures
 .externalNativeBuild
 .cxx
-local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IntelliJ / Android Studio
+.idea/
+!.idea/runConfigurations/

@@ -1,0 +1,183 @@
+<resources>
+    <string name="app_name">PocketLauncher</string>
+    <string name="accessibility_service_description">Permite que el botón Home de la pantalla inferior abra PocketLauncher en lugar del launcher de fábrica.</string>
+
+    <!-- Diálogos iniciales -->
+    <string name="default_home_dialog_title">Bienvenido a PocketLauncher</string>
+    <string name="default_home_dialog_message">¿Deseas hacerlo tu launcher por defecto para aprovechar la doble pantalla?</string>
+    <string name="default_home_dialog_confirm">Establecer</string>
+    <string name="default_home_dialog_dismiss">Ahora no</string>
+
+    <string name="categories_dialog_title">¿Organizar por categorías?</string>
+    <string name="categories_dialog_message">¿Deseas organizar las aplicaciones por categorías en el cajón de apps? Puedes cambiarlo en cualquier momento en Ajustes.</string>
+    <string name="categories_dialog_confirm">Usar categorías</string>
+    <string name="categories_dialog_dismiss">No, mostrar todas</string>
+
+    <!-- Acciones y etiquetas comunes -->
+    <string name="action_close">Cerrar</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_delete">Eliminar</string>
+    <string name="action_remove">Quitar</string>
+    <string name="action_done">Listo</string>
+    <string name="action_apply_both">Aplicar a ambas</string>
+    <string name="cd_back">Volver</string>
+    <string name="cd_clear">Limpiar</string>
+    <string name="cd_less">Menos</string>
+    <string name="cd_more">Más</string>
+    <string name="cd_app_info">Información de la aplicación</string>
+    <string name="screen_1">Pantalla 1</string>
+    <string name="screen_2">Pantalla 2</string>
+    <string name="default_folder_name">Carpeta</string>
+
+    <!-- Errores / Avisos -->
+    <string name="error_no_more_space">No hay más espacio para colocar elementos en las pantallas</string>
+    <string name="error_no_space_here">No hay espacio aquí</string>
+
+    <!-- Categorías -->
+    <string name="cat_all">Todas</string>
+    <string name="cat_emulators">Emuladores</string>
+    <string name="cat_games">Juegos</string>
+    <string name="cat_media">Media</string>
+    <string name="cat_internet">Internet</string>
+    <string name="cat_tools">Utilidades</string>
+    <string name="cat_system">Sistema</string>
+
+    <!-- Posiciones y formas -->
+    <string name="pos_bottom">Abajo</string>
+    <string name="pos_top">Arriba</string>
+    <string name="pos_left">Izquierda</string>
+    <string name="pos_right">Derecha</string>
+    <string name="pos_left_short">Izq.</string>
+    <string name="pos_right_short">Der.</string>
+    <string name="shape_circle">Círculo</string>
+    <string name="shape_squircle">Squircle</string>
+    <string name="shape_pixel">Pixel</string>
+    <string name="shape_rounded">Redondeado</string>
+
+    <!-- Pantalla de inicio y Dock -->
+    <string name="widget_move_tap_cell">Toca una celda para mover</string>
+    <string name="delete_folder_title">Eliminar carpeta</string>
+    <string name="delete_folder_message">¿Estás seguro? Se eliminarán todos los iconos de esta carpeta de la pantalla de inicio.</string>
+    <string name="delete_screen_title">Eliminar pantalla</string>
+    <string name="delete_screen_message">¿Estás seguro? Todos los accesos directos y widgets de esta pantalla se eliminarán también.</string>
+    <string name="cd_add_to_dock">Añadir al dock</string>
+    <string name="dock_add_title">Añadir al Dock</string>
+
+    <!-- Cajón y selector de widgets -->
+    <string name="search_apps_placeholder">Buscar apps</string>
+    <string name="drawer_empty_category">Sin aplicaciones en esta categoría</string>
+    <string name="search_widgets_placeholder">Buscar widgets</string>
+
+    <!-- Menús contextuales y diálogos -->
+    <string name="menu_open_top_screen">Abrir arriba</string>
+    <string name="menu_open_bottom_screen">Abrir abajo</string>
+    <string name="menu_remove_icon">Quitar icono</string>
+    <string name="menu_uninstall">Desinstalar</string>
+    <string name="menu_add_to_home">Crear acceso directo</string>
+    <string name="menu_hide_app">Ocultar app</string>
+    <string name="menu_delete_folder">Eliminar carpeta</string>
+    <string name="menu_resize">Redimensionar</string>
+    <string name="menu_remove_widget">Eliminar widget</string>
+    <string name="menu_add_widget">Añadir widget</string>
+    <string name="menu_app_settings">Ajustes de la app</string>
+    <string name="menu_edit_ui">Modificar UI</string>
+    <string name="action_group_folder">Juntar en carpeta</string>
+    <string name="menu_back_to_screen_1">Volver a Pantalla 1</string>
+    <string name="menu_simulate_screen_2">Simular Pantalla 2</string>
+    <string name="menu_delete_screen">Eliminar pantalla</string>
+    <string name="action_create_shortcut_here">Crear acceso directo en esta pantalla</string>
+    <string name="action_open_screen_1">Abrir en Pantalla 1</string>
+    <string name="action_open_screen_2">Abrir en Pantalla 2</string>
+
+    <!-- Ajustes -->
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_home_title">Pantallas de inicio</string>
+    <string name="settings_home_subtitle">Cuadrícula %1$d×%2$d, tamaño %3$s y etiquetas</string>
+    <string name="settings_drawer_title">Cajón de apps</string>
+    <string name="settings_drawer_subtitle">%1$d columnas, apps del sistema</string>
+    <string name="settings_hidden_apps_title">Apps ocultas</string>
+    <string name="settings_hidden_apps_count">%1$d ocultas</string>
+    <string name="settings_appearance_title">Apariencia</string>
+    <string name="settings_appearance_subtitle">Iconos: %1$s</string>
+    <string name="settings_system_title">Sistema</string>
+    <string name="settings_system_subtitle_connected">Doble pantalla conectada</string>
+    <string name="settings_system_subtitle_default">Actualizaciones y launcher predeterminado</string>
+
+    <string name="settings_screen_to_configure">Pantalla a configurar</string>
+    <string name="settings_scope_both">Ambas</string>
+    <string name="settings_diff_title">Configuraciones distintas</string>
+    <string name="settings_diff_message_layout">Las pantallas 1 y 2 tienen configuraciones distintas. Al cambiar este ajuste en modo general se aplicará a ambas pantallas y afectará al layout actual.</string>
+    <string name="settings_diff_message_simple">Las pantallas 1 y 2 tienen este ajuste distinto. Al cambiarlo en modo general se aplicará a ambas pantallas.</string>
+    <string name="settings_diff_badge">Distinto en Pantalla 1 y Pantalla 2 · al editar se aplicará a ambas</string>
+
+    <string name="settings_columns">Columnas</string>
+    <string name="settings_rows">Filas</string>
+    <string name="settings_icon_size">Tamaño de iconos</string>
+    <string name="settings_show_labels">Mostrar nombres de iconos</string>
+    <string name="settings_show_labels_sub">Etiquetas debajo de cada acceso directo</string>
+    <string name="settings_show_dock">Mostrar Dock</string>
+    <string name="settings_show_dock_sub">Barra rápida persistente estilo Pixel</string>
+    <string name="settings_dock_position">Posición del Dock</string>
+    <string name="settings_dock_icons">Iconos en el Dock</string>
+    <string name="settings_dock_alpha">Transparencia del fondo del Dock</string>
+    <string name="settings_dock_invisible">Invisible</string>
+    <string name="settings_dock_opaque">Opaco</string>
+
+    <string name="settings_drawer_columns">Columnas del cajón</string>
+    <string name="settings_show_categories">Mostrar categorías</string>
+    <string name="settings_show_categories_sub">Agrupar apps por categorías o mostrar todas juntas</string>
+    <string name="settings_category_bar_pos">Posición barra de categorías</string>
+    <string name="settings_edit_categories">Editar categorías</string>
+    <string name="action_hide_category">Ocultar categoría</string>
+    <string name="settings_show_system_apps">Mostrar apps del sistema</string>
+    <string name="settings_show_system_apps_sub">Incluir aplicaciones de sistema en el cajón</string>
+
+    <string name="settings_icon_pack">Paquete de iconos</string>
+    <string name="settings_icon_pack_default">Por defecto del sistema</string>
+    <string name="settings_icon_pack_none">No se detectaron paquetes de iconos instalados (compatibles con Nova/Smart Launcher/ADW).</string>
+    <string name="settings_folder_shape">Forma de carpetas</string>
+    <string name="settings_dynamic_colors">Colores dinámicos (Material You)</string>
+    <string name="settings_dynamic_colors_sub">Adaptar la paleta al fondo de pantalla</string>
+    <string name="settings_haptic">Respuesta háptica</string>
+    <string name="settings_haptic_sub">Vibrar al mantener pulsado y al encajar iconos</string>
+
+    <string name="settings_secondary_connected">Pantalla secundaria conectada (%1$s)</string>
+    <string name="settings_secondary_none">No se detecta segunda pantalla física</string>
+    <string name="settings_choose_default_launcher">Elegir launcher predeterminado</string>
+    <string name="settings_auto_updates">Actualizaciones automáticas</string>
+    <string name="settings_auto_updates_sub">Comprobar en GitHub una vez al día</string>
+    <string name="settings_gamepad_nav">Navegación con mando</string>
+    <string name="settings_gamepad_nav_sub">Usa cruceta, joystick izquierdo y botones (A/B/X/Y, L1/R1, L2/R2) para navegar</string>
+    <string name="settings_gamepad_legend_title">Controles del mando</string>
+    <string name="legend_key_dpad">Cruceta / Joystick izq.</string>
+    <string name="legend_desc_dpad">Navegar por cuadrícula, cajón, carpetas y ajustes</string>
+    <string name="legend_key_a">A</string>
+    <string name="legend_desc_a">Abrir app, carpeta o activar opción</string>
+    <string name="legend_key_a_long">Mantener A</string>
+    <string name="legend_desc_a_long">Abrir app en la pantalla opuesta</string>
+    <string name="legend_key_b">B</string>
+    <string name="legend_desc_b">Atrás / cerrar carpeta, cajón, ajustes o popup</string>
+    <string name="legend_key_x">X</string>
+    <string name="legend_desc_x">Abrir / cerrar Ajustes</string>
+    <string name="legend_key_y">Y</string>
+    <string name="legend_desc_y">Abrir / cerrar Cajón de apps</string>
+    <string name="legend_key_l1_r1">L1 / R1</string>
+    <string name="legend_desc_l1_r1">Cambiar pantalla en inicio o categoría en cajón</string>
+    <string name="legend_key_l2_r2">L2 / R2</string>
+    <string name="legend_desc_l2_r2">Primera / última página o scroll arriba / abajo</string>
+    <string name="legend_key_start">Start</string>
+    <string name="legend_desc_start">Abrir menú contextual del elemento enfocado</string>
+    <string name="legend_key_select">Select</string>
+    <string name="legend_desc_select">Activar / salir de Modificar UI (Inicio)</string>
+    <string name="settings_check_updates">Comprobar actualizaciones</string>
+    <string name="settings_checking_updates">Comprobando…</string>
+    <string name="update_up_to_date">Ya tienes la última versión</string>
+    <string name="update_check_failed">No se pudieron comprobar las actualizaciones</string>
+    <string name="update_available_title">Actualización disponible (v%1$s)</string>
+    <string name="update_available_message">Hay una nueva versión de PocketLauncher lista para instalar.</string>
+    <string name="update_downloading">Descargando actualización…</string>
+    <string name="update_download_failed">No se pudo descargar la actualización</string>
+    <string name="action_update_now">Actualizar</string>
+    <string name="action_not_now">Ahora no</string>
+    <string name="settings_version_format">Versión %1$s</string>
+</resources>
