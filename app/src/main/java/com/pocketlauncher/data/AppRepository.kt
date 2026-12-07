@@ -1,5 +1,6 @@
 package com.pocketlauncher.data
 
+import android.app.Activity
 import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
@@ -9,13 +10,19 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 
 object AppRepository {
 
@@ -98,19 +105,67 @@ object AppRepository {
         }
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val displayActivities = ConcurrentHashMap<Int, WeakReference<ComponentActivity>>()
+    private var pendingRetryRunnable: Runnable? = null
+
+    fun registerDisplayActivity(displayId: Int, activity: ComponentActivity) {
+        displayActivities[displayId] = WeakReference(activity)
+    }
+
+    fun unregisterDisplayActivity(activity: ComponentActivity) {
+        displayActivities.entries.removeIf { (_, ref) ->
+            val current = ref.get()
+            current == null || current === activity
+        }
+    }
+
     fun launchApp(context: Context, app: AppInfo, targetDisplayId: Int? = null): Result<Unit> {
         return runCatching {
             val intent = Intent.makeMainActivity(
                 ComponentName(app.packageName, app.activityName)
             ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                )
             }
 
             val options = ActivityOptions.makeBasic()
             if (targetDisplayId != null) {
                 options.setLaunchDisplayId(targetDisplayId)
             }
-            context.startActivity(intent, options.toBundle())
+            val bundle = options.toBundle()
+            val targetActivity = targetDisplayId
+                ?.let { displayActivities[it]?.get() }
+                ?.takeIf { !it.isFinishing && !it.isDestroyed }
+            val launchContext: Context = targetActivity ?: context
+
+            pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingRetryRunnable = null
+
+            // Post off input/key dispatch so startActivity never blocks InputDispatcher across displays
+            mainHandler.post {
+                runCatching { launchContext.startActivity(intent, bundle) }
+            }
+
+            // Some singleTop/SDL apps (e.g. ES-DE) exit on the first cross-display reparent attempt.
+            // If the target display's launcher activity is still RESUMED 1.2s later, retry once.
+            if (targetDisplayId != null) {
+                val retry = Runnable {
+                    pendingRetryRunnable = null
+                    val act = displayActivities[targetDisplayId]?.get()
+                    if (act != null &&
+                        !act.isFinishing &&
+                        !act.isDestroyed &&
+                        act.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    ) {
+                        runCatching { act.startActivity(intent, bundle) }
+                    }
+                }
+                pendingRetryRunnable = retry
+                mainHandler.postDelayed(retry, 1200L)
+            }
         }
     }
 

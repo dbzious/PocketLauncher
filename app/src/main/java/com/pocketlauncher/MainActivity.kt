@@ -1,5 +1,6 @@
 package com.pocketlauncher
 
+import android.app.ActivityManager
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -59,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private var homePressTick by mutableIntStateOf(0)
     private val gamepadDispatcher = GamepadDispatcher()
     private val gamepadInputHandler = GamepadInputHandler()
+    private var isPackageReceiverRegistered = false
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -107,13 +110,41 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (isDefaultHomeLauncher() && intent?.hasCategory(Intent.CATEGORY_HOME) != true) {
+            finishAndRemoveTask()
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(homeIntent)
+            return
+        }
         enableEdgeToEdge()
+        excludeTaskFromRecents()
 
         dualDisplayManager = DualDisplayManager(applicationContext)
-        widgetHostManager = WidgetHostManager(applicationContext, WIDGET_HOST_ID)
+        widgetHostManager = WidgetHostManager(applicationContext, WIDGET_HOST_ID).also {
+            it.startListening()
+        }
+        val packageFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        ContextCompat.registerReceiver(
+            this,
+            packageReceiver,
+            packageFilter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        isPackageReceiverRegistered = true
         LauncherSettings.load(applicationContext)
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
-        HomeGridRepository.loadItems(applicationContext, "secondary")
+        if (dualDisplayManager.displayState.value.hasSecondaryDisplay) {
+            HomeGridRepository.loadItems(applicationContext, "secondary")
+        }
 
         setContent {
             val prefs by LauncherSettings.prefs.collectAsState()
@@ -124,21 +155,22 @@ class MainActivity : ComponentActivity() {
                 val dockByScreen by HomeGridRepository.dockByScreen.collectAsState()
                 val pageCountByScreen by HomeGridRepository.pageCountByScreen.collectAsState()
                 val displayState by dualDisplayManager.displayState.collectAsState()
-                var showSecondaryPreview by remember { mutableStateOf(false) }
+                val isDualScreenActive = prefs.isDualScreenActive(displayState.hasSecondaryDisplay)
                 var showDefaultHomePrompt by remember(prefs.hasPromptedDefaultHome) {
                     mutableStateOf(!prefs.hasPromptedDefaultHome && !isDefaultHomeLauncher())
                 }
 
-                LaunchedEffect(displayState.secondaryDisplayId) {
+                LaunchedEffect(displayState.secondaryDisplayId, prefs.dualScreenModeEnabled) {
                     val secId = displayState.secondaryDisplayId
-                    if (secId != null) {
+                    if (secId != null && prefs.dualScreenModeEnabled) {
+                        HomeGridRepository.loadItems(applicationContext, "secondary")
                         dualDisplayManager.launchSecondaryActivity(secId)
                     }
                 }
 
-                val isSecondaryActive = showSecondaryPreview && !displayState.hasSecondaryDisplay
-                val activeScreenKey = if (isSecondaryActive) "secondary" else SCREEN_KEY
-                val activeScreenSettings = prefs.forScreen(isSecondaryActive)
+                val isSecondaryActive = false
+                val activeScreenKey = SCREEN_KEY
+                val activeScreenSettings = prefs.forScreen(false)
                 val currentGridConfig = GridConfig(
                     activeScreenSettings.gridColumns,
                     activeScreenSettings.gridRows
@@ -381,12 +413,10 @@ class MainActivity : ComponentActivity() {
                         onDynamicColorsToggle = { enabled ->
                             LauncherSettings.setDynamicColors(applicationContext, enabled)
                         },
-                        onSecondaryActionClick = {
-                            if (displayState.hasSecondaryDisplay) {
-                                dualDisplayManager.launchSecondaryActivity()
-                            } else {
-                                showSecondaryPreview = !showSecondaryPreview
-                            }
+                        onSecondaryActionClick = if (isDualScreenActive) {
+                            { dualDisplayManager.launchSecondaryActivity() }
+                        } else {
+                            null
                         }
                     )
 
@@ -405,7 +435,13 @@ class MainActivity : ComponentActivity() {
                             },
                             content = {
                                 Text(
-                                    text = stringResource(R.string.default_home_dialog_message),
+                                    text = stringResource(
+                                        if (isDualScreenActive) {
+                                            R.string.default_home_dialog_message
+                                        } else {
+                                            R.string.default_home_dialog_message_single
+                                        }
+                                    ),
                                     style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -594,31 +630,33 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
+    private fun excludeTaskFromRecents() {
+        runCatching {
+            val am = getSystemService(ActivityManager::class.java)
+            am?.appTasks?.forEach { it.setExcludeFromRecents(true) }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        excludeTaskFromRecents()
         homePressTick++
         dualDisplayManager.refresh()
     }
 
     override fun onStart() {
         super.onStart()
+        display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         dualDisplayManager.startListening()
-        widgetHostManager.startListening()
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
-            addAction(Intent.ACTION_PACKAGE_CHANGED)
-            addAction(Intent.ACTION_PACKAGE_REPLACED)
-            addDataScheme("package")
-        }
-        registerReceiver(packageReceiver, filter)
+        widgetHostManager.refreshActiveWidgets()
     }
 
     override fun onResume() {
         super.onResume()
+        excludeTaskFromRecents()
         lifecycleScope.launch {
-            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = false)
+            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
         }
     }
 
@@ -627,7 +665,15 @@ class MainActivity : ComponentActivity() {
         gamepadInputHandler.cancelPending()
         dualDisplayManager.stopListening()
         widgetHostManager.stopListening()
-        runCatching { unregisterReceiver(packageReceiver) }
+    }
+
+    override fun onDestroy() {
+        AppRepository.unregisterDisplayActivity(this)
+        if (isPackageReceiverRegistered) {
+            runCatching { unregisterReceiver(packageReceiver) }
+            isPackageReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     companion object {
