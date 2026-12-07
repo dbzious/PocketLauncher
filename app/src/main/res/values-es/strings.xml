@@ -5,6 +5,7 @@
     <!-- Diálogos iniciales -->
     <string name="default_home_dialog_title">Bienvenido a PocketLauncher</string>
     <string name="default_home_dialog_message">¿Deseas hacerlo tu launcher por defecto para aprovechar la doble pantalla?</string>
+    <string name="default_home_dialog_message_single">¿Deseas establecer PocketLauncher como tu launcher predeterminado?</string>
     <string name="default_home_dialog_confirm">Establecer</string>
     <string name="default_home_dialog_dismiss">Ahora no</string>
 
@@ -122,6 +123,8 @@
     <string name="settings_dock_alpha">Transparencia del fondo del Dock</string>
     <string name="settings_dock_invisible">Invisible</string>
     <string name="settings_dock_opaque">Opaco</string>
+    <string name="settings_icon_swipe_gestures">Gestos en iconos</string>
+    <string name="settings_icon_swipe_gestures_sub">Desliza un icono arriba en la pantalla inferior o abajo en la superior para abrirlo en la opuesta</string>
 
     <string name="settings_drawer_columns">Columnas del cajón</string>
     <string name="settings_show_categories">Mostrar categorías</string>
@@ -143,6 +146,16 @@
 
     <string name="settings_secondary_connected">Pantalla secundaria conectada (%1$s)</string>
     <string name="settings_secondary_none">No se detecta segunda pantalla física</string>
+    <string name="settings_dual_screen_mode">Modo doble pantalla</string>
+    <string name="settings_dual_screen_mode_on">Usando ambas pantallas (%1$s)</string>
+    <string name="settings_dual_screen_mode_off">Modo de una sola pantalla activo</string>
+    <string name="settings_r3_shortcut">Acceso rápido R3</string>
+    <string name="settings_l3_shortcut">Acceso rápido L3</string>
+    <string name="settings_top_screen">Pantalla superior</string>
+    <string name="settings_bottom_screen">Pantalla inferior</string>
+    <string name="settings_shortcut_screen_sub">%1$s · %2$s</string>
+    <string name="settings_shortcut_none">Ninguna</string>
+    <string name="settings_choose_app">Elegir app</string>
     <string name="settings_choose_default_launcher">Elegir launcher predeterminado</string>
     <string name="settings_auto_updates">Actualizaciones automáticas</string>
     <string name="settings_auto_updates_sub">Comprobar en GitHub una vez al día</string>
@@ -169,6 +182,8 @@
     <string name="legend_desc_start">Abrir menú contextual del elemento enfocado</string>
     <string name="legend_key_select">Select</string>
     <string name="legend_desc_select">Activar / salir de Modificar UI (Inicio)</string>
+    <string name="legend_key_l3_r3">L3 / R3</string>
+    <string name="legend_desc_l3_r3">Abrir apps asignadas</string>
     <string name="settings_check_updates">Comprobar actualizaciones</string>
     <string name="settings_checking_updates">Comprobando…</string>
     <string name="update_up_to_date">Ya tienes la última versión</string>

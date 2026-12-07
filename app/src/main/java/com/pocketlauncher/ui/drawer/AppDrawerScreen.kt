@@ -3,6 +3,7 @@ package com.pocketlauncher.ui.drawer
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -10,6 +11,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -22,6 +24,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +42,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -48,14 +53,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,20 +74,25 @@ import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.hypot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.pocketlauncher.R
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntRect
@@ -104,6 +113,7 @@ import com.pocketlauncher.input.GamepadDispatcher
 fun AppDrawerScreen(
     apps: List<AppInfo>,
     screenSettings: ScreenSettings,
+    isDualScreenActive: Boolean = false,
     isDraggingAppOut: Boolean = false,
     onLaunchApp: (AppInfo) -> Unit,
     onLaunchOppositeScreen: (AppInfo) -> Unit = {},
@@ -270,11 +280,13 @@ fun AppDrawerScreen(
                 true
             }
             GamepadAction.BUTTON_A_LONG -> {
-                val target = focusedIndex.takeIf { it in filteredApps.indices }
-                    ?: if (filteredApps.isNotEmpty()) 0 else -1
-                if (target in filteredApps.indices) {
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    onLaunchOppositeScreen(filteredApps[target])
+                if (isDualScreenActive) {
+                    val target = focusedIndex.takeIf { it in filteredApps.indices }
+                        ?: if (filteredApps.isNotEmpty()) 0 else -1
+                    if (target in filteredApps.indices) {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onLaunchOppositeScreen(filteredApps[target])
+                    }
                 }
                 true
             }
@@ -342,8 +354,26 @@ fun AppDrawerScreen(
             }
             GamepadAction.BUTTON_SELECT -> true
             GamepadAction.BUTTON_X -> false
+            else -> false
         }
     }
+
+    val context = LocalContext.current
+    val hasSystemBlur = remember(context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                context.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled == true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+    }
+    val sheetTintColor = lerp(
+        MaterialTheme.colorScheme.surfaceContainerLow,
+        MaterialTheme.colorScheme.primaryContainer,
+        0.18f
+    ).copy(alpha = if (hasSystemBlur) 0.86f else 0.94f)
+    val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
 
     Box(
         modifier = modifier
@@ -366,12 +396,13 @@ fun AppDrawerScreen(
                 indication = null,
                 onClick = onBackToHome
             )
-            .padding(top = 8.dp)
+            .padding(top = 6.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.89f),
-            tonalElevation = 8.dp,
+            shape = sheetShape,
+            color = sheetTintColor,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
             shadowElevation = 0.dp,
             modifier = Modifier
                 .fillMaxSize()
@@ -379,6 +410,11 @@ fun AppDrawerScreen(
                 .graphicsLayer {
                     translationY = pullAnim.value
                 }
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    shape = sheetShape
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -388,9 +424,9 @@ fun AppDrawerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                // Pixel Launcher drag handle + search bar (pull down anywhere here dismisses)
+                // Pixel Launcher drag handle + sleek borderless search bar (pull down anywhere here dismisses)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -420,64 +456,85 @@ fun AppDrawerScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 6.dp),
+                            .padding(top = 6.dp, bottom = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(36.dp)
-                                .height(4.dp)
+                                .width(32.dp)
+                                .height(3.5.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f))
                         )
                     }
 
-                    // Pixel-style pill search bar + quick Settings button
+                    // Pixel-style completely borderless floating search bar with integrated Settings action
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .padding(start = 8.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(stringResource(R.string.search_apps_placeholder)) },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_clear))
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(50),
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                                focusedIndicatorColor = Color.Transparent,
-                                unfocusedIndicatorColor = Color.Transparent
-                            ),
-                            modifier = Modifier.weight(1f)
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
                         )
-
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.search_apps_placeholder),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cd_clear),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = onOpenDrawerSettings,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = stringResource(R.string.settings_title),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 var categoryMenuTarget by remember { mutableStateOf<AppCategory?>(null) }
 
@@ -504,8 +561,8 @@ fun AppDrawerScreen(
                                 .width(138.dp)
                                 .fillMaxHeight()
                                 .background(
-                                    MaterialTheme.colorScheme.surfaceContainer,
-                                    RoundedCornerShape(16.dp)
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                                    RoundedCornerShape(20.dp)
                                 )
                                 .padding(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -745,20 +802,13 @@ private fun CategoryItem(
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CircleShape)
             .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                 else Color.Transparent
             )
-            .then(
-                if (selected) {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
-                } else {
-                    Modifier
-                }
-            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -801,19 +851,21 @@ private fun NativeAppGrid(
     onDragAppOutEnd: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val labelColor = MaterialTheme.colorScheme.onSurface.toArgb()
+    val labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f).toArgb()
     val materialBgColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
     val focusColor = MaterialTheme.colorScheme.primary.toArgb()
     var lastHandledScrollTick by remember { mutableStateOf(0) }
+    var scrollFraction by remember { mutableFloatStateOf(0f) }
+    var isScrollable by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = modifier
-            .background(
-                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.35f),
-                RoundedCornerShape(20.dp)
-            )
-            .clipToBounds()
+    BoxWithConstraints(
+        modifier = modifier.clipToBounds()
     ) {
+        val density = LocalDensity.current
+        val trackHeightPx = with(density) { maxHeight.toPx() }
+        val thumbHeightDp = 46.dp
+        val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
+
         if (apps.isEmpty()) {
             Text(
                 text = stringResource(R.string.drawer_empty_category),
@@ -825,16 +877,36 @@ private fun NativeAppGrid(
             AndroidView(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clipToBounds()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .clipToBounds(),
                 factory = { context ->
                     val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+                    val viewDensity = context.resources.displayMetrics.density
                     RecyclerView(context).apply {
                         layoutManager = GridLayoutManager(context, columns)
                         setHasFixedSize(true)
                         setItemViewCacheSize(36)
                         overScrollMode = RecyclerView.OVER_SCROLL_IF_CONTENT_SCROLLS
+                        clipToPadding = false
+                        setPadding(
+                            0,
+                            (6 * viewDensity).toInt(),
+                            (10 * viewDensity).toInt(),
+                            (24 * viewDensity).toInt()
+                        )
                         ViewCompat.setNestedScrollingEnabled(this, false)
+                        addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                                val range = rv.computeVerticalScrollRange()
+                                val extent = rv.computeVerticalScrollExtent()
+                                val maxScroll = (range - extent).coerceAtLeast(0)
+                                isScrollable = maxScroll > 0
+                                scrollFraction = if (maxScroll > 0) {
+                                    (rv.computeVerticalScrollOffset().toFloat() / maxScroll).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                            }
+                        })
                         var longPressedApp: AppInfo? = null
                         var longPressStartRawX = 0f
                         var longPressStartRawY = 0f
@@ -961,8 +1033,36 @@ private fun NativeAppGrid(
                         lastHandledScrollTick = scrollRequestTick
                         recyclerView.smoothScrollToPosition(focusedIndex)
                     }
+                    recyclerView.post {
+                        val range = recyclerView.computeVerticalScrollRange()
+                        val extent = recyclerView.computeVerticalScrollExtent()
+                        val maxScroll = (range - extent).coerceAtLeast(0)
+                        isScrollable = maxScroll > 0
+                        scrollFraction = if (maxScroll > 0) {
+                            (recyclerView.computeVerticalScrollOffset().toFloat() / maxScroll).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                    }
                 }
             )
+
+            // Pixel-style slim accent scrollbar thumb on the right edge
+            if (isScrollable && trackHeightPx > thumbHeightPx) {
+                val verticalPadPx = with(density) { 10.dp.toPx() }
+                val travelPx = (trackHeightPx - thumbHeightPx - verticalPadPx * 2f).coerceAtLeast(0f)
+                val thumbOffsetY = (verticalPadPx + travelPx * scrollFraction).roundToInt()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 2.dp)
+                        .offset { IntOffset(0, thumbOffsetY) }
+                        .width(4.dp)
+                        .height(thumbHeightDp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
         }
     }
 }
@@ -1028,9 +1128,9 @@ private class AppGridAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
         val context = parent.context
         val density = context.resources.displayMetrics.density
-        val iconPx = (48 * density).toInt()
-        val padH = (4 * density).toInt()
-        val padV = (8 * density).toInt()
+        val iconPx = (52 * density).toInt()
+        val padH = (6 * density).toInt()
+        val padV = (10 * density).toInt()
 
         if (selectableBgResId == 0) {
             val rippleAttr = TypedValue()
@@ -1058,12 +1158,12 @@ private class AppGridAdapter(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = (6 * density).toInt()
+                topMargin = (7 * density).toInt()
             }
             gravity = Gravity.CENTER_HORIZONTAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(AndroidColor.WHITE)
         }
 

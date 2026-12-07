@@ -7,9 +7,13 @@ import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import kotlin.math.abs
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -155,6 +159,8 @@ fun HomeScreen(
     screenSettings: ScreenSettings,
     hapticEnabled: Boolean,
     displayState: DisplayState,
+    isDualScreenActive: Boolean = displayState.hasSecondaryDisplay,
+    iconSwipeGesturesEnabled: Boolean = true,
     widgetHostManager: WidgetHostManager,
     isSecondaryScreen: Boolean,
     isPreviewMode: Boolean = false,
@@ -325,14 +331,16 @@ fun HomeScreen(
                         true
                     }
                     GamepadAction.BUTTON_A_LONG -> {
-                        val ref = activeOpenFolder.items.getOrNull(focusedFolderIndex)
-                        val app = ref?.let { appsByComponent[it.componentKey] }
-                        if (app != null) {
-                            if (hapticEnabled) {
-                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        if (isDualScreenActive) {
+                            val ref = activeOpenFolder.items.getOrNull(focusedFolderIndex)
+                            val app = ref?.let { appsByComponent[it.componentKey] }
+                            if (app != null) {
+                                if (hapticEnabled) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                }
+                                openFolderId = null
+                                onLaunchOppositeScreen(app)
                             }
-                            openFolderId = null
-                            onLaunchOppositeScreen(app)
                         }
                         true
                     }
@@ -353,6 +361,9 @@ fun HomeScreen(
                             isEditingUi = false
                             selectedItemIds = emptySet()
                             resizingWidgetId = null
+                        } else if (focusedCell != null || focusedDockSlot != null) {
+                            focusedCell = null
+                            focusedDockSlot = null
                         }
                         true
                     }
@@ -506,29 +517,31 @@ fun HomeScreen(
                         true
                     }
                     GamepadAction.BUTTON_A_LONG -> {
-                        val slot = focusedDockSlot
-                        if (slot != null) {
-                            val app = dockItems[slot]?.let { appsByComponent[it.componentKey] }
-                            if (app != null) {
-                                if (hapticEnabled) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                }
-                                onLaunchOppositeScreen(app)
-                            }
-                        } else {
-                            val cell = focusedCell ?: (0 to 0)
-                            val page = pagerState.currentPage
-                            val item = homeItems.firstOrNull { item ->
-                                item.page == page &&
-                                    cell.first in item.col until (item.col + item.colSpan) &&
-                                    cell.second in item.row until (item.row + item.rowSpan)
-                            }
-                            if (item is HomeItem.Shortcut) {
-                                appsByComponent["${item.packageName}/${item.activityName}"]?.let { app ->
+                        if (isDualScreenActive) {
+                            val slot = focusedDockSlot
+                            if (slot != null) {
+                                val app = dockItems[slot]?.let { appsByComponent[it.componentKey] }
+                                if (app != null) {
                                     if (hapticEnabled) {
                                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                                     }
                                     onLaunchOppositeScreen(app)
+                                }
+                            } else {
+                                val cell = focusedCell ?: (0 to 0)
+                                val page = pagerState.currentPage
+                                val item = homeItems.firstOrNull { item ->
+                                    item.page == page &&
+                                        cell.first in item.col until (item.col + item.colSpan) &&
+                                        cell.second in item.row until (item.row + item.rowSpan)
+                                }
+                                if (item is HomeItem.Shortcut) {
+                                    appsByComponent["${item.packageName}/${item.activityName}"]?.let { app ->
+                                        if (hapticEnabled) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        }
+                                        onLaunchOppositeScreen(app)
+                                    }
                                 }
                             }
                         }
@@ -564,6 +577,7 @@ fun HomeScreen(
                         selectedItemIds = emptySet()
                         true
                     }
+                    else -> false
                 }
             }
         }
@@ -738,7 +752,9 @@ fun HomeScreen(
                 materialBgColor = materialBgColor,
                 packVersion = packVersion,
                 isSecondaryScreen = isSecondaryScreen,
-                hasSecondaryDisplay = displayState.hasSecondaryDisplay,
+                hasSecondaryDisplay = isDualScreenActive,
+                iconSwipeGesturesEnabled = iconSwipeGesturesEnabled,
+                hapticEnabled = hapticEnabled,
                 dockMenuSlot = dockMenuSlot,
                 focusedDockSlot = focusedDockSlot,
                 onSlotTap = { slot, app ->
@@ -997,9 +1013,13 @@ fun HomeScreen(
                         ) {
                             if (emptyCellMenuTarget == Triple(page, col, row)) {
                                 EmptyCellPopupMenu(
-                                    screenTitle = stringResource(if (isSecondaryScreen) R.string.screen_2 else R.string.screen_1),
+                                    screenTitle = stringResource(
+                                        if (!isDualScreenActive) R.string.app_name
+                                        else if (isSecondaryScreen) R.string.screen_2
+                                        else R.string.screen_1
+                                    ),
                                     canDeletePage = pageCount > 1,
-                                    showSecondaryPreviewOption = (!isSecondaryScreen && !displayState.hasSecondaryDisplay) || isPreviewMode,
+                                    showSecondaryPreviewOption = false,
                                     isPreviewMode = isPreviewMode,
                                     onAddWidget = { onRequestAddWidget(page, col, row) },
                                     onOpenSettings = onOpenSettings,
@@ -1035,11 +1055,24 @@ fun HomeScreen(
                                     label = "scY_${item.id}"
                                 )
 
+                                val iconSwipeOffsetY = remember(item.id) { Animatable(0f) }
+                                val maxSwipeTravelPx = with(density) { 18.dp.toPx() }
+                                val swipeTriggerPx = with(density) { 26.dp.toPx() }
+
                                 Box(
                                     modifier = Modifier
                                         .offset(x = animOffsetX, y = animOffsetY)
                                         .size(width = cellWidthDp, height = cellHeightDp)
-                                        .pointerInput(item.id, homeItems, gridConfig, hapticEnabled, isEditingUi) {
+                                        .pointerInput(
+                                            item.id,
+                                            homeItems,
+                                            gridConfig,
+                                            hapticEnabled,
+                                            isEditingUi,
+                                            isDualScreenActive,
+                                            iconSwipeGesturesEnabled,
+                                            isSecondaryScreen
+                                        ) {
                                             if (isEditingUi) return@pointerInput
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -1052,12 +1085,16 @@ fun HomeScreen(
                                                 var popupShown = false
                                                 var isDragging = false
                                                 var cancelledBySwipe = false
+                                                var isIconSwipeGesture = false
+                                                var swipeHapticFired = false
+                                                var swipeEffectiveDist = 0f
                                                 var preLongPressDrag = Offset.Zero
                                                 var totalDragAfterLongPress = Offset.Zero
                                                 var lastSnappedCell: Pair<Int, Int>? = item.col to item.row
+                                                val expectedDirSign = if (isSecondaryScreen) -1f else 1f
 
                                                 while (true) {
-                                                    val event = if (!longPressTriggered) {
+                                                    val event = if (!longPressTriggered && !isIconSwipeGesture) {
                                                         val rem = (longPressTimeout - (System.currentTimeMillis() - downTime))
                                                             .coerceAtLeast(1L)
                                                         val timed = withTimeoutOrNull(rem) {
@@ -1074,7 +1111,7 @@ fun HomeScreen(
                                                             continue
                                                         }
                                                         timed
-                                                    } else if (!isDragging && !popupShown) {
+                                                    } else if (longPressTriggered && !isDragging && !popupShown) {
                                                         val rem = (POPUP_DELAY_AFTER_LONG_PRESS_MS - (System.currentTimeMillis() - longPressAt))
                                                             .coerceAtLeast(1L)
                                                         val timed = withTimeoutOrNull(rem) {
@@ -1092,7 +1129,21 @@ fun HomeScreen(
 
                                                     val change = event.changes.firstOrNull { it.id == down.id }
                                                     if (change == null || !change.pressed) {
-                                                        if (!longPressTriggered && !cancelledBySwipe) {
+                                                        if (isIconSwipeGesture) {
+                                                            val shouldLaunch = swipeEffectiveDist >= swipeTriggerPx
+                                                            coroutineScope.launch {
+                                                                iconSwipeOffsetY.animateTo(
+                                                                    0f,
+                                                                    spring(
+                                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                                        stiffness = Spring.StiffnessMedium
+                                                                    )
+                                                                )
+                                                            }
+                                                            if (shouldLaunch) {
+                                                                onLaunchOppositeScreen(app)
+                                                            }
+                                                        } else if (!longPressTriggered && !cancelledBySwipe) {
                                                             onLaunchApp(app)
                                                         } else if (isDragging) {
                                                             val target = hoveredCell
@@ -1145,11 +1196,33 @@ fun HomeScreen(
                                                     }
 
                                                     val delta = change.positionChange()
-                                                    if (!longPressTriggered) {
+                                                    if (isIconSwipeGesture) {
+                                                        change.consume()
+                                                        preLongPressDrag += delta
+                                                        swipeEffectiveDist = (preLongPressDrag.y * expectedDirSign).coerceAtLeast(0f)
+                                                        val damped = expectedDirSign * (maxSwipeTravelPx * (1f - kotlin.math.exp(-swipeEffectiveDist / (maxSwipeTravelPx * 1.8f))))
+                                                        coroutineScope.launch { iconSwipeOffsetY.snapTo(damped) }
+                                                        if (!swipeHapticFired && swipeEffectiveDist >= swipeTriggerPx) {
+                                                            swipeHapticFired = true
+                                                            if (hapticEnabled) {
+                                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                            }
+                                                        }
+                                                    } else if (!longPressTriggered) {
                                                         preLongPressDrag += delta
                                                         if (hypot(preLongPressDrag.x, preLongPressDrag.y) > touchSlop) {
-                                                            cancelledBySwipe = true
-                                                            break
+                                                            val inValidDir = (preLongPressDrag.y * expectedDirSign) > 0f
+                                                            val isVerticalDominant = abs(preLongPressDrag.y) > abs(preLongPressDrag.x) * 1.25f
+                                                            if (isDualScreenActive && iconSwipeGesturesEnabled && inValidDir && isVerticalDominant) {
+                                                                isIconSwipeGesture = true
+                                                                change.consume()
+                                                                swipeEffectiveDist = (preLongPressDrag.y * expectedDirSign).coerceAtLeast(0f)
+                                                                val damped = expectedDirSign * (maxSwipeTravelPx * (1f - kotlin.math.exp(-swipeEffectiveDist / (maxSwipeTravelPx * 1.8f))))
+                                                                coroutineScope.launch { iconSwipeOffsetY.snapTo(damped) }
+                                                            } else {
+                                                                cancelledBySwipe = true
+                                                                break
+                                                            }
                                                         }
                                                     } else if (delta != Offset.Zero) {
                                                         change.consume()
@@ -1222,14 +1295,20 @@ fun HomeScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (!isBeingDragged) {
-                                        ShortcutGridIcon(
-                                            app = app,
-                                            iconPackPackage = screenSettings.iconPackPackage,
-                                            materialBgColor = materialBgColor,
-                                            packVersion = packVersion,
-                                            iconSize = screenSettings.iconSizeDp.dp,
-                                            showLabel = screenSettings.showIconLabels
-                                        )
+                                        Box(
+                                            modifier = Modifier.graphicsLayer {
+                                                translationY = iconSwipeOffsetY.value
+                                            }
+                                        ) {
+                                            ShortcutGridIcon(
+                                                app = app,
+                                                iconPackPackage = screenSettings.iconPackPackage,
+                                                materialBgColor = materialBgColor,
+                                                packVersion = packVersion,
+                                                iconSize = screenSettings.iconSizeDp.dp,
+                                                showLabel = screenSettings.showIconLabels
+                                            )
+                                        }
                                     }
 
                                     if (isEditingUi) {
@@ -1249,7 +1328,7 @@ fun HomeScreen(
                                         ShortcutPopupMenu(
                                             appLabel = item.label,
                                             isSecondaryScreen = isSecondaryScreen,
-                                            hasSecondaryDisplay = displayState.hasSecondaryDisplay,
+                                            hasSecondaryDisplay = isDualScreenActive,
                                             onOpenAppInfo = {
                                                 val intent = Intent(
                                                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS
@@ -2541,6 +2620,8 @@ private fun PixelDock(
     packVersion: Int,
     isSecondaryScreen: Boolean,
     hasSecondaryDisplay: Boolean,
+    iconSwipeGesturesEnabled: Boolean = true,
+    hapticEnabled: Boolean = true,
     dockMenuSlot: Int?,
     focusedDockSlot: Int?,
     onSlotTap: (slot: Int, app: AppInfo?) -> Unit,
@@ -2550,6 +2631,11 @@ private fun PixelDock(
     onRemoveDockSlot: (Int) -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val dockScope = rememberCoroutineScope()
+    val maxSwipeTravelPx = with(density) { 16.dp.toPx() }
+    val swipeTriggerPx = with(density) { 24.dp.toPx() }
 
     Box(
         modifier = if (isVertical) {
@@ -2581,9 +2667,12 @@ private fun PixelDock(
                         null
                     }
 
+                    val dockSwipeOffsetY = remember(slot) { Animatable(0f) }
+
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .graphicsLayer { translationY = dockSwipeOffsetY.value }
                             .clip(RoundedCornerShape(14.dp))
                             .then(
                                 if (focusedDockSlot == slot) {
@@ -2597,6 +2686,72 @@ private fun PixelDock(
                                             MaterialTheme.colorScheme.primary,
                                             RoundedCornerShape(14.dp)
                                         )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .then(
+                                if (app != null && hasSecondaryDisplay && iconSwipeGesturesEnabled) {
+                                    Modifier.pointerInput(
+                                        slot,
+                                        app.componentKey,
+                                        isSecondaryScreen,
+                                        hapticEnabled
+                                    ) {
+                                        val expectedDirSign = if (isSecondaryScreen) -1f else 1f
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            val touchSlop = viewConfiguration.touchSlop
+                                            var dragTotal = Offset.Zero
+                                            var activeSwipe = false
+                                            var hapticFired = false
+                                            var effectiveDist = 0f
+
+                                            while (true) {
+                                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null || !change.pressed) {
+                                                    if (activeSwipe) {
+                                                        val launch = effectiveDist >= swipeTriggerPx
+                                                        dockScope.launch {
+                                                            dockSwipeOffsetY.animateTo(
+                                                                0f,
+                                                                spring(
+                                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                                    stiffness = Spring.StiffnessMedium
+                                                                )
+                                                            )
+                                                        }
+                                                        if (launch) onOpenOpposite(app)
+                                                    }
+                                                    break
+                                                }
+                                                val delta = change.positionChange()
+                                                dragTotal += delta
+                                                if (!activeSwipe && hypot(dragTotal.x, dragTotal.y) > touchSlop) {
+                                                    val inValidDir = (dragTotal.y * expectedDirSign) > 0f
+                                                    val isVert = abs(dragTotal.y) > abs(dragTotal.x) * 1.25f
+                                                    if (inValidDir && isVert) {
+                                                        activeSwipe = true
+                                                    } else {
+                                                        break
+                                                    }
+                                                }
+                                                if (activeSwipe) {
+                                                    change.consume()
+                                                    effectiveDist = (dragTotal.y * expectedDirSign).coerceAtLeast(0f)
+                                                    val damped = expectedDirSign * (maxSwipeTravelPx * (1f - kotlin.math.exp(-effectiveDist / (maxSwipeTravelPx * 1.8f))))
+                                                    dockScope.launch { dockSwipeOffsetY.snapTo(damped) }
+                                                    if (!hapticFired && effectiveDist >= swipeTriggerPx) {
+                                                        hapticFired = true
+                                                        if (hapticEnabled) {
+                                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 } else {
                                     Modifier
                                 }

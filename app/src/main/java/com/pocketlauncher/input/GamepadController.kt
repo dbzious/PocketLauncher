@@ -23,6 +23,8 @@ enum class GamepadAction {
     BUTTON_R1,
     BUTTON_L2,
     BUTTON_R2,
+    BUTTON_L3,
+    BUTTON_R3,
     BUTTON_START,
     BUTTON_SELECT
 }
@@ -56,8 +58,6 @@ class GamepadInputHandler {
         event: KeyEvent,
         onAction: (GamepadAction) -> Boolean
     ): Boolean {
-        if (!LauncherSettings.prefs.value.gamepadNavigationEnabled) return false
-
         val action = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP -> GamepadAction.DPAD_UP
             KeyEvent.KEYCODE_DPAD_DOWN -> GamepadAction.DPAD_DOWN
@@ -71,10 +71,15 @@ class GamepadInputHandler {
             KeyEvent.KEYCODE_BUTTON_R1 -> GamepadAction.BUTTON_R1
             KeyEvent.KEYCODE_BUTTON_L2 -> GamepadAction.BUTTON_L2
             KeyEvent.KEYCODE_BUTTON_R2 -> GamepadAction.BUTTON_R2
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> GamepadAction.BUTTON_L3
+            KeyEvent.KEYCODE_BUTTON_THUMBR -> GamepadAction.BUTTON_R3
             KeyEvent.KEYCODE_BUTTON_START -> GamepadAction.BUTTON_START
             KeyEvent.KEYCODE_BUTTON_SELECT -> GamepadAction.BUTTON_SELECT
             else -> return false
         }
+
+        val isStickShortcut = action == GamepadAction.BUTTON_L3 || action == GamepadAction.BUTTON_R3
+        if (!isStickShortcut && !LauncherSettings.prefs.value.gamepadNavigationEnabled) return false
 
         if (action == GamepadAction.BUTTON_A) {
             when (event.action) {
@@ -137,6 +142,8 @@ class GamepadInputHandler {
                 action == GamepadAction.BUTTON_R1 ||
                 action == GamepadAction.BUTTON_L2 ||
                 action == GamepadAction.BUTTON_R2 ||
+                action == GamepadAction.BUTTON_L3 ||
+                action == GamepadAction.BUTTON_R3 ||
                 action == GamepadAction.BUTTON_START ||
                 action == GamepadAction.BUTTON_SELECT
             ) {

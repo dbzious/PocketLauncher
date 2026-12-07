@@ -1,8 +1,10 @@
 package com.pocketlauncher.ui.settings
 
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -17,6 +19,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -325,6 +329,7 @@ fun SettingsScreen(
     var showHiddenAppsDialog by remember { mutableStateOf(false) }
     var showEditCategoriesDialog by remember { mutableStateOf(false) }
     var showGamepadLegendDialog by remember { mutableStateOf(false) }
+    var shortcutPickerTarget by remember { mutableStateOf<String?>(null) }
     var pendingSyncEdit by remember { mutableStateOf<Pair<Boolean, (ScreenSettings) -> ScreenSettings>?>(null) }
 
     val density = LocalDensity.current
@@ -352,6 +357,24 @@ fun SettingsScreen(
         val popupHandler = popupGamepadHandler
         if (popupHandler != null) {
             popupHandler(action)
+        } else if (shortcutPickerTarget != null || showGamepadLegendDialog || showIconPackDialog || showHiddenAppsDialog || showEditCategoriesDialog || pendingSyncEdit != null) {
+            when (action) {
+                GamepadAction.BUTTON_B -> {
+                    shortcutPickerTarget = null
+                    showGamepadLegendDialog = false
+                    showIconPackDialog = false
+                    showHiddenAppsDialog = false
+                    showEditCategoriesDialog = false
+                    pendingSyncEdit = null
+                    true
+                }
+                GamepadAction.DPAD_UP,
+                GamepadAction.DPAD_DOWN,
+                GamepadAction.DPAD_LEFT,
+                GamepadAction.DPAD_RIGHT,
+                GamepadAction.BUTTON_A -> false
+                else -> true
+            }
         } else {
             when (action) {
                 GamepadAction.DPAD_DOWN -> {
@@ -459,14 +482,17 @@ fun SettingsScreen(
         navigateBack()
     }
 
-    val activeTargetSecondary = if (prefs.syncScreens) false else editingSecondary
+    val hasHardwareDualScreen = displayState.hasSecondaryDisplay
+    val isDualScreenActive = prefs.isDualScreenActive(hasHardwareDualScreen)
+    val syncActive = isDualScreenActive && prefs.syncScreens
+    val activeTargetSecondary = if (!isDualScreenActive || prefs.syncScreens) false else editingSecondary
     val screenSettings = prefs.forScreen(activeTargetSecondary)
     fun applySetting(
         isDiffering: Boolean,
         affectsLayout: Boolean = false,
         transform: (ScreenSettings) -> ScreenSettings
     ) {
-        if (prefs.syncScreens && isDiffering) {
+        if (syncActive && isDiffering) {
             pendingSyncEdit = affectsLayout to transform
         } else {
             onUpdateScreenSettings(activeTargetSecondary, transform)
@@ -480,6 +506,22 @@ fun SettingsScreen(
                 ?: screenSettings.iconPackPackage
         }
     }
+
+    val hasSystemBlur = remember(context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                context.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled == true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+    }
+    val sheetTintColor = androidx.compose.ui.graphics.lerp(
+        MaterialTheme.colorScheme.surfaceContainerLow,
+        MaterialTheme.colorScheme.primaryContainer,
+        0.18f
+    ).copy(alpha = if (hasSystemBlur) 0.86f else 0.94f)
+    val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
 
     Box(
         modifier = modifier
@@ -500,18 +542,25 @@ fun SettingsScreen(
                 indication = null,
                 onClick = onBack
             )
-            .padding(top = 8.dp)
+            .padding(top = 6.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 0.dp, bottomEnd = 0.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.89f),
-            tonalElevation = 8.dp,
+            shape = sheetShape,
+            color = sheetTintColor,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier
                 .fillMaxSize()
                 .nestedScroll(pullNestedScroll)
                 .graphicsLayer {
                     translationY = pullAnim.value
                 }
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    shape = sheetShape
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -549,15 +598,15 @@ fun SettingsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 2.dp),
+                            .padding(top = 12.dp, bottom = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(36.dp)
-                                .height(4.dp)
+                                .width(32.dp)
+                                .height(3.5.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f))
                         )
                     }
 
@@ -583,15 +632,20 @@ fun SettingsScreen(
                 }
 
                 CompositionLocalProvider(LocalSettingsFocus provides focusController) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val trackHeightPx = with(density) { maxHeight.toPx() }
+                val thumbHeightDp = 46.dp
+                val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(scrollState)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-            // Prominent Global vs Per-Screen selector (hidden on global System page)
-            if (currentPage != SettingsPage.SYSTEM) {
+            // Prominent Global vs Per-Screen selector (hidden on global System page or in single-screen mode)
+            if (currentPage != SettingsPage.SYSTEM && isDualScreenActive) {
                 ScopeSelectorCard(
                     syncScreens = prefs.syncScreens,
                     editingSecondary = editingSecondary,
@@ -637,7 +691,7 @@ fun SettingsScreen(
                         iconTint = MaterialTheme.colorScheme.onSurface,
                         title = stringResource(R.string.settings_system_title),
                         subtitle = stringResource(
-                            if (displayState.hasSecondaryDisplay) {
+                            if (isDualScreenActive) {
                                 R.string.settings_system_subtitle_connected
                             } else {
                                 R.string.settings_system_subtitle_default
@@ -648,14 +702,14 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.HOME -> {
-                    val colsDiff = prefs.syncScreens && prefs.primary.gridColumns != prefs.secondary.gridColumns
-                    val rowsDiff = prefs.syncScreens && prefs.primary.gridRows != prefs.secondary.gridRows
-                    val iconSizeDiff = prefs.syncScreens && prefs.primary.iconSizeStep != prefs.secondary.iconSizeStep
-                    val labelsDiff = prefs.syncScreens && prefs.primary.showIconLabels != prefs.secondary.showIconLabels
-                    val dockEnabledDiff = prefs.syncScreens && prefs.primary.dockEnabled != prefs.secondary.dockEnabled
-                    val dockPosDiff = prefs.syncScreens && prefs.primary.dockPosition != prefs.secondary.dockPosition
-                    val dockCountDiff = prefs.syncScreens && prefs.primary.dockIconCount != prefs.secondary.dockIconCount
-                    val dockAlphaDiff = prefs.syncScreens && prefs.primary.dockBackgroundAlpha != prefs.secondary.dockBackgroundAlpha
+                    val colsDiff = syncActive && prefs.primary.gridColumns != prefs.secondary.gridColumns
+                    val rowsDiff = syncActive && prefs.primary.gridRows != prefs.secondary.gridRows
+                    val iconSizeDiff = syncActive && prefs.primary.iconSizeStep != prefs.secondary.iconSizeStep
+                    val labelsDiff = syncActive && prefs.primary.showIconLabels != prefs.secondary.showIconLabels
+                    val dockEnabledDiff = syncActive && prefs.primary.dockEnabled != prefs.secondary.dockEnabled
+                    val dockPosDiff = syncActive && prefs.primary.dockPosition != prefs.secondary.dockPosition
+                    val dockCountDiff = syncActive && prefs.primary.dockIconCount != prefs.secondary.dockIconCount
+                    val dockAlphaDiff = syncActive && prefs.primary.dockBackgroundAlpha != prefs.secondary.dockBackgroundAlpha
 
                     SettingsCard {
                         DifferingSettingWrapper(isDiffering = colsDiff) {
@@ -849,18 +903,33 @@ fun SettingsScreen(
                                 }
                             }
                         }
+
+                        if (isDualScreenActive) {
+                            SectionDivider()
+                            SwitchRow(
+                                title = stringResource(R.string.settings_icon_swipe_gestures),
+                                subtitle = stringResource(R.string.settings_icon_swipe_gestures_sub),
+                                checked = prefs.iconSwipeGesturesEnabled,
+                                onCheckedChange = { enabled ->
+                                    com.pocketlauncher.data.LauncherSettings.setIconSwipeGesturesEnabled(
+                                        context,
+                                        enabled
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
 
                 SettingsPage.DRAWER -> {
-                    val drawerColsDiff = prefs.syncScreens && prefs.primary.drawerColumns != prefs.secondary.drawerColumns
-                    val catsDiff = prefs.syncScreens && prefs.primary.showCategories != prefs.secondary.showCategories
-                    val catPosDiff = prefs.syncScreens && prefs.primary.categoryBarPosition != prefs.secondary.categoryBarPosition
-                    val hiddenCatsDiff = prefs.syncScreens && (
+                    val drawerColsDiff = syncActive && prefs.primary.drawerColumns != prefs.secondary.drawerColumns
+                    val catsDiff = syncActive && prefs.primary.showCategories != prefs.secondary.showCategories
+                    val catPosDiff = syncActive && prefs.primary.categoryBarPosition != prefs.secondary.categoryBarPosition
+                    val hiddenCatsDiff = syncActive && (
                         prefs.primary.hiddenCategories != prefs.secondary.hiddenCategories ||
                             prefs.primary.categoryOrder != prefs.secondary.categoryOrder
                         )
-                    val sysAppsDiff = prefs.syncScreens && prefs.primary.showSystemApps != prefs.secondary.showSystemApps
+                    val sysAppsDiff = syncActive && prefs.primary.showSystemApps != prefs.secondary.showSystemApps
 
                     SettingsCard {
                         DifferingSettingWrapper(isDiffering = drawerColsDiff) {
@@ -994,8 +1063,8 @@ fun SettingsScreen(
                 }
 
                 SettingsPage.APPEARANCE -> {
-                    val packDiff = prefs.syncScreens && prefs.primary.iconPackPackage != prefs.secondary.iconPackPackage
-                    val shapeDiff = prefs.syncScreens && prefs.primary.folderShape != prefs.secondary.folderShape
+                    val packDiff = syncActive && prefs.primary.iconPackPackage != prefs.secondary.iconPackPackage
+                    val shapeDiff = syncActive && prefs.primary.folderShape != prefs.secondary.folderShape
 
                     SettingsCard {
                         DifferingSettingWrapper(isDiffering = packDiff) {
@@ -1149,20 +1218,28 @@ fun SettingsScreen(
                     var isCheckingUpdates by remember { mutableStateOf(false) }
 
                     SettingsCard {
-                        Text(
-                            text = if (displayState.hasSecondaryDisplay) {
-                                stringResource(
-                                    R.string.settings_secondary_connected,
-                                    displayState.secondaryDisplayName ?: "Display 2"
-                                )
-                            } else {
-                                stringResource(R.string.settings_secondary_none)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (hasHardwareDualScreen) {
+                            SwitchRow(
+                                title = stringResource(R.string.settings_dual_screen_mode),
+                                subtitle = if (prefs.dualScreenModeEnabled) {
+                                    stringResource(
+                                        R.string.settings_dual_screen_mode_on,
+                                        displayState.secondaryDisplayName ?: "Display 2"
+                                    )
+                                } else {
+                                    stringResource(R.string.settings_dual_screen_mode_off)
+                                },
+                                checked = prefs.dualScreenModeEnabled,
+                                onCheckedChange = { enabled ->
+                                    com.pocketlauncher.data.LauncherSettings.setDualScreenModeEnabled(
+                                        context,
+                                        enabled
+                                    )
+                                }
+                            )
+                            SectionDivider()
+                        }
 
-                        Spacer(Modifier.height(6.dp))
                         Button(
                             onClick = {
                                 val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
@@ -1205,6 +1282,184 @@ fun SettingsScreen(
                                 }
                             }
                         )
+
+                        val noneLabel = stringResource(R.string.settings_shortcut_none)
+                        val topScreenLabel = stringResource(R.string.settings_top_screen)
+                        val bottomScreenLabel = stringResource(R.string.settings_bottom_screen)
+                        val r3Label = remember(prefs.r3ShortcutComponent, apps, noneLabel) {
+                            prefs.r3ShortcutComponent?.let { key ->
+                                apps.firstOrNull { it.componentKey == key }?.label
+                            } ?: noneLabel
+                        }
+                        val l3Label = remember(prefs.l3ShortcutComponent, apps, noneLabel) {
+                            prefs.l3ShortcutComponent?.let { key ->
+                                apps.firstOrNull { it.componentKey == key }?.label
+                            } ?: noneLabel
+                        }
+
+                        SectionDivider()
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .settingsFocusable(onActivate = { shortcutPickerTarget = "R3" })
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { shortcutPickerTarget = "R3" }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_r3_shortcut),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (isDualScreenActive && prefs.r3ShortcutComponent != null) {
+                                            stringResource(
+                                                R.string.settings_shortcut_screen_sub,
+                                                if (prefs.r3ShortcutSecondary) bottomScreenLabel else topScreenLabel,
+                                                r3Label
+                                            )
+                                        } else {
+                                            r3Label
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (isDualScreenActive && prefs.r3ShortcutComponent != null) {
+                                SingleChoiceSegmentedButtonRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .settingsFocusable(
+                                            onLeft = {
+                                                com.pocketlauncher.data.LauncherSettings
+                                                    .setR3ShortcutSecondary(context, false)
+                                            },
+                                            onRight = {
+                                                com.pocketlauncher.data.LauncherSettings
+                                                    .setR3ShortcutSecondary(context, true)
+                                            }
+                                        )
+                                ) {
+                                    SegmentedButton(
+                                        selected = !prefs.r3ShortcutSecondary,
+                                        onClick = {
+                                            com.pocketlauncher.data.LauncherSettings
+                                                .setR3ShortcutSecondary(context, false)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                                    ) {
+                                        Text(topScreenLabel, maxLines = 1, softWrap = false)
+                                    }
+                                    SegmentedButton(
+                                        selected = prefs.r3ShortcutSecondary,
+                                        onClick = {
+                                            com.pocketlauncher.data.LauncherSettings
+                                                .setR3ShortcutSecondary(context, true)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                                    ) {
+                                        Text(bottomScreenLabel, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        }
+
+                        SectionDivider()
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .settingsFocusable(onActivate = { shortcutPickerTarget = "L3" })
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { shortcutPickerTarget = "L3" }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_l3_shortcut),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (isDualScreenActive && prefs.l3ShortcutComponent != null) {
+                                            stringResource(
+                                                R.string.settings_shortcut_screen_sub,
+                                                if (prefs.l3ShortcutSecondary) bottomScreenLabel else topScreenLabel,
+                                                l3Label
+                                            )
+                                        } else {
+                                            l3Label
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (isDualScreenActive && prefs.l3ShortcutComponent != null) {
+                                SingleChoiceSegmentedButtonRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .settingsFocusable(
+                                            onLeft = {
+                                                com.pocketlauncher.data.LauncherSettings
+                                                    .setL3ShortcutSecondary(context, false)
+                                            },
+                                            onRight = {
+                                                com.pocketlauncher.data.LauncherSettings
+                                                    .setL3ShortcutSecondary(context, true)
+                                            }
+                                        )
+                                ) {
+                                    SegmentedButton(
+                                        selected = !prefs.l3ShortcutSecondary,
+                                        onClick = {
+                                            com.pocketlauncher.data.LauncherSettings
+                                                .setL3ShortcutSecondary(context, false)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                                    ) {
+                                        Text(topScreenLabel, maxLines = 1, softWrap = false)
+                                    }
+                                    SegmentedButton(
+                                        selected = prefs.l3ShortcutSecondary,
+                                        onClick = {
+                                            com.pocketlauncher.data.LauncherSettings
+                                                .setL3ShortcutSecondary(context, true)
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                                    ) {
+                                        Text(bottomScreenLabel, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                        }
 
                         SectionDivider()
 
@@ -1294,13 +1549,30 @@ fun SettingsScreen(
                 }
             }
                 } // end Column
+                if (scrollState.maxValue > 0 && trackHeightPx > thumbHeightPx) {
+                    val verticalPadPx = with(density) { 10.dp.toPx() }
+                    val travelPx = (trackHeightPx - thumbHeightPx - verticalPadPx * 2f).coerceAtLeast(0f)
+                    val fraction = (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
+                    val thumbOffsetY = (verticalPadPx + travelPx * fraction).toInt()
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(end = 6.dp)
+                            .offset { androidx.compose.ui.unit.IntOffset(0, thumbOffsetY) }
+                            .width(4.dp)
+                            .height(thumbHeightDp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+                } // end BoxWithConstraints
                 } // end CompositionLocalProvider
         } // end Column inside Surface
     } // end Surface
 
     if (showEditCategoriesDialog) {
         val view = LocalView.current
-        val hiddenCatsDiff = prefs.syncScreens && (
+        val hiddenCatsDiff = syncActive && (
             prefs.primary.hiddenCategories != prefs.secondary.hiddenCategories ||
                 prefs.primary.categoryOrder != prefs.secondary.categoryOrder
             )
@@ -1574,18 +1846,21 @@ fun SettingsScreen(
     }
 
     if (showGamepadLegendDialog) {
-        val legendItems = listOf(
-            R.string.legend_key_dpad to R.string.legend_desc_dpad,
-            R.string.legend_key_a to R.string.legend_desc_a,
-            R.string.legend_key_a_long to R.string.legend_desc_a_long,
-            R.string.legend_key_b to R.string.legend_desc_b,
-            R.string.legend_key_x to R.string.legend_desc_x,
-            R.string.legend_key_y to R.string.legend_desc_y,
-            R.string.legend_key_l1_r1 to R.string.legend_desc_l1_r1,
-            R.string.legend_key_l2_r2 to R.string.legend_desc_l2_r2,
-            R.string.legend_key_start to R.string.legend_desc_start,
-            R.string.legend_key_select to R.string.legend_desc_select
-        )
+        val legendItems = buildList {
+            add(R.string.legend_key_dpad to R.string.legend_desc_dpad)
+            add(R.string.legend_key_a to R.string.legend_desc_a)
+            if (isDualScreenActive) {
+                add(R.string.legend_key_a_long to R.string.legend_desc_a_long)
+            }
+            add(R.string.legend_key_b to R.string.legend_desc_b)
+            add(R.string.legend_key_x to R.string.legend_desc_x)
+            add(R.string.legend_key_y to R.string.legend_desc_y)
+            add(R.string.legend_key_l1_r1 to R.string.legend_desc_l1_r1)
+            add(R.string.legend_key_l2_r2 to R.string.legend_desc_l2_r2)
+            add(R.string.legend_key_start to R.string.legend_desc_start)
+            add(R.string.legend_key_select to R.string.legend_desc_select)
+            add(R.string.legend_key_l3_r3 to R.string.legend_desc_l3_r3)
+        }
         CompactDialog(
             onDismissRequest = { showGamepadLegendDialog = false },
             maxWidth = 440.dp,
@@ -1642,13 +1917,123 @@ fun SettingsScreen(
             packs = installedPacks,
             selectedPackage = screenSettings.iconPackPackage,
             onSelect = { pkg ->
-                val packDiff = prefs.syncScreens && prefs.primary.iconPackPackage != prefs.secondary.iconPackPackage
+                val packDiff = syncActive && prefs.primary.iconPackPackage != prefs.secondary.iconPackPackage
                 applySetting(isDiffering = packDiff) {
                     it.copy(iconPackPackage = pkg)
                 }
                 showIconPackDialog = false
             },
             onDismiss = { showIconPackDialog = false }
+        )
+    }
+
+    shortcutPickerTarget?.let { target ->
+        val selectedKey = if (target == "R3") prefs.r3ShortcutComponent else prefs.l3ShortcutComponent
+        val titleRes = if (target == "R3") R.string.settings_r3_shortcut else R.string.settings_l3_shortcut
+        CompactDialog(
+            onDismissRequest = { shortcutPickerTarget = null },
+            maxHeight = 500.dp,
+            title = {
+                Text(
+                    text = stringResource(titleRes),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            content = {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    item(key = "__none__") {
+                        val isSelected = selectedKey == null
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    if (target == "R3") {
+                                        com.pocketlauncher.data.LauncherSettings.setR3ShortcutComponent(context, null)
+                                    } else {
+                                        com.pocketlauncher.data.LauncherSettings.setL3ShortcutComponent(context, null)
+                                    }
+                                    shortcutPickerTarget = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_shortcut_none),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    items(apps, key = { it.componentKey }) { app ->
+                        val isSelected = selectedKey == app.componentKey
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    if (target == "R3") {
+                                        com.pocketlauncher.data.LauncherSettings.setR3ShortcutComponent(
+                                            context,
+                                            app.componentKey
+                                        )
+                                    } else {
+                                        com.pocketlauncher.data.LauncherSettings.setL3ShortcutComponent(
+                                            context,
+                                            app.componentKey
+                                        )
+                                    }
+                                    shortcutPickerTarget = null
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            app.icon?.let { bmp ->
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = app.label,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            footer = {
+                CompactDialogButton(onClick = { shortcutPickerTarget = null }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
         )
     }
 
@@ -1723,7 +2108,8 @@ private fun ScopeSelectorCard(
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.settingsFocusable(
             onLeft = {
                 if (!syncScreens) {
@@ -1868,7 +2254,8 @@ private fun SettingsCategoryRow(
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .fillMaxWidth()
             .settingsFocusable(onActivate = onClick)
@@ -1921,7 +2308,8 @@ private fun SettingsCategoryRow(
 private fun SettingsCard(content: @Composable () -> Unit) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(
             modifier = Modifier
@@ -2171,7 +2559,12 @@ private fun StepperRow(
                 onClick = { if (value > min) onValueChange(value - 1) },
                 enabled = value > min
             ) {
-                Icon(Icons.Rounded.Remove, contentDescription = stringResource(R.string.cd_less))
+                Icon(
+                    Icons.Rounded.Remove,
+                    contentDescription = stringResource(R.string.cd_less),
+                    tint = if (value > min) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                )
             }
             Text(
                 text = value.toString(),
@@ -2182,7 +2575,12 @@ private fun StepperRow(
                 onClick = { if (value < max) onValueChange(value + 1) },
                 enabled = value < max
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.cd_more))
+                Icon(
+                    Icons.Rounded.Add,
+                    contentDescription = stringResource(R.string.cd_more),
+                    tint = if (value < max) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                )
             }
         }
     }
