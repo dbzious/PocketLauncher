@@ -299,6 +299,11 @@ object IconPackManager {
         }
         // Pack is still warming up on cold start: serve from fast disk cache on frame 1 (no stock flash!)
         readDiskIcon(key, app.componentKey)?.let { return it }
+        // Keep the previous themed icon visible while the new palette is prepared.
+        val previousKeys = synchronized(cacheOrder) { cacheOrder.toList().asReversed() }
+        previousKeys.firstNotNullOfOrNull { previous ->
+            if (previous.startsWith("$iconPackPackage#")) loadedPackIcons[previous]?.get(app.componentKey) else null
+        }?.let { return it }
         return null
     }
 

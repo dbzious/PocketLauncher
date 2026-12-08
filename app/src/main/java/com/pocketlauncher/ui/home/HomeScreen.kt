@@ -1,6 +1,7 @@
 package com.pocketlauncher.ui.home
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -12,6 +13,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import kotlin.math.abs
@@ -20,6 +22,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -58,6 +61,8 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TabletAndroid
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,6 +74,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -130,7 +136,6 @@ import com.pocketlauncher.input.GamepadAction
 import com.pocketlauncher.input.GamepadDispatcher
 import com.pocketlauncher.ui.components.CompactDialog
 import com.pocketlauncher.ui.components.CompactDialogButton
-import com.pocketlauncher.ui.components.EmptyCellPopupMenu
 import com.pocketlauncher.ui.components.FolderPopupMenu
 import com.pocketlauncher.ui.components.ShortcutPopupMenu
 import com.pocketlauncher.ui.components.WidgetPopupMenu
@@ -165,6 +170,8 @@ fun HomeScreen(
     displayState: DisplayState,
     isDualScreenActive: Boolean = displayState.hasSecondaryDisplay,
     iconSwipeGesturesEnabled: Boolean = true,
+    swipeDownOneFinger: com.pocketlauncher.data.SwipeDownAction = com.pocketlauncher.data.SwipeDownAction.NONE,
+    swipeDownTwoFingers: com.pocketlauncher.data.SwipeDownAction = com.pocketlauncher.data.SwipeDownAction.NONE,
     widgetHostManager: WidgetHostManager,
     isSecondaryScreen: Boolean,
     isPreviewMode: Boolean = false,
@@ -181,6 +188,7 @@ fun HomeScreen(
     onLaunchPinnedShortcut: (packageName: String, shortcutId: String, oppositeScreen: Boolean) -> Unit = { _, _, _ -> },
     onAddAppPair: (topApp: AppInfo, bottomApp: AppInfo, label: String, page: Int, col: Int, row: Int) -> Unit = { _, _, _, _, _, _ -> },
     onLaunchAppPair: (topApp: AppInfo, bottomApp: AppInfo) -> Unit = { _, _ -> },
+    onLaunchPairApp: (AppInfo, Boolean) -> Unit = { _, _ -> },
     onChangePreferredScreen: (AppInfo) -> Unit = {},
     onUnlockLayout: () -> Unit = {},
     onRequestAddWidget: (page: Int, col: Int, row: Int) -> Unit,
@@ -229,9 +237,10 @@ fun HomeScreen(
     var appPairCreateTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var confirmDeleteFolder by remember { mutableStateOf<HomeItem.Folder?>(null) }
     var resizingWidgetId by remember { mutableStateOf<String?>(null) }
+    var resizeHandleDragging by remember { mutableStateOf(false) }
     val resizingWidget = homeItems.filterIsInstance<HomeItem.Widget>().firstOrNull { it.id == resizingWidgetId }
-    LaunchedEffect(resizingWidgetId, resizingWidget?.col, resizingWidget?.row, resizingWidget?.colSpan, resizingWidget?.rowSpan) {
-        if (resizingWidgetId != null) {
+    LaunchedEffect(resizingWidgetId, resizeHandleDragging, resizingWidget?.col, resizingWidget?.row, resizingWidget?.colSpan, resizingWidget?.rowSpan) {
+        if (resizingWidgetId != null && !resizeHandleDragging) {
             delay(3000)
             resizingWidgetId = null
         }
@@ -247,6 +256,7 @@ fun HomeScreen(
     var dockSlotBounds by remember { mutableStateOf<Map<Int, androidx.compose.ui.geometry.Rect>>(emptyMap()) }
     var dockDropTargetSlot by remember { mutableStateOf<Int?>(null) }
     var emptyCellMenuTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    var editActionFocus by remember { mutableIntStateOf(-1) }
 
     val focusedPopupItemId: String? = shortcutMenuTargetId
         ?: folderMenuTargetId
@@ -326,6 +336,18 @@ fun HomeScreen(
     // UI Edit Mode (multi-select for grouping into folder or deleting)
     var isEditingUi by remember { mutableStateOf(false) }
     var selectedItemIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var lastDroppedItemId by remember { mutableStateOf<String?>(null) }
+    fun dismissHomeEdit() {
+        emptyCellMenuTarget = null
+        isEditingUi = false
+        selectedItemIds = emptySet()
+    }
+    fun enterHomeEdit(page: Int, col: Int, row: Int) {
+        emptyCellMenuTarget = Triple(page, col, row)
+        isEditingUi = !screenSettings.lockLayout
+        selectedItemIds = emptySet()
+    }
+    BackHandler(enabled = emptyCellMenuTarget != null) { dismissHomeEdit() }
 
     // Gamepad navigation focus state
     var focusedCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -382,10 +404,14 @@ fun HomeScreen(
                     folderMenuTargetId = null
                     widgetMenuTargetId = null
                     dockMenuSlot = null
-                    emptyCellMenuTarget = null
+                    dismissHomeEdit()
                     dockPickerSlot = null
                     confirmDeleteFolder = null
                     confirmDeletePage = null
+                    true
+                }
+                GamepadAction.TOGGLE_EDIT_MODE -> {
+                    if (emptyCellMenuTarget != null) dismissHomeEdit()
                     true
                 }
                 GamepadAction.DPAD_UP,
@@ -496,7 +522,7 @@ fun HomeScreen(
                         val maxRow = (gridConfig.rows - 1).coerceAtLeast(0)
                         val dockSlotCount = screenSettings.dockIconCount.coerceAtLeast(1)
                         val dockEnabled = screenSettings.dockEnabled
-                        val dockPos = screenSettings.dockPosition
+                        val dockPos = (if (screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.PHONE) DockPosition.BOTTOM else screenSettings.dockPosition)
                         val curPage = pagerState.currentPage
 
                         fun widgetAt(col: Int, row: Int): HomeItem.Widget? =
@@ -643,7 +669,7 @@ fun HomeScreen(
                                 }
                                 is HomeItem.Widget -> Unit
                                 null -> {
-                                    emptyCellMenuTarget = Triple(page, cell.first, cell.second)
+                                    enterHomeEdit(page, cell.first, cell.second)
                                     com.pocketlauncher.audio.SoundEffectManager.playMenuOpen()
                                 }
                             }
@@ -710,7 +736,7 @@ fun HomeScreen(
                                 is HomeItem.Folder -> folderMenuTargetId = item.id
                                 is HomeItem.Widget -> widgetMenuTargetId = item.id
                                 is HomeItem.AppPair -> appPairMenuTargetId = item.id
-                                null -> emptyCellMenuTarget = Triple(page, cell.first, cell.second)
+                                null -> enterHomeEdit(page, cell.first, cell.second)
                             }
                             com.pocketlauncher.audio.SoundEffectManager.playMenuOpen()
                         }
@@ -731,8 +757,12 @@ fun HomeScreen(
                                 ).show()
                             }
                         } else {
-                            isEditingUi = !isEditingUi
-                            selectedItemIds = emptySet()
+                            if (isEditingUi) {
+                                dismissHomeEdit()
+                            } else {
+                                val cell = focusedCell ?: (0 to 0)
+                                enterHomeEdit(pagerState.currentPage, cell.first, cell.second)
+                            }
                         }
                         true
                     }
@@ -963,6 +993,37 @@ fun HomeScreen(
                     }
                 }
             }
+            .pointerInput(screenSettings.dockEnabled, dockBounds, dockSlotBounds, isAnyDragging, openFolderId, resizingWidgetId) {
+                if (!screenSettings.dockEnabled || isAnyDragging || openFolderId != null || resizingWidgetId != null) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val rootPoint = down.position + Offset(rootOriginX, rootOriginY)
+                    val inDockBand = when ((if (screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.PHONE) DockPosition.BOTTOM else screenSettings.dockPosition)) {
+                        DockPosition.BOTTOM -> rootPoint.y >= gridOriginInRoot.y + gridHeightPx
+                        DockPosition.TOP -> rootPoint.y < gridOriginInRoot.y
+                        DockPosition.LEFT -> rootPoint.x < gridOriginInRoot.x
+                        DockPosition.RIGHT -> rootPoint.x >= gridOriginInRoot.x + gridWidthPx
+                    }
+                    val onSlot = dockSlotBounds.values.any { it.contains(rootPoint) }
+                    if (!inDockBand || onSlot) return@awaitEachGesture
+                    var displacement = Offset.Zero
+                    var recognized = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (recognized && -displacement.y > swipeUpThresholdPx) {
+                                change.consume()
+                                onOpenDrawer()
+                            }
+                            break
+                        }
+                        displacement += change.positionChange()
+                        if (!recognized && -displacement.y > viewConfiguration.touchSlop && -displacement.y > abs(displacement.x) * 1.25f) recognized = true
+                        if (recognized) change.consume()
+                    }
+                }
+            }
             .onGloballyPositioned { coords ->
                 rootOriginX = coords.positionInRoot().x
                 rootOriginY = coords.positionInRoot().y
@@ -975,8 +1036,18 @@ fun HomeScreen(
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
             label = "folderBackgroundBlur"
         )
+        val editModeScale by animateFloatAsState(
+            targetValue = if (emptyCellMenuTarget != null) 0.78f else 1f,
+            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            label = "home_edit_scale"
+        )
         val contentModifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                scaleX = editModeScale
+                scaleY = editModeScale
+                translationY = -(1f - editModeScale) * size.height * 0.35f
+            }
             .blur(folderBackgroundBlur)
 
         val dockBlock: @Composable (isVertical: Boolean) -> Unit = { isVertical ->
@@ -988,9 +1059,10 @@ fun HomeScreen(
                 baseDockItems = dockItems,
                 appsByComponent = appsByComponent,
                 slotCount = screenSettings.dockIconCount,
-                dockIconSizeDp = screenSettings.dockIconSizeDp,
+                dockIconSizeDp = if (screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.PHONE && screenSettings.dockIconSizeMatchesHome) screenSettings.iconSizeDp else screenSettings.dockIconSizeDp,
                 dockBackgroundAlpha = screenSettings.dockBackgroundAlpha,
                 isVertical = isVertical,
+                phoneStyle = screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.PHONE,
                 iconPackPackage = screenSettings.iconPackPackage,
                 materialBgColor = materialBgColor,
                 packVersion = packVersion,
@@ -1106,8 +1178,54 @@ fun HomeScreen(
                     .onGloballyPositioned { coords ->
                         gridOriginInRoot = coords.positionInRoot()
                     }
-                    .pointerInput(!isAnyDragging && openFolderId == null) {
-                        if (isAnyDragging || openFolderId != null) return@pointerInput
+                    .pointerInput(swipeDownOneFinger, swipeDownTwoFingers, isAnyDragging, openFolderId, homeItems, pagerState.currentPage, resizingWidgetId) {
+                        if (isAnyDragging || openFolderId != null || resizingWidgetId != null ||
+                            (swipeDownOneFinger == com.pocketlauncher.data.SwipeDownAction.NONE && swipeDownTwoFingers == com.pocketlauncher.data.SwipeDownAction.NONE)
+                        ) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val col = (down.position.x / cellWidthPx.coerceAtLeast(1f)).toInt()
+                            val row = (down.position.y / cellHeightPx.coerceAtLeast(1f)).toInt()
+                            val occupied = homeItems.any { it.page == pagerState.currentPage && col in it.col until it.col + it.colSpan && row in it.row until it.row + it.rowSpan }
+                            var maxPointers = 1
+                            var deltaY = 0f
+                            var deltaX = 0f
+                            var recognized = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                maxPointers = maxOf(maxPointers, event.changes.count { it.pressed })
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change != null && change.pressed) {
+                                    val movement = change.positionChange()
+                                    deltaX += movement.x
+                                    deltaY += movement.y
+                                    val configuredAction = if (maxPointers == 2) swipeDownTwoFingers else swipeDownOneFinger
+                                    if (!occupied && configuredAction != com.pocketlauncher.data.SwipeDownAction.NONE && deltaY > swipeUpThresholdPx && deltaY > abs(deltaX) * 1.25f) recognized = true
+                                    if (recognized) event.changes.forEach { it.consume() }
+                                }
+                                if (event.changes.none { it.pressed }) {
+                                    if (recognized) event.changes.forEach { it.consume() }
+                                    if (recognized && maxPointers <= 2) {
+                                        when (if (maxPointers == 2) swipeDownTwoFingers else swipeDownOneFinger) {
+                                            com.pocketlauncher.data.SwipeDownAction.NOTIFICATIONS,
+                                            com.pocketlauncher.data.SwipeDownAction.QUICK_SETTINGS -> {
+                                                val quick = (if (maxPointers == 2) swipeDownTwoFingers else swipeDownOneFinger) == com.pocketlauncher.data.SwipeDownAction.QUICK_SETTINGS
+                                                if (!com.pocketlauncher.service.SecondaryHomeAccessibilityService.openSystemPanel(quick)) {
+                                                    Toast.makeText(context, context.getString(R.string.gesture_accessibility_required), Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                            com.pocketlauncher.data.SwipeDownAction.APP_DRAWER -> onOpenDrawer()
+                                            com.pocketlauncher.data.SwipeDownAction.LAUNCHER_SETTINGS -> onOpenSettings()
+                                            com.pocketlauncher.data.SwipeDownAction.NONE -> Unit
+                                        }
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    .pointerInput(!isAnyDragging && openFolderId == null, resizingWidgetId) {
+                        if (isAnyDragging || openFolderId != null || resizingWidgetId != null) return@pointerInput
                         var totalUp = 0f
                         var triggered = false
                         detectVerticalDragGestures(
@@ -1116,13 +1234,14 @@ fun HomeScreen(
                                 triggered = false
                             },
                             onVerticalDrag = { _, dragAmount ->
-                                if (!triggered && dragAmount < 0f) {
-                                    totalUp += -dragAmount
-                                    if (totalUp > swipeUpThresholdPx) {
-                                        triggered = true
-                                        onOpenDrawer()
-                                    }
-                                }
+                                totalUp = (totalUp - dragAmount).coerceAtLeast(0f)
+                                triggered = totalUp > swipeUpThresholdPx
+                            },
+                            onDragEnd = {
+                                if (triggered) onOpenDrawer()
+                            },
+                            onDragCancel = {
+                                triggered = false
                             }
                         )
                     }
@@ -1225,7 +1344,7 @@ fun HomeScreen(
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = HomeGridRepository.MAX_PAGES,
-            userScrollEnabled = !isAnyDragging && openFolderId == null,
+            userScrollEnabled = !isAnyDragging && openFolderId == null && resizingWidgetId == null,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val pageItems = remember(homeItems, page) {
@@ -1317,6 +1436,7 @@ fun HomeScreen(
 
                                         isEditingUi -> {
                                             Modifier
+                                                .clickable(enabled = !isOccupied && emptyCellMenuTarget != null, interactionSource = remember { MutableInteractionSource() }, indication = null) { dismissHomeEdit() }
                                                 .padding(2.dp)
                                                 .border(
                                                     1.dp,
@@ -1357,7 +1477,7 @@ fun HomeScreen(
                                                             HapticFeedbackConstants.LONG_PRESS
                                                         )
                                                     }
-                                                    emptyCellMenuTarget = Triple(page, col, row)
+                                                    enterHomeEdit(page, col, row)
                                                 }
                                             )
                                         }
@@ -1366,30 +1486,7 @@ fun HomeScreen(
                                     }
                                 )
                         ) {
-                            if (emptyCellMenuTarget == Triple(page, col, row)) {
-                                EmptyCellPopupMenu(
-                                    screenTitle = stringResource(
-                                        if (!isDualScreenActive) R.string.app_name
-                                        else if (isSecondaryScreen) R.string.screen_2
-                                        else R.string.screen_1
-                                    ),
-                                    canDeletePage = pageCount > 1,
-                                    showSecondaryPreviewOption = false,
-                                    isPreviewMode = isPreviewMode,
-                                    lockLayout = screenSettings.lockLayout,
-                                    showAppPairOption = isDualScreenActive,
-                                    onAddWidget = { onRequestAddWidget(page, col, row) },
-                                    onAddAppPair = { appPairCreateTarget = Triple(page, col, row) },
-                                    onOpenSettings = onOpenSettings,
-                                    onEditUi = {
-                                        isEditingUi = true
-                                        selectedItemIds = emptySet()
-                                    },
-                                    onDeletePage = { confirmDeletePage = page },
-                                    onTogglePreview = { onSecondaryActionClick?.invoke() },
-                                    onDismiss = { emptyCellMenuTarget = null }
-                                )
-                            }
+
                         }
                     }
                 }
@@ -1455,12 +1552,12 @@ fun HomeScreen(
                                 val targetRow = displacedCell?.second ?: item.row
                                 val animOffsetX by animateDpAsState(
                                     targetValue = cellWidthDp * targetCol,
-                                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                    animationSpec = if (item.id == lastDroppedItemId && displacedCell == null) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
                                     label = "scX_${item.id}"
                                 )
                                 val animOffsetY by animateDpAsState(
                                     targetValue = cellHeightDp * targetRow,
-                                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                    animationSpec = if (item.id == lastDroppedItemId && displacedCell == null) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
                                     label = "scY_${item.id}"
                                 )
 
@@ -1604,7 +1701,7 @@ fun HomeScreen(
                                                                                 1,
                                                                                 1
                                                                             ))
-                                                                        ) onMoveItem(item.id, dropPage, target.first, target.second)
+                                                                        ) { lastDroppedItemId = item.id; onMoveItem(item.id, dropPage, target.first, target.second) }
                                                                     }
                                                                 }
                                                             }
@@ -1840,12 +1937,12 @@ fun HomeScreen(
                             val targetRow = displacedCell?.second ?: item.row
                             val animOffsetX by animateDpAsState(
                                 targetValue = cellWidthDp * targetCol,
-                                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                animationSpec = if (item.id == lastDroppedItemId && displacedCell == null) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
                                 label = "fldX_${item.id}"
                             )
                             val animOffsetY by animateDpAsState(
                                 targetValue = cellHeightDp * targetRow,
-                                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                animationSpec = if (item.id == lastDroppedItemId && displacedCell == null) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
                                 label = "fldY_${item.id}"
                             )
 
@@ -1920,6 +2017,7 @@ fun HomeScreen(
                                                                 1
                                                             )
                                                         ) {
+                                                            lastDroppedItemId = item.id
                                                             onMoveItem(
                                                                 item.id,
                                                                 dropPage,
@@ -2269,16 +2367,19 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
                                             .offset(x = (-3).dp, y = (-3).dp)
-                                            .size(52.dp)
+                                            .size(88.dp)
                                             .pointerInput(item.id, cellWidthPx, cellHeightPx, gridConfig) {
                                                 var accDx = 0f
                                                 var accDy = 0f
                                                 detectDragGestures(
                                                     onDragStart = {
+                                                        resizeHandleDragging = true
                                                         accDx = 0f
                                                         accDy = 0f
                                                         widgetMenuTargetId = null
                                                     },
+                                                    onDragEnd = { resizeHandleDragging = false },
+                                                    onDragCancel = { resizeHandleDragging = false },
                                                     onDrag = { change, dragAmount ->
                                                         change.consume()
                                                         accDx += dragAmount.x
@@ -2348,16 +2449,19 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .align(Alignment.BottomEnd)
                                             .offset(x = 3.dp, y = 3.dp)
-                                            .size(52.dp)
+                                            .size(88.dp)
                                             .pointerInput(item.id, cellWidthPx, cellHeightPx, gridConfig) {
                                                 var accDx = 0f
                                                 var accDy = 0f
                                                 detectDragGestures(
                                                     onDragStart = {
+                                                        resizeHandleDragging = true
                                                         accDx = 0f
                                                         accDy = 0f
                                                         widgetMenuTargetId = null
                                                     },
+                                                    onDragEnd = { resizeHandleDragging = false },
+                                                    onDragCancel = { resizeHandleDragging = false },
                                                     onDrag = { change, dragAmount ->
                                                         change.consume()
                                                         accDx += dragAmount.x
@@ -2454,14 +2558,18 @@ fun HomeScreen(
                             val targetRow = displacedCell?.second ?: item.row
                             val animOffsetX by animateDpAsState(
                                 targetValue = cellWidthDp * targetCol,
-                                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                animationSpec = if (item.id == lastDroppedItemId && displacedCell == null) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
                                 label = "pairX_${item.id}"
                             )
                             val animOffsetY by animateDpAsState(
                                 targetValue = cellHeightDp * targetRow,
-                                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                animationSpec = if (item.id == lastDroppedItemId && displacedCell == null) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
                                 label = "pairY_${item.id}"
                             )
+
+                            val pairSwipeOffsetY = remember(item.id) { Animatable(0f) }
+                            val pairMaxSwipePx = with(density) { 18.dp.toPx() }
+                            val pairTriggerPx = with(density) { 26.dp.toPx() }
 
                             Box(
                                 modifier = Modifier
@@ -2483,7 +2591,9 @@ fun HomeScreen(
                                         isEditingUi,
                                         screenSettings.lockLayout,
                                         topApp,
-                                        bottomApp
+                                        bottomApp,
+                                        isDualScreenActive,
+                                        screenSettings.pairSwipeGesturesEnabled
                                     ) {
                                         if (isEditingUi) return@pointerInput
                                         awaitEachGesture {
@@ -2495,12 +2605,16 @@ fun HomeScreen(
                                             var longPressTriggered = false
                                             var isDragging = false
                                             var cancelledBySwipe = false
+                                            var pairSwipe = false
+                                            var pairSwipeHapticFired = false
                                             var preLongPressDrag = Offset.Zero
                                             var totalDragAfterLongPress = Offset.Zero
                                             var lastSnappedCell: Pair<Int, Int>? = item.col to item.row
 
                                             while (true) {
-                                                val event = if (!longPressTriggered) {
+                                                val event = if (pairSwipe) {
+                                                    awaitPointerEvent(PointerEventPass.Main)
+                                                } else if (!longPressTriggered) {
                                                     val rem = (longPressTimeout - (android.os.SystemClock.uptimeMillis() - downTime))
                                                         .coerceAtLeast(1L)
                                                     val timed = withTimeoutOrNull(rem) {
@@ -2523,7 +2637,13 @@ fun HomeScreen(
 
                                                 val change = event.changes.firstOrNull { it.id == down.id }
                                                 if (change == null || !change.pressed) {
-                                                    if (!longPressTriggered && !cancelledBySwipe) {
+                                                    if (pairSwipe) {
+                                                        coroutineScope.launch { pairSwipeOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) }
+                                                        if (abs(preLongPressDrag.y) >= pairTriggerPx) {
+                                                            val top = preLongPressDrag.y < 0f
+                                                            (if (top) topApp else bottomApp)?.let { onLaunchPairApp(it, top) }
+                                                        }
+                                                    } else if (!longPressTriggered && !cancelledBySwipe) {
                                                         if (topApp != null && bottomApp != null) {
                                                             onLaunchAppPair(topApp, bottomApp)
                                                         }
@@ -2544,6 +2664,7 @@ fun HomeScreen(
                                                                 1
                                                             )
                                                         ) {
+                                                            lastDroppedItemId = item.id
                                                             onMoveItem(
                                                                 item.id,
                                                                 dropPage,
@@ -2564,11 +2685,31 @@ fun HomeScreen(
                                                 }
 
                                                 val delta = change.positionChange()
-                                                if (!longPressTriggered) {
+                                                if (pairSwipe) {
+                                                    preLongPressDrag += delta
+                                                    val distance = abs(preLongPressDrag.y)
+                                                    val sign = if (preLongPressDrag.y < 0f) -1f else 1f
+                                                    val damped = sign * pairMaxSwipePx * (1f - kotlin.math.exp(-distance / (pairMaxSwipePx * 1.8f)))
+                                                    coroutineScope.launch { pairSwipeOffsetY.snapTo(damped) }
+                                                    if (!pairSwipeHapticFired && distance >= pairTriggerPx) {
+                                                        pairSwipeHapticFired = true
+                                                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+                                                    }
+                                                    change.consume()
+                                                } else if (!longPressTriggered) {
                                                     preLongPressDrag += delta
                                                     if (hypot(preLongPressDrag.x, preLongPressDrag.y) > touchSlop) {
-                                                        cancelledBySwipe = true
-                                                        break
+                                                        if (isDualScreenActive && screenSettings.pairSwipeGesturesEnabled && abs(preLongPressDrag.y) > abs(preLongPressDrag.x) * 1.25f) {
+                                                            pairSwipe = true
+                                                            val distance = abs(preLongPressDrag.y)
+                                                            val sign = if (preLongPressDrag.y < 0f) -1f else 1f
+                                                            val damped = sign * pairMaxSwipePx * (1f - kotlin.math.exp(-distance / (pairMaxSwipePx * 1.8f)))
+                                                            coroutineScope.launch { pairSwipeOffsetY.snapTo(damped) }
+                                                            change.consume()
+                                                        } else {
+                                                            cancelledBySwipe = true
+                                                            break
+                                                        }
                                                     }
                                                 } else if (delta != Offset.Zero) {
                                                     change.consume()
@@ -2637,6 +2778,7 @@ fun HomeScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!isBeingDragged) {
+                                    Box(modifier = Modifier.graphicsLayer { translationY = pairSwipeOffsetY.value }) {
                                     AppPairGridIcon(
                                         pair = item,
                                         appsByComponent = appsByComponent,
@@ -2646,6 +2788,7 @@ fun HomeScreen(
                                         iconSize = screenSettings.iconSizeDp.dp,
                                         showLabel = screenSettings.showIconLabels
                                     )
+                                    }
                                 }
 
                                 if (isEditingUi) {
@@ -2961,7 +3104,7 @@ fun HomeScreen(
             if (!screenSettings.dockEnabled) {
                 gridContent(bodyModifier)
             } else {
-                when (screenSettings.dockPosition) {
+                when ((if (screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.PHONE) DockPosition.BOTTOM else screenSettings.dockPosition)) {
                     DockPosition.BOTTOM -> Column(modifier = bodyModifier) {
                         gridContent(Modifier.weight(1f).fillMaxWidth())
                         dockBlock(false)
@@ -2978,6 +3121,36 @@ fun HomeScreen(
                         gridContent(Modifier.weight(1f).fillMaxHeight())
                         dockBlock(true)
                     }
+                }
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = emptyCellMenuTarget != null,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { it / 2 }
+        ) {
+            val target = emptyCellMenuTarget
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp)
+                    .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!screenSettings.lockLayout && target != null) {
+                    FilledTonalButton(onClick = { dismissHomeEdit(); onRequestAddWidget(target.first, target.second, target.third) }) {
+                        Icon(Icons.Rounded.Widgets, contentDescription = null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.menu_add_widget))
+                    }
+                    if (isDualScreenActive) FilledTonalButton(onClick = { dismissHomeEdit(); appPairCreateTarget = target }) {
+                        Icon(Icons.Rounded.Apps, contentDescription = null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.menu_add_app_pair))
+                    }
+                    if (pageCount > 1) FilledTonalButton(onClick = { dismissHomeEdit(); confirmDeletePage = target.first }) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.menu_delete_screen))
+                    }
+                }
+                FilledTonalButton(onClick = { dismissHomeEdit(); onOpenSettings() }) {
+                    Icon(Icons.Rounded.Settings, contentDescription = null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.menu_app_settings))
                 }
             }
         }
@@ -3411,14 +3584,14 @@ fun HomeScreen(
         // UI Edit Mode bar (Group in folder / Delete / Done)
         if (isEditingUi) {
             val selectedItems = homeItems.filter { it.id in selectedItemIds }
-            val hasSelectedWidget = selectedItems.any { it is HomeItem.Widget }
-            val canGroupInFolder = selectedItems.size >= 2 && !hasSelectedWidget
+            val hasUnsupportedFolderItem = selectedItems.any { it !is HomeItem.Shortcut && it !is HomeItem.Folder }
+            val canGroupInFolder = selectedItems.size >= 2 && !hasUnsupportedFolderItem
             val canDelete = selectedItems.isNotEmpty()
 
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                tonalElevation = 0.dp,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 12.dp)
@@ -3432,7 +3605,7 @@ fun HomeScreen(
                         onClick = {
                             onGroupIntoFolder(selectedItemIds)
                             selectedItemIds = emptySet()
-                            isEditingUi = false
+                            if (emptyCellMenuTarget == null) isEditingUi = false
                         },
                         enabled = canGroupInFolder
                     ) {
@@ -3442,7 +3615,7 @@ fun HomeScreen(
                         onClick = {
                             selectedItems.forEach { onRemoveItem(it) }
                             selectedItemIds = emptySet()
-                            isEditingUi = false
+                            if (emptyCellMenuTarget == null) isEditingUi = false
                         },
                         enabled = canDelete,
                         colors = ButtonDefaults.textButtonColors(
@@ -3458,10 +3631,7 @@ fun HomeScreen(
                         Text(stringResource(R.string.action_delete))
                     }
                     TextButton(
-                        onClick = {
-                            selectedItemIds = emptySet()
-                            isEditingUi = false
-                        }
+                        onClick = { dismissHomeEdit() }
                     ) {
                         Icon(
                             Icons.Rounded.Check,
@@ -3698,6 +3868,7 @@ private fun PixelDock(
     dockIconSizeDp: Int = 42,
     dockBackgroundAlpha: Float,
     isVertical: Boolean,
+    phoneStyle: Boolean,
     iconPackPackage: String?,
     materialBgColor: Int,
     packVersion: Int,
@@ -3731,6 +3902,8 @@ private fun PixelDock(
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current
+    val availableWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val resolvedDockIconSizeDp = if (phoneStyle) minOf(dockIconSizeDp, ((availableWidthDp - 56) / slotCount.coerceAtLeast(1) - 6).coerceAtLeast(24)) else dockIconSizeDp
     val dockScope = rememberCoroutineScope()
     val maxSwipeTravelPx = with(density) { 16.dp.toPx() }
     val swipeTriggerPx = with(density) { 24.dp.toPx() }
@@ -3753,7 +3926,8 @@ private fun PixelDock(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(if (phoneStyle) 32.dp else 26.dp),
+            modifier = if (phoneStyle) Modifier.fillMaxWidth() else Modifier,
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockBackgroundAlpha),
             tonalElevation = if (dockBackgroundAlpha > 0.05f) 8.dp else 0.dp,
             shadowElevation = if (dockBackgroundAlpha > 0.05f) 14.dp else 0.dp
@@ -3768,7 +3942,7 @@ private fun PixelDock(
                     }
                     val slotMovement = remember(slot) { Animatable(0f) }
                     val slotPitchPx = with(density) {
-                        (dockIconSizeDp + if (isVertical) 14 else 16).dp.toPx()
+                        (resolvedDockIconSizeDp + if (isVertical) 14 else 16).dp.toPx()
                     }
                     val slotStartOffset = visualSourceSlot?.let { source ->
                         (source - slot) * slotPitchPx
@@ -3797,7 +3971,7 @@ private fun PixelDock(
 
                     Box(
                         modifier = Modifier
-                            .size((dockIconSizeDp + 6).dp)
+                            .size((resolvedDockIconSizeDp + 6).dp)
                             .blur(if (dockMenuSlot != null && dockMenuSlot != slot) 10.dp else 0.dp)
                             .graphicsLayer {
                                 translationY = dockSwipeOffsetY.value
@@ -3901,6 +4075,7 @@ private fun PixelDock(
                             .pointerInput(slot, baseApp?.componentKey, lockLayout) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
+                                    if (phoneStyle && baseApp == null) return@awaitEachGesture
                                     val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                                     val touchSlop = viewConfiguration.touchSlop
                                     val downTime = android.os.SystemClock.uptimeMillis()
@@ -3959,17 +4134,17 @@ private fun PixelDock(
                                 contentDescription = app?.label,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .size(dockIconSizeDp.dp)
+                                    .size(resolvedDockIconSizeDp.dp)
                                     .graphicsLayer {
                                         if (dockDragSourceSlot != null && visualSourceSlot != null && visualSourceSlot != slot) {
                                             if (isVertical) translationY = slotMovement.value else translationX = slotMovement.value
                                         }
                                     }
                             )
-                        } else {
+                        } else if (!phoneStyle) {
                             Box(
                                 modifier = Modifier
-                                    .size((dockIconSizeDp - 8).coerceAtLeast(24).dp)
+                                    .size((resolvedDockIconSizeDp - 8).coerceAtLeast(24).dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.12f)),
                                 contentAlignment = Alignment.Center
@@ -4039,8 +4214,8 @@ private fun PixelDock(
                 }
             } else {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = (if (phoneStyle) Modifier.fillMaxWidth() else Modifier).padding(horizontal = 12.dp, vertical = if (phoneStyle) 16.dp else 8.dp),
+                    horizontalArrangement = if (phoneStyle) Arrangement.SpaceEvenly else Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     slotsContent()
@@ -4049,7 +4224,7 @@ private fun PixelDock(
         }
         if (dockDragSourceSlot != null && !dockDragEscaped) {
             val localFinger = dockDraggedRootPosition - dockRootOrigin
-            val iconSizePx = with(density) { dockIconSizeDp.dp.toPx() }
+            val iconSizePx = with(density) { resolvedDockIconSizeDp.dp.toPx() }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -4058,7 +4233,7 @@ private fun PixelDock(
                         x = with(density) { (localFinger.x - iconSizePx / 2f).toDp() },
                         y = with(density) { (localFinger.y - iconSizePx / 2f).toDp() }
                     )
-                    .size(dockIconSizeDp.dp),
+                    .size(resolvedDockIconSizeDp.dp),
                 contentAlignment = Alignment.Center
             ) {
                 dockDraggedApp?.let { dragged ->
@@ -4067,7 +4242,7 @@ private fun PixelDock(
                         iconPackPackage = iconPackPackage,
                         materialBgColor = materialBgColor,
                         packVersion = packVersion,
-                        iconSize = dockIconSizeDp.dp,
+                        iconSize = resolvedDockIconSizeDp.dp,
                         showLabel = false
                     )
                 }

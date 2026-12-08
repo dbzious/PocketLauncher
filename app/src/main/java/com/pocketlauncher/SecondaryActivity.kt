@@ -20,6 +20,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -40,6 +41,10 @@ import com.pocketlauncher.widget.WidgetOption
 import kotlinx.coroutines.launch
 
 class SecondaryActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(LauncherSettings.localizedContext(newBase))
+    }
 
     private lateinit var dualDisplayManager: DualDisplayManager
     private lateinit var widgetHostManager: WidgetHostManager
@@ -89,22 +94,27 @@ class SecondaryActivity : ComponentActivity() {
         com.pocketlauncher.data.IconPackManager.initDiskCache(applicationContext)
         LauncherSettings.load(applicationContext)
         externalOpenPanel = intent?.getStringExtra(MainActivity.EXTRA_OPEN_PANEL)
-        if (!LauncherSettings.prefs.value.dualScreenModeEnabled) {
+        if (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
             finish()
             return
         }
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
 
         setContent {
             val prefs by LauncherSettings.prefs.collectAsState()
+            val activityLanguage = remember { LauncherSettings.readAppLanguage(this@SecondaryActivity) }
+            LaunchedEffect(prefs.appLanguage) {
+                if (prefs.appLanguage != activityLanguage) recreate()
+            }
 
-            LaunchedEffect(prefs.dualScreenModeEnabled) {
-                if (!prefs.dualScreenModeEnabled) {
+            LaunchedEffect(prefs.deviceType) {
+                if (prefs.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
                     finish()
                 }
             }
 
-            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors) {
+            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors, themeColor = prefs.themeColor, customThemeColor = prefs.customThemeColor) {
                 val apps by AppRepository.apps.collectAsState()
                 val itemsByScreen by HomeGridRepository.itemsByScreen.collectAsState()
                 val dockByScreen by HomeGridRepository.dockByScreen.collectAsState()

@@ -163,8 +163,8 @@ fun LauncherScreen(
     var isFolderOpen by remember { mutableStateOf(false) }
     var isHomeContextMenuOpen by remember { mutableStateOf(false) }
     val blurAnim = remember { Animatable(0f) }
+    var overlayPullFraction by remember { mutableStateOf(0f) }
     val blurMotionSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-
     LaunchedEffect(homeScreenKey, horizontalPagerState.currentPage) {
         HomeGridRepository.setCurrentPage(homeScreenKey, horizontalPagerState.currentPage)
     }
@@ -259,14 +259,23 @@ fun LauncherScreen(
         }
     }
 
+    val fullOverlayVisible = showSettings || (showDrawer && externalDraggedApp == null) ||
+        (showWidgetPicker && externalDraggedWidget == null)
     val targetBlurRadius = when {
-        showSettings || (showDrawer && externalDraggedApp == null) || (showWidgetPicker && externalDraggedWidget == null) -> 72f
-        isFolderOpen || isHomeContextMenuOpen -> 36f
+        fullOverlayVisible -> screenSettings.maxBlurRadius * (1f - overlayPullFraction.coerceIn(0f, 1f))
+        isFolderOpen || isHomeContextMenuOpen -> screenSettings.maxBlurRadius / 2f
         else -> 0f
     }
 
-    LaunchedEffect(targetBlurRadius) {
-        blurAnim.animateTo(targetBlurRadius, animationSpec = blurMotionSpec)
+    LaunchedEffect(showSettings, showDrawer, showWidgetPicker) {
+        overlayPullFraction = 0f
+    }
+    LaunchedEffect(targetBlurRadius, overlayPullFraction) {
+        if (fullOverlayVisible) {
+            blurAnim.snapTo(targetBlurRadius)
+        } else {
+            blurAnim.animateTo(targetBlurRadius, animationSpec = blurMotionSpec)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -451,7 +460,6 @@ fun LauncherScreen(
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "home_blur"
     )
-
     Box(modifier = modifier.fillMaxSize()) {
 
         HomeScreen(
@@ -480,7 +488,9 @@ fun LauncherScreen(
             preferredScreenByPackage = prefs.preferredScreenByPackage,
             displayState = displayState,
             isDualScreenActive = isDualScreenActive,
-            iconSwipeGesturesEnabled = prefs.iconSwipeGesturesEnabled,
+            iconSwipeGesturesEnabled = screenSettings.iconSwipeGesturesEnabled,
+            swipeDownOneFinger = screenSettings.swipeDownOneFinger,
+            swipeDownTwoFingers = screenSettings.swipeDownTwoFingers,
             widgetHostManager = widgetHostManager,
             isSecondaryScreen = isSecondaryScreen,
             isPreviewMode = isPreviewMode,
@@ -503,6 +513,12 @@ fun LauncherScreen(
                 }
             },
             onAddAppPair = onAddAppPair,
+            onLaunchPairApp = { app, top ->
+                if (isDualScreenActive) {
+                    val target = if (top) displayState.primaryDisplayId else displayState.secondaryDisplayId
+                    if (target != null) onLaunchOnDisplay(app, target)
+                }
+            },
             onLaunchAppPair = { topApp, bottomApp ->
                 com.pocketlauncher.audio.SoundEffectManager.playConfirm()
                 onLaunchAppPair(topApp, bottomApp)
@@ -579,6 +595,8 @@ fun LauncherScreen(
         ) {
             AppDrawerScreen(
                 apps = drawerApps,
+                isPhone = prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE,
+                drawerTransparency = screenSettings.drawerTransparency,
                 screenSettings = screenSettings,
                 favoriteComponents = prefs.favoriteComponents,
                 recentComponents = prefs.recentComponents,
@@ -630,9 +648,7 @@ fun LauncherScreen(
                 gamepadDispatcher = drawerGamepadDispatcher,
                 onPullFractionChange = { fraction ->
                     if (showDrawer && externalDraggedApp == null) {
-                        coroutineScope.launch {
-                            blurAnim.snapTo((72f * (1f - fraction)).coerceAtLeast(0f))
-                        }
+                        overlayPullFraction = fraction
                     }
                 },
                 onBackToHome = { showDrawer = false },
@@ -657,6 +673,8 @@ fun LauncherScreen(
         ) {
             WidgetPickerSheet(
                 widgetHostManager = widgetHostManager,
+                isPhone = prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE,
+                drawerTransparency = screenSettings.drawerTransparency,
                 gridConfig = GridConfig(screenSettings.gridColumns, screenSettings.gridRows),
                 hapticEnabled = prefs.hapticEnabled,
                 isDraggingWidgetOut = externalDraggedWidget != null || widgetPickerClosedByDrag,
@@ -684,9 +702,7 @@ fun LauncherScreen(
                 },
                 onPullFractionChange = { fraction ->
                     if (showWidgetPicker && externalDraggedWidget == null) {
-                        coroutineScope.launch {
-                            blurAnim.snapTo((72f * (1f - fraction)).coerceAtLeast(0f))
-                        }
+                        overlayPullFraction = fraction
                     }
                 },
                 onDismiss = { showWidgetPicker = false }
@@ -718,9 +734,7 @@ fun LauncherScreen(
                 gamepadDispatcher = settingsGamepadDispatcher,
                 onPullFractionChange = { fraction ->
                     if (showSettings) {
-                        coroutineScope.launch {
-                            blurAnim.snapTo((72f * (1f - fraction)).coerceAtLeast(0f))
-                        }
+                        overlayPullFraction = fraction
                     }
                 },
                 onBack = { showSettings = false }

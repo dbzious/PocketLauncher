@@ -87,7 +87,7 @@ class PinRequestActivity : ComponentActivity() {
             }
             var targetSecondary by remember(payload) { mutableStateOf(false) }
 
-            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors) {
+            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors, themeColor = prefs.themeColor, customThemeColor = prefs.customThemeColor) {
                 // Render directly inside the translucent activity window (no nested Dialog sub-window)
                 Box(
                     modifier = Modifier

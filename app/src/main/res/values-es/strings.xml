@@ -1,7 +1,21 @@
 <resources>
+    <string name="settings_language">Idioma</string>
+    <string name="language_system">Predeterminado del sistema</string>
+    <string name="language_english">Inglés</string>
+    <string name="language_spanish">Español</string>
+    <string name="settings_gestures_title">Gestos</string>
+    <string name="settings_gestures_subtitle">Configura los gestos de la pantalla de inicio</string>
+    <string name="gesture_one_finger">Deslizar hacia abajo con un dedo</string>
+    <string name="gesture_two_fingers">Deslizar hacia abajo con dos dedos</string>
+    <string name="gesture_action_none">Ninguna</string>
+    <string name="gesture_action_notifications">Notificaciones</string>
+    <string name="gesture_action_quick_settings">Ajustes rápidos</string>
+    <string name="gesture_action_drawer">Abrir cajón de aplicaciones</string>
+    <string name="gesture_action_settings">Abrir ajustes del launcher</string>
+    <string name="gesture_accessibility_required">Activa el servicio de accesibilidad de PocketLauncher para abrir los paneles del sistema</string>
     <string name="widget_fallback_label">Widget</string>
     <string name="app_name">PocketLauncher</string>
-    <string name="accessibility_service_description">Permite que el botón Home de la pantalla inferior abra PocketLauncher en lugar del launcher de fábrica.</string>
+    <string name="accessibility_service_description">Permite usar gestos para los paneles del sistema y funciones compatibles de doble pantalla.</string>
 
     <!-- Diálogos iniciales -->
     <string name="default_home_dialog_title">Bienvenido a PocketLauncher</string>
@@ -130,11 +144,19 @@
     <string name="settings_show_labels_sub">Etiquetas debajo de cada acceso directo</string>
     <string name="settings_show_dock">Mostrar Dock</string>
     <string name="settings_show_dock_sub">Barra rápida persistente estilo Pixel</string>
+    <string name="settings_search_position">Posición de la barra de búsqueda</string>
+    <string name="settings_icon_same_home">Igual que en la pantalla de inicio</string>
+    <string name="settings_icon_same_home_sub">Usar el tamaño de iconos configurado en la pantalla de inicio</string>
+    <string name="settings_dock_style">Estilo del dock</string>
+    <string name="dock_style_console">Consola</string>
+    <string name="dock_style_phone">Móvil</string>
     <string name="settings_dock_position">Posición del Dock</string>
     <string name="settings_dock_icons">Iconos en el Dock</string>
     <string name="settings_dock_alpha">Transparencia del fondo del Dock</string>
     <string name="settings_dock_invisible">Invisible</string>
     <string name="settings_dock_opaque">Opaco</string>
+    <string name="settings_pair_swipe_gestures">Gestos en pares de aplicaciones</string>
+    <string name="settings_pair_swipe_gestures_sub">Desliza hacia arriba o abajo para abrir una aplicación en su pantalla correspondiente</string>
     <string name="settings_icon_swipe_gestures">Gestos en iconos</string>
     <string name="settings_icon_swipe_gestures_sub">Desliza un icono arriba en la pantalla inferior o abajo en la superior para abrirlo en la opuesta</string>
 
@@ -155,6 +177,37 @@
     <string name="settings_dynamic_colors_sub">Adaptar la paleta al fondo de pantalla</string>
     <string name="settings_haptic">Respuesta háptica</string>
     <string name="settings_haptic_sub">Vibrar al mantener pulsado y al encajar iconos</string>
+    <string name="appearance_section_icons">Iconos y carpetas</string>
+    <string name="appearance_section_panels">Cajón y paneles</string>
+    <string name="appearance_section_wallpaper">Fondo de pantalla</string>
+    <string name="appearance_section_colors">Colores</string>
+    <string name="theme_color_custom">Personalizado</string>
+    <string name="theme_color_custom_title">Color personalizado</string>
+    <string name="theme_color_hue">Tono</string>
+    <string name="theme_color_saturation">Saturación</string>
+    <string name="theme_color_brightness">Brillo</string>
+    <string name="theme_color_hex">Color hexadecimal</string>
+    <string name="theme_color_wallpaper">Colores del fondo</string>
+    <string name="theme_color_cancel">Cancelar</string>
+    <string name="theme_color_apply">Aplicar</string>
+    <string name="settings_theme_color">Color del tema</string>
+    <string name="settings_theme_color_selected">Color seleccionado</string>
+    <string name="appearance_section_feedback">Vibración</string>
+    <string name="appearance_section_status">Barra de estado</string>
+    <string name="appearance_section_sound">Sonido</string>
+    <string name="settings_section_icon_gestures">Gestos en iconos</string>
+    <string name="settings_section_screen_gestures">Gestos de inicio</string>
+    <string name="settings_section_grid">Cuadrícula</string>
+    <string name="settings_section_icons">Iconos</string>
+    <string name="settings_section_dock">Dock</string>
+    <string name="settings_section_drawer_layout">Distribución</string>
+    <string name="settings_section_categories">Categorías</string>
+    <string name="settings_section_visibility">Aplicaciones</string>
+    <string name="settings_section_device">Dispositivo</string>
+    <string name="settings_section_controller">Mando</string>
+    <string name="settings_section_updates">Actualizaciones y copia de seguridad</string>
+    <string name="settings_max_blur">Desenfoque máximo del fondo</string>
+    <string name="settings_drawer_transparency">Transparencia del fondo de los paneles</string>
     <string name="settings_wallpaper_dim">Oscurecer fondo de pantalla</string>
     <string name="settings_backup_title">Copia de seguridad</string>
     <string name="settings_backup_export">Exportar copia</string>
@@ -165,6 +218,10 @@
 
     <string name="settings_secondary_connected">Pantalla secundaria conectada (%1$s)</string>
     <string name="settings_secondary_none">No se detecta segunda pantalla física</string>
+    <string name="settings_device_type">Tipo de dispositivo</string>
+    <string name="device_type_console">Consola</string>
+    <string name="device_type_dual_console">Consola de doble pantalla</string>
+    <string name="device_type_phone">Teléfono</string>
     <string name="settings_dual_screen_mode">Modo doble pantalla</string>
     <string name="settings_dual_screen_mode_on">Usando ambas pantallas (%1$s)</string>
     <string name="settings_dual_screen_mode_off">Modo de una sola pantalla activo</string>
@@ -252,6 +309,8 @@
     <string name="status_enabled">Activado</string>
     <string name="status_disabled">Desactivado</string>
     <string name="accessibility_dialog_title">Activar servicio de accesibilidad</string>
+    <string name="accessibility_dialog_message_single">Activa PocketLauncher en los ajustes de accesibilidad para abrir y cerrar las notificaciones y los ajustes rápidos mediante gestos.</string>
+    <string name="settings_accessibility_service_sub_single">Permite controlar las notificaciones y los ajustes rápidos con gestos</string>
     <string name="accessibility_dialog_message">Activa PocketLauncher en los ajustes de Accesibilidad para usar la pantalla inferior instantánea y el intercambio global de pantallas con Start + Select.</string>
     <string name="accessibility_dialog_confirm">Abrir Accesibilidad</string>
     <string name="settings_gamepad_mapping">Mapeo de botones</string>

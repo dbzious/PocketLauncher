@@ -3,7 +3,6 @@ package com.pocketlauncher.ui.drawer
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -11,7 +10,6 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -77,7 +75,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -86,7 +83,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -113,6 +109,8 @@ import com.pocketlauncher.input.GamepadDispatcher
 fun AppDrawerScreen(
     apps: List<AppInfo>,
     screenSettings: ScreenSettings,
+    drawerTransparency: Float,
+    isPhone: Boolean,
     favoriteComponents: Set<String> = emptySet(),
     recentComponents: List<String> = emptyList(),
     isDualScreenActive: Boolean = false,
@@ -140,6 +138,14 @@ fun AppDrawerScreen(
     val maxBlurFadePx = with(density) { 260.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()
     val pullAnim = remember { Animatable(0f) }
+    var sheetTouchActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sheetTouchActive) {
+        if (!sheetTouchActive) {
+            kotlinx.coroutines.delay(80)
+            if (pullAnim.value > 0f) pullAnim.animateTo(0f)
+        }
+    }
 
     LaunchedEffect(Unit) {
         snapshotFlow { pullAnim.value }.collect { offset ->
@@ -150,7 +156,7 @@ fun AppDrawerScreen(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.screenWidthDp > configuration.screenHeightDp
     val view = LocalView.current
-    val gridColumns = if (isLandscape) screenSettings.drawerColumns else screenSettings.drawerColumns.coerceAtMost(5)
+    val gridColumns = screenSettings.drawerColumns
     var focusedIndex by remember { mutableStateOf(-1) }
     var scrollRequestTick by remember { mutableStateOf(0) }
     var lastGamepadFocusTick by remember { mutableStateOf(0) }
@@ -373,21 +379,11 @@ fun AppDrawerScreen(
         }
     }
 
-    val context = LocalContext.current
-    val hasSystemBlur = remember(context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                context.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled == true
-            }.getOrDefault(false)
-        } else {
-            false
-        }
-    }
-    val sheetTintColor = lerp(
+    val sheetTintColor = androidx.compose.ui.graphics.lerp(
         MaterialTheme.colorScheme.surfaceContainerLow,
         MaterialTheme.colorScheme.primaryContainer,
         0.18f
-    ).copy(alpha = if (hasSystemBlur) 0.86f else 0.94f)
+    ).copy(alpha = 1f - drawerTransparency.coerceIn(0f, 1f))
     val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
 
     Box(
@@ -397,7 +393,9 @@ fun AppDrawerScreen(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (event.changes.any { it.pressed }) {
+                        val pressed = event.changes.any { it.pressed }
+                        sheetTouchActive = pressed
+                        if (pressed) {
                             focusedIndex = -1
                         }
                     }
@@ -439,51 +437,10 @@ fun AppDrawerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(com.pocketlauncher.ui.components.etchedGlass())
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                // Pixel Launcher drag handle + sleek borderless search bar (pull down anywhere here dismisses)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures(
-                                onDragStart = {
-                                    coroutineScope.launch { pullAnim.snapTo(0f) }
-                                },
-                                onVerticalDrag = { _, dragAmount ->
-                                    coroutineScope.launch {
-                                        pullAnim.snapTo((pullAnim.value + dragAmount).coerceAtLeast(0f))
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (pullAnim.value > dismissThresholdPx) {
-                                        onBackToHome()
-                                    } else {
-                                        coroutineScope.launch { pullAnim.animateTo(0f) }
-                                    }
-                                },
-                                onDragCancel = {
-                                    coroutineScope.launch { pullAnim.animateTo(0f) }
-                                }
-                            )
-                        }
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(32.dp)
-                                .height(3.5.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f))
-                        )
-                    }
-
-                    // Pixel-style completely borderless floating search bar with integrated Settings action
+                val drawerSearchBar: @Composable () -> Unit = {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -548,10 +505,104 @@ fun AppDrawerScreen(
                         }
                     }
                 }
+                // Pixel Launcher drag handle + sleek borderless search bar (pull down anywhere here dismisses)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    coroutineScope.launch { pullAnim.snapTo(0f) }
+                                },
+                                onVerticalDrag = { _, dragAmount ->
+                                    coroutineScope.launch {
+                                        pullAnim.snapTo((pullAnim.value + dragAmount).coerceAtLeast(0f))
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (pullAnim.value > dismissThresholdPx) {
+                                        onBackToHome()
+                                    } else {
+                                        coroutineScope.launch { pullAnim.animateTo(0f) }
+                                    }
+                                },
+                                onDragCancel = {
+                                    coroutineScope.launch { pullAnim.animateTo(0f) }
+                                }
+                            )
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(32.dp)
+                                .height(3.5.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f))
+                        )
+                    }
+
+                    if (!screenSettings.drawerSearchAtBottom) drawerSearchBar()
+
+                }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
                 var categoryMenuTarget by remember { mutableStateOf<AppCategory?>(null) }
+
+                val horizontalCategories: @Composable () -> Unit = {
+                    if (screenSettings.showCategories) {
+                        if (isPhone) Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(visibleCategories, key = { it.name }) { category ->
+                                Box(
+                                    modifier = Modifier.pointerInput(category) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                categoryMenuTarget = category
+                                            },
+                                            onDrag = { _, _ -> },
+                                            onDragEnd = {},
+                                            onDragCancel = {}
+                                        )
+                                    }
+                                ) {
+                                    CategoryItem(
+                                        category = category,
+                                        selected = category == selectedCategory,
+                                        onClick = { selectedCategory = category }
+                                    )
+                                    DropdownMenu(
+                                        expanded = categoryMenuTarget == category,
+                                        onDismissRequest = { categoryMenuTarget = null }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.action_hide_category)) },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.VisibilityOff, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                categoryMenuTarget = null
+                                                onHideCategory(category)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(if (isPhone) 16.dp else 8.dp))
+                    }
+                }
 
                 if (isLandscape) {
                     val categoryRail: @Composable () -> Unit = {
@@ -697,6 +748,8 @@ fun AppDrawerScreen(
                         NativeAppGrid(
                             apps = filteredApps,
                             columns = screenSettings.drawerColumns,
+                            edgeScrollbar = isPhone,
+                            iconSizeDp = if (screenSettings.drawerIconSizeMatchesHome) screenSettings.iconSizeDp else com.pocketlauncher.data.IconSizePreset.fromStep(screenSettings.drawerIconSizeStep).dp,
                             iconPackPackage = screenSettings.iconPackPackage,
                             packVersion = packVersion,
                             focusedIndex = focusedIndex,
@@ -728,55 +781,13 @@ fun AppDrawerScreen(
                         }
                     }
                 } else {
-                    if (screenSettings.showCategories) {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(visibleCategories, key = { it.name }) { category ->
-                                Box(
-                                    modifier = Modifier.pointerInput(category) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                categoryMenuTarget = category
-                                            },
-                                            onDrag = { _, _ -> },
-                                            onDragEnd = {},
-                                            onDragCancel = {}
-                                        )
-                                    }
-                                ) {
-                                    CategoryItem(
-                                        category = category,
-                                        selected = category == selectedCategory,
-                                        onClick = { selectedCategory = category }
-                                    )
-                                    DropdownMenu(
-                                        expanded = categoryMenuTarget == category,
-                                        onDismissRequest = { categoryMenuTarget = null }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.action_hide_category)) },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.VisibilityOff, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                categoryMenuTarget = null
-                                                onHideCategory(category)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
+                    if (!screenSettings.drawerSearchAtBottom) horizontalCategories()
 
                     NativeAppGrid(
                         apps = filteredApps,
-                        columns = screenSettings.drawerColumns.coerceAtMost(5),
+                        columns = screenSettings.drawerColumns,
+                        edgeScrollbar = isPhone,
+                        iconSizeDp = if (screenSettings.drawerIconSizeMatchesHome) screenSettings.iconSizeDp else com.pocketlauncher.data.IconSizePreset.fromStep(screenSettings.drawerIconSizeStep).dp,
                         iconPackPackage = screenSettings.iconPackPackage,
                         packVersion = packVersion,
                         focusedIndex = focusedIndex,
@@ -802,6 +813,12 @@ fun AppDrawerScreen(
                             .fillMaxWidth()
                             .weight(1f)
                     )
+                }
+                if (screenSettings.drawerSearchAtBottom) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (!isLandscape) horizontalCategories()
+                    drawerSearchBar()
+                    Spacer(modifier = Modifier.height(if (isLandscape) 8.dp else 24.dp))
                 }
             }
         }
@@ -850,6 +867,8 @@ private fun CategoryItem(
 private fun NativeAppGrid(
     apps: List<AppInfo>,
     columns: Int,
+    iconSizeDp: Int,
+    edgeScrollbar: Boolean,
     iconPackPackage: String?,
     packVersion: Int,
     focusedIndex: Int,
@@ -874,7 +893,7 @@ private fun NativeAppGrid(
     var isScrollable by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
-        modifier = modifier.clipToBounds()
+        modifier = modifier
     ) {
         val density = LocalDensity.current
         val trackHeightPx = with(density) { maxHeight.toPx() }
@@ -901,12 +920,14 @@ private fun NativeAppGrid(
                         setHasFixedSize(true)
                         setItemViewCacheSize(36)
                         overScrollMode = RecyclerView.OVER_SCROLL_IF_CONTENT_SCROLLS
+                        isVerticalFadingEdgeEnabled = true
+                        setFadingEdgeLength((24 * viewDensity).toInt())
                         clipToPadding = false
                         setPadding(
                             0,
-                            (6 * viewDensity).toInt(),
+                            0,
                             (10 * viewDensity).toInt(),
-                            (24 * viewDensity).toInt()
+                            0
                         )
                         ViewCompat.setNestedScrollingEnabled(this, false)
                         addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -1014,6 +1035,7 @@ private fun NativeAppGrid(
                         })
                         adapter = AppGridAdapter(
                             labelColor = labelColor,
+                            iconSizeDp = iconSizeDp,
                             materialBgColor = materialBgColor,
                             iconPackPackage = iconPackPackage,
                             packVersion = packVersion,
@@ -1038,6 +1060,7 @@ private fun NativeAppGrid(
                     (recyclerView.adapter as? AppGridAdapter)?.submitList(
                         apps,
                         labelColor,
+                        iconSizeDp,
                         materialBgColor,
                         iconPackPackage,
                         packVersion,
@@ -1071,7 +1094,7 @@ private fun NativeAppGrid(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(end = 2.dp)
-                        .offset { IntOffset(0, thumbOffsetY) }
+                        .offset { IntOffset(if (edgeScrollbar) 14.dp.roundToPx() else 0, thumbOffsetY) }
                         .width(4.dp)
                         .height(thumbHeightDp)
                         .clip(CircleShape)
@@ -1084,6 +1107,7 @@ private fun NativeAppGrid(
 
 private class AppGridAdapter(
     private var labelColor: Int,
+    private var iconSizeDp: Int,
     private var materialBgColor: Int,
     private var iconPackPackage: String?,
     private var packVersion: Int,
@@ -1104,6 +1128,7 @@ private class AppGridAdapter(
     fun submitList(
         newItems: List<AppInfo>,
         newLabelColor: Int,
+        newIconSizeDp: Int,
         newMaterialBgColor: Int,
         newIconPack: String?,
         newPackVersion: Int,
@@ -1112,6 +1137,7 @@ private class AppGridAdapter(
     ) {
         val dataUnchanged = items === newItems &&
             labelColor == newLabelColor &&
+            iconSizeDp == newIconSizeDp &&
             materialBgColor == newMaterialBgColor &&
             iconPackPackage == newIconPack &&
             packVersion == newPackVersion &&
@@ -1128,6 +1154,7 @@ private class AppGridAdapter(
 
         items = newItems
         labelColor = newLabelColor
+        iconSizeDp = newIconSizeDp
         materialBgColor = newMaterialBgColor
         iconPackPackage = newIconPack
         packVersion = newPackVersion
@@ -1143,7 +1170,7 @@ private class AppGridAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder {
         val context = parent.context
         val density = context.resources.displayMetrics.density
-        val iconPx = (52 * density).toInt()
+        val iconPx = (iconSizeDp * density).toInt()
         val padH = (6 * density).toInt()
         val padV = (10 * density).toInt()
 
@@ -1189,6 +1216,10 @@ private class AppGridAdapter(
 
     override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
         val app = items[position]
+        val iconPx = (iconSizeDp * holder.itemView.resources.displayMetrics.density).toInt()
+        if (holder.iconView.layoutParams.width != iconPx) {
+            holder.iconView.layoutParams = holder.iconView.layoutParams.apply { width = iconPx; height = iconPx }
+        }
         holder.labelView.text = app.label
         holder.labelView.setTextColor(labelColor)
         val bitmap = IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)?.asAndroidBitmap()

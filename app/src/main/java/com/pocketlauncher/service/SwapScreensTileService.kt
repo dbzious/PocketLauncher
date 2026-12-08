@@ -10,7 +10,8 @@ class SwapScreensTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         val dual = DualDisplayManager(applicationContext)
-        val hasDual = dual.displayState.value.hasSecondaryDisplay
+        com.pocketlauncher.data.LauncherSettings.load(applicationContext)
+        val hasDual = com.pocketlauncher.data.LauncherSettings.prefs.value.isDualScreenActive(dual.displayState.value.hasSecondaryDisplay)
         qsTile?.let { tile ->
             tile.state = if (hasDual) Tile.STATE_INACTIVE else Tile.STATE_UNAVAILABLE
             tile.updateTile()
