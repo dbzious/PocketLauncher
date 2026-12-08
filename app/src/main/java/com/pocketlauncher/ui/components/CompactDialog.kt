@@ -21,23 +21,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 @Composable
 fun CompactDialog(
     onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
     maxWidth: Dp = 420.dp,
     maxHeight: Dp = 520.dp,
+    widthFraction: Float = 1f,
+    usePlatformDefaultWidth: Boolean = true,
     title: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
     footer: @Composable RowScope.() -> Unit
 ) {
-    Dialog(onDismissRequest = onDismissRequest) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
+    ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = modifier
+                .fillMaxWidth(widthFraction)
                 .widthIn(max = maxWidth)
                 .heightIn(max = maxHeight)
         ) {

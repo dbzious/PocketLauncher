@@ -113,6 +113,8 @@ import com.pocketlauncher.input.GamepadDispatcher
 fun AppDrawerScreen(
     apps: List<AppInfo>,
     screenSettings: ScreenSettings,
+    favoriteComponents: Set<String> = emptySet(),
+    recentComponents: List<String> = emptyList(),
     isDualScreenActive: Boolean = false,
     isDraggingAppOut: Boolean = false,
     onLaunchApp: (AppInfo) -> Unit,
@@ -169,10 +171,15 @@ fun AppDrawerScreen(
         apps,
         screenSettings.hiddenPackages,
         fullCategoryOrder,
-        screenSettings.hiddenCategories
+        screenSettings.hiddenCategories,
+        favoriteComponents,
+        recentComponents
     ) {
         val visible = apps.filterNot { it.packageName in screenSettings.hiddenPackages }
-        val nonEmpty = visible.map { it.category }.toSet()
+        val nonEmpty = visible.map { it.category }.toMutableSet()
+        if (visible.any { it.componentKey in favoriteComponents || it.componentKey in recentComponents }) {
+            nonEmpty.add(AppCategory.FAVORITES)
+        }
         fullCategoryOrder.filter { cat ->
             cat !in screenSettings.hiddenCategories && (cat == AppCategory.ALL || cat in nonEmpty)
         }
@@ -190,13 +197,20 @@ fun AppDrawerScreen(
         searchQuery,
         screenSettings.showCategories,
         screenSettings.hiddenPackages,
-        visibleCategories
+        visibleCategories,
+        favoriteComponents,
+        recentComponents
     ) {
         val visible = apps.filterNot { it.packageName in screenSettings.hiddenPackages }
         if (searchQuery.isNotBlank()) {
             visible.filter { it.label.contains(searchQuery, ignoreCase = true) }
         } else if (!screenSettings.showCategories || selectedCategory == AppCategory.ALL || visibleCategories.isEmpty()) {
             visible
+        } else if (selectedCategory == AppCategory.FAVORITES) {
+            val visibleByKey = visible.associateBy { it.componentKey }
+            val favs = visible.filter { it.componentKey in favoriteComponents }.sortedBy { it.label.lowercase() }
+            val recs = recentComponents.mapNotNull { visibleByKey[it] }.filterNot { it.componentKey in favoriteComponents }
+            favs + recs
         } else {
             visible.filter { it.category == selectedCategory }
         }
@@ -266,12 +280,13 @@ fun AppDrawerScreen(
                         else -> cur
                     }
                     focusedIndex = next
+                    com.pocketlauncher.audio.SoundEffectManager.playNavTick()
                     scrollRequestTick++
                     lastGamepadFocusTick++
                     true
                 }
             }
-            GamepadAction.BUTTON_A -> {
+            GamepadAction.ACTIVATE_PRIMARY -> {
                 val target = focusedIndex.takeIf { it in filteredApps.indices }
                     ?: if (filteredApps.isNotEmpty()) 0 else -1
                 if (target in filteredApps.indices) {
@@ -279,7 +294,7 @@ fun AppDrawerScreen(
                 }
                 true
             }
-            GamepadAction.BUTTON_A_LONG -> {
+            GamepadAction.ACTIVATE_OPPOSITE -> {
                 if (isDualScreenActive) {
                     val target = focusedIndex.takeIf { it in filteredApps.indices }
                         ?: if (filteredApps.isNotEmpty()) 0 else -1
@@ -290,11 +305,11 @@ fun AppDrawerScreen(
                 }
                 true
             }
-            GamepadAction.BUTTON_B -> {
+            GamepadAction.BACK -> {
                 onBackToHome()
                 true
             }
-            GamepadAction.BUTTON_L1 -> {
+            GamepadAction.PREV_PAGE -> {
                 if (screenSettings.showCategories && visibleCategories.isNotEmpty()) {
                     val curIdx = visibleCategories.indexOf(selectedCategory).coerceAtLeast(0)
                     val prevIdx = (curIdx - 1).coerceAtLeast(0)
@@ -305,7 +320,7 @@ fun AppDrawerScreen(
                 }
                 true
             }
-            GamepadAction.BUTTON_R1 -> {
+            GamepadAction.NEXT_PAGE -> {
                 if (screenSettings.showCategories && visibleCategories.isNotEmpty()) {
                     val curIdx = visibleCategories.indexOf(selectedCategory).coerceAtLeast(0)
                     val nextIdx = (curIdx + 1).coerceAtMost(visibleCategories.lastIndex)
@@ -316,7 +331,7 @@ fun AppDrawerScreen(
                 }
                 true
             }
-            GamepadAction.BUTTON_L2 -> {
+            GamepadAction.FIRST_PAGE -> {
                 if (filteredApps.isNotEmpty()) {
                     focusedIndex = 0
                     scrollRequestTick++
@@ -324,7 +339,7 @@ fun AppDrawerScreen(
                 }
                 true
             }
-            GamepadAction.BUTTON_R2 -> {
+            GamepadAction.LAST_PAGE -> {
                 if (filteredApps.isNotEmpty()) {
                     focusedIndex = filteredApps.lastIndex
                     scrollRequestTick++
@@ -332,11 +347,11 @@ fun AppDrawerScreen(
                 }
                 true
             }
-            GamepadAction.BUTTON_Y -> {
+            GamepadAction.TOGGLE_DRAWER -> {
                 onBackToHome()
                 true
             }
-            GamepadAction.BUTTON_START -> {
+            GamepadAction.CONTEXT_MENU -> {
                 val target = focusedIndex.takeIf { it in filteredApps.indices }
                     ?: if (filteredApps.isNotEmpty()) 0 else -1
                 if (target in filteredApps.indices) {
@@ -352,8 +367,8 @@ fun AppDrawerScreen(
                 }
                 true
             }
-            GamepadAction.BUTTON_SELECT -> true
-            GamepadAction.BUTTON_X -> false
+            GamepadAction.TOGGLE_EDIT_MODE -> true
+            GamepadAction.TOGGLE_SETTINGS -> false
             else -> false
         }
     }

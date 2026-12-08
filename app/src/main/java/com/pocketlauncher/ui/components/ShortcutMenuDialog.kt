@@ -1,26 +1,41 @@
 package com.pocketlauncher.ui.components
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.automirrored.rounded.Shortcut
+import androidx.compose.material.icons.rounded.Edit
+import com.pocketlauncher.data.NativeAppShortcut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Splitscreen
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.TabletAndroid
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Widgets
@@ -53,44 +68,21 @@ fun ShortcutPopupMenu(
     appLabel: String,
     isSecondaryScreen: Boolean,
     hasSecondaryDisplay: Boolean,
+    lockLayout: Boolean = false,
+    preferredScreen: String? = null,
+    nativeShortcuts: List<NativeAppShortcut> = emptyList(),
+    onLaunchShortcut: (NativeAppShortcut) -> Unit = {},
+    onEditShortcut: (() -> Unit)? = null,
+    onChangePreferredScreen: (() -> Unit)? = null,
     onOpenAppInfo: () -> Unit,
     onOpenOppositeScreen: () -> Unit,
     onRemoveShortcut: () -> Unit,
     onUninstallApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val positionProvider = remember {
-        object : PopupPositionProvider {
-            override fun calculatePosition(
-                anchorBounds: IntRect,
-                windowSize: IntSize,
-                layoutDirection: LayoutDirection,
-                popupContentSize: IntSize
-            ): IntOffset {
-                val spaceBelow = windowSize.height - anchorBounds.bottom
-                val spaceAbove = anchorBounds.top
-                val showBelow =
-                    spaceBelow >= popupContentSize.height || spaceBelow >= spaceAbove
-
-                val y = if (showBelow) {
-                    anchorBounds.bottom.coerceAtMost(
-                        (windowSize.height - popupContentSize.height).coerceAtLeast(0)
-                    )
-                } else {
-                    (anchorBounds.top - popupContentSize.height).coerceAtLeast(0)
-                }
-
-                val alignLeft = anchorBounds.left + popupContentSize.width <= windowSize.width
-                val x = if (alignLeft) {
-                    anchorBounds.left.coerceAtLeast(0)
-                } else {
-                    (anchorBounds.right - popupContentSize.width).coerceAtLeast(0)
-                }
-
-                return IntOffset(x, y)
-            }
-        }
-    }
+    val positionProvider = rememberAnchoredPositionProvider()
+    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 24)
+        .coerceAtLeast(180).dp
 
     Popup(
         popupPositionProvider = positionProvider,
@@ -102,9 +94,15 @@ fun ShortcutPopupMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(248.dp)
+            modifier = Modifier
+                .width(248.dp)
+                .heightIn(max = maxPopupHeight)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 // Header: App Name + Info (i) icon
                 Row(
                     modifier = Modifier
@@ -141,6 +139,21 @@ fun ShortcutPopupMenu(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
 
+                if (nativeShortcuts.isNotEmpty()) {
+                    nativeShortcuts.forEach { sc ->
+                        NativeShortcutRow(
+                            shortcut = sc,
+                            onClick = {
+                                onLaunchShortcut(sc)
+                                onDismiss()
+                            }
+                        )
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                }
+
                 if (hasSecondaryDisplay) {
                     MenuActionRow(
                         icon = if (isSecondaryScreen) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward,
@@ -151,17 +164,47 @@ fun ShortcutPopupMenu(
                             onDismiss()
                         }
                     )
+                    if (onChangePreferredScreen != null) {
+                        val prefSuffix = when (preferredScreen) {
+                            "primary" -> stringResource(R.string.settings_top_screen)
+                            "secondary" -> stringResource(R.string.settings_bottom_screen)
+                            else -> stringResource(R.string.preferred_screen_auto)
+                        }
+                        MenuActionRow(
+                            icon = Icons.Rounded.SwapVert,
+                            label = stringResource(R.string.menu_preferred_screen_format, prefSuffix),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = {
+                                onChangePreferredScreen()
+                                onDismiss()
+                            }
+                        )
+                    }
                 }
 
-                MenuActionRow(
-                    icon = Icons.Rounded.DeleteOutline,
-                    label = stringResource(R.string.menu_remove_icon),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = {
-                        onRemoveShortcut()
-                        onDismiss()
-                    }
-                )
+                if (onEditShortcut != null && !lockLayout) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.Edit,
+                        label = stringResource(R.string.menu_edit_shortcut),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onEditShortcut()
+                            onDismiss()
+                        }
+                    )
+                }
+
+                if (!lockLayout) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = stringResource(R.string.menu_remove_icon),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onRemoveShortcut()
+                            onDismiss()
+                        }
+                    )
+                }
 
                 MenuActionRow(
                     icon = Icons.Rounded.DeleteForever,
@@ -207,12 +250,57 @@ private fun MenuActionRow(
 }
 
 @Composable
+private fun NativeShortcutRow(
+    shortcut: NativeAppShortcut,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (shortcut.icon != null) {
+            Image(
+                bitmap = shortcut.icon,
+                contentDescription = shortcut.label,
+                modifier = Modifier.size(20.dp)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Shortcut,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Text(
+            text = shortcut.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 fun DrawerAppPopupMenu(
     anchorRect: IntRect,
     appLabel: String,
     isSystemApp: Boolean,
     isSecondaryScreen: Boolean,
     hasSecondaryDisplay: Boolean,
+    lockLayout: Boolean = false,
+    isFavorite: Boolean = false,
+    preferredScreen: String? = null,
+    nativeShortcuts: List<NativeAppShortcut> = emptyList(),
+    onLaunchShortcut: (NativeAppShortcut) -> Unit = {},
+    onToggleFavorite: (() -> Unit)? = null,
+    onChangeCategory: (() -> Unit)? = null,
+    onChangePreferredScreen: (() -> Unit)? = null,
     onOpenAppInfo: () -> Unit,
     onCreateShortcut: () -> Unit,
     onOpenOppositeScreen: () -> Unit,
@@ -228,30 +316,51 @@ fun DrawerAppPopupMenu(
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize
             ): IntOffset {
-                val spaceBelow = windowSize.height - anchorRect.bottom
-                val spaceAbove = anchorRect.top
-                val showBelow =
-                    spaceBelow >= popupContentSize.height || spaceBelow >= spaceAbove
+                val verticalMargin = 24
+                val maxAvailableH = (windowSize.height - verticalMargin * 2).coerceAtLeast(120)
+                val clampedH = popupContentSize.height.coerceAtMost(maxAvailableH)
+                val spaceBelow = windowSize.height - anchorRect.bottom - verticalMargin
+                val spaceAbove = anchorRect.top - verticalMargin
+                val fitsBelow = spaceBelow >= clampedH
+                val fitsAbove = spaceAbove >= clampedH
 
-                val y = if (showBelow) {
-                    anchorRect.bottom.coerceAtMost(
-                        (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+                if (fitsBelow || fitsAbove) {
+                    val y = if (fitsBelow) {
+                        anchorRect.bottom
+                    } else {
+                        (anchorRect.top - clampedH).coerceAtLeast(verticalMargin)
+                    }
+                    val alignLeft = anchorRect.left + popupContentSize.width <= windowSize.width
+                    val x = if (alignLeft) {
+                        anchorRect.left.coerceAtLeast(0)
+                    } else {
+                        (anchorRect.right - popupContentSize.width).coerceAtLeast(0)
+                    }
+                    return IntOffset(x, y)
+                }
+
+                // Neither above nor below fits cleanly without covering the icon -> place beside it
+                val gap = 12
+                val spaceRight = windowSize.width - anchorRect.right - gap
+                val x = if (spaceRight >= popupContentSize.width || spaceRight >= anchorRect.left - gap) {
+                    (anchorRect.right + gap).coerceAtMost(
+                        (windowSize.width - popupContentSize.width).coerceAtLeast(0)
                     )
                 } else {
-                    (anchorRect.top - popupContentSize.height).coerceAtLeast(0)
+                    (anchorRect.left - gap - popupContentSize.width).coerceAtLeast(0)
                 }
-
-                val alignLeft = anchorRect.left + popupContentSize.width <= windowSize.width
-                val x = if (alignLeft) {
-                    anchorRect.left.coerceAtLeast(0)
-                } else {
-                    (anchorRect.right - popupContentSize.width).coerceAtLeast(0)
-                }
-
+                val centeredY = anchorRect.top + (anchorRect.height - clampedH) / 2
+                val y = centeredY.coerceIn(
+                    verticalMargin,
+                    (windowSize.height - verticalMargin - clampedH).coerceAtLeast(verticalMargin)
+                )
                 return IntOffset(x, y)
             }
         }
     }
+
+    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 32)
+        .coerceAtLeast(180).dp
 
     Popup(
         popupPositionProvider = positionProvider,
@@ -263,9 +372,15 @@ fun DrawerAppPopupMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(248.dp)
+            modifier = Modifier
+                .width(248.dp)
+                .heightIn(max = maxPopupHeight)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -301,15 +416,58 @@ fun DrawerAppPopupMenu(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
 
-                MenuActionRow(
-                    icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
-                    label = stringResource(R.string.menu_add_to_home),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = {
-                        onCreateShortcut()
-                        onDismiss()
+                if (nativeShortcuts.isNotEmpty()) {
+                    nativeShortcuts.forEach { sc ->
+                        NativeShortcutRow(
+                            shortcut = sc,
+                            onClick = {
+                                onLaunchShortcut(sc)
+                                onDismiss()
+                            }
+                        )
                     }
-                )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                }
+
+                if (!lockLayout) {
+                    MenuActionRow(
+                        icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
+                        label = stringResource(R.string.menu_add_to_home),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onCreateShortcut()
+                            onDismiss()
+                        }
+                    )
+                }
+
+                if (onToggleFavorite != null) {
+                    MenuActionRow(
+                        icon = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        label = stringResource(
+                            if (isFavorite) R.string.menu_remove_favorite else R.string.menu_add_favorite
+                        ),
+                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onToggleFavorite()
+                            onDismiss()
+                        }
+                    )
+                }
+
+                if (onChangeCategory != null) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.Category,
+                        label = stringResource(R.string.menu_change_category),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onChangeCategory()
+                            onDismiss()
+                        }
+                    )
+                }
 
                 if (hasSecondaryDisplay) {
                     MenuActionRow(
@@ -321,6 +479,22 @@ fun DrawerAppPopupMenu(
                             onDismiss()
                         }
                     )
+                    if (onChangePreferredScreen != null) {
+                        val prefSuffix = when (preferredScreen) {
+                            "primary" -> stringResource(R.string.settings_top_screen)
+                            "secondary" -> stringResource(R.string.settings_bottom_screen)
+                            else -> stringResource(R.string.preferred_screen_auto)
+                        }
+                        MenuActionRow(
+                            icon = Icons.Rounded.SwapVert,
+                            label = stringResource(R.string.menu_preferred_screen_format, prefSuffix),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = {
+                                onChangePreferredScreen()
+                                onDismiss()
+                            }
+                        )
+                    }
                 }
 
                 if (isSystemApp) {
@@ -352,6 +526,7 @@ fun DrawerAppPopupMenu(
 @Composable
 fun FolderPopupMenu(
     folderTitle: String,
+    lockLayout: Boolean = false,
     onDeleteFolder: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -386,15 +561,17 @@ fun FolderPopupMenu(
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
-                MenuActionRow(
-                    icon = Icons.Rounded.DeleteOutline,
-                    label = stringResource(R.string.menu_delete_folder),
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = {
-                        onDeleteFolder()
-                        onDismiss()
-                    }
-                )
+                if (!lockLayout) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = stringResource(R.string.menu_delete_folder),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            onDeleteFolder()
+                            onDismiss()
+                        }
+                    )
+                }
             }
         }
     }
@@ -403,25 +580,33 @@ fun FolderPopupMenu(
 @Composable
 fun WidgetPopupMenu(
     widgetTitle: String,
+    lockLayout: Boolean = false,
     onOpenAppInfo: () -> Unit,
-    onResizeWidget: () -> Unit,
     onDeleteWidget: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val positionProvider = rememberAnchoredPositionProvider()
+    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 24)
+        .coerceAtLeast(180).dp
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
+        properties = PopupProperties(focusable = false)
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(240.dp)
+            modifier = Modifier
+                .width(240.dp)
+                .heightIn(max = maxPopupHeight)
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -455,24 +640,71 @@ fun WidgetPopupMenu(
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
-                MenuActionRow(
-                    icon = Icons.Rounded.OpenInFull,
-                    label = stringResource(R.string.menu_resize),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = {
-                        onResizeWidget()
-                        onDismiss()
-                    }
-                )
-                MenuActionRow(
-                    icon = Icons.Rounded.DeleteOutline,
-                    label = stringResource(R.string.menu_remove_widget),
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = {
-                        onDeleteWidget()
-                        onDismiss()
-                    }
-                )
+                if (!lockLayout) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = stringResource(R.string.menu_remove_widget),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            onDeleteWidget()
+                            onDismiss()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AppPairPopupMenu(
+    pairLabel: String,
+    lockLayout: Boolean = false,
+    onRemovePair: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val positionProvider = rememberAnchoredPositionProvider()
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier.width(232.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = pairLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!lockLayout) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                    MenuActionRow(
+                        icon = Icons.Rounded.DeleteOutline,
+                        label = stringResource(R.string.menu_remove_icon),
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            onRemovePair()
+                            onDismiss()
+                        }
+                    )
+                }
             }
         }
     }
@@ -484,7 +716,10 @@ fun EmptyCellPopupMenu(
     canDeletePage: Boolean,
     showSecondaryPreviewOption: Boolean,
     isPreviewMode: Boolean,
+    lockLayout: Boolean = false,
+    showAppPairOption: Boolean = false,
     onAddWidget: () -> Unit,
+    onAddAppPair: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onEditUi: () -> Unit,
     onDeletePage: () -> Unit,
@@ -520,15 +755,60 @@ fun EmptyCellPopupMenu(
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
-                MenuActionRow(
-                    icon = Icons.Rounded.Widgets,
-                    label = stringResource(R.string.menu_add_widget),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = {
-                        onAddWidget()
-                        onDismiss()
+                if (!lockLayout) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.Widgets,
+                        label = stringResource(R.string.menu_add_widget),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onAddWidget()
+                            onDismiss()
+                        }
+                    )
+                    if (showAppPairOption) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onAddAppPair()
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.size(19.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 14.dp, height = 8.dp)
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            shape = RoundedCornerShape(2.dp)
+                                        )
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 11.dp, height = 8.dp)
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            shape = RoundedCornerShape(2.dp)
+                                        )
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = stringResource(R.string.menu_add_app_pair),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
-                )
+                }
                 MenuActionRow(
                     icon = Icons.Rounded.Settings,
                     label = stringResource(R.string.menu_app_settings),
@@ -538,15 +818,17 @@ fun EmptyCellPopupMenu(
                         onDismiss()
                     }
                 )
-                MenuActionRow(
-                    icon = Icons.Rounded.OpenWith,
-                    label = stringResource(R.string.menu_edit_ui),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = {
-                        onEditUi()
-                        onDismiss()
-                    }
-                )
+                if (!lockLayout) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.OpenWith,
+                        label = stringResource(R.string.menu_edit_ui),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onEditUi()
+                            onDismiss()
+                        }
+                    )
+                }
                 if (showSecondaryPreviewOption) {
                     MenuActionRow(
                         icon = Icons.Rounded.TabletAndroid,
@@ -558,7 +840,7 @@ fun EmptyCellPopupMenu(
                         }
                     )
                 }
-                if (canDeletePage) {
+                if (canDeletePage && !lockLayout) {
                     MenuActionRow(
                         icon = Icons.Rounded.DeleteSweep,
                         label = stringResource(R.string.menu_delete_screen),
@@ -576,7 +858,9 @@ fun EmptyCellPopupMenu(
 
 @Composable
 private fun rememberAnchoredPositionProvider(): PopupPositionProvider {
-    return remember {
+    val edgeMarginPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
+    val iconInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
+    return remember(edgeMarginPx, iconInsetPx) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -584,27 +868,33 @@ private fun rememberAnchoredPositionProvider(): PopupPositionProvider {
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize
             ): IntOffset {
-                val spaceBelow = windowSize.height - anchorBounds.bottom
-                val spaceAbove = anchorBounds.top
-                val showBelow =
-                    spaceBelow >= popupContentSize.height || spaceBelow >= spaceAbove
+                val minX = edgeMarginPx
+                val maxX = (windowSize.width - popupContentSize.width - edgeMarginPx).coerceAtLeast(minX)
+                val minY = edgeMarginPx
+                val maxY = (windowSize.height - popupContentSize.height - edgeMarginPx).coerceAtLeast(minY)
 
-                val y = if (showBelow) {
-                    anchorBounds.bottom.coerceAtMost(
-                        (windowSize.height - popupContentSize.height).coerceAtLeast(0)
-                    )
-                } else {
-                    (anchorBounds.top - popupContentSize.height).coerceAtLeast(0)
+                val spaceBelow = windowSize.height - anchorBounds.bottom - edgeMarginPx
+                val spaceAbove = anchorBounds.top - edgeMarginPx
+                val fitsVertically = spaceBelow >= popupContentSize.height || spaceAbove >= popupContentSize.height
+                if (fitsVertically) {
+                    val y = if (spaceBelow >= popupContentSize.height) anchorBounds.bottom else anchorBounds.top - popupContentSize.height
+                    val x = if (anchorBounds.left + popupContentSize.width + edgeMarginPx <= windowSize.width) {
+                        anchorBounds.left
+                    } else {
+                        anchorBounds.right - popupContentSize.width
+                    }
+                    return IntOffset(x.coerceIn(minX, maxX), y.coerceIn(minY, maxY))
                 }
 
-                val alignLeft = anchorBounds.left + popupContentSize.width <= windowSize.width
-                val x = if (alignLeft) {
-                    anchorBounds.left.coerceAtLeast(0)
-                } else {
-                    (anchorBounds.right - popupContentSize.width).coerceAtLeast(0)
-                }
-
-                return IntOffset(x, y)
+                // Keep the anchored item visible when there is no vertical slot for the menu.
+                val gap = -iconInsetPx
+                val rightSpace = windowSize.width - anchorBounds.right - gap
+                val leftSpace = anchorBounds.left - gap
+                val placeRight = rightSpace >= popupContentSize.width || rightSpace >= leftSpace
+                val x = if (placeRight) anchorBounds.right + gap else anchorBounds.left - popupContentSize.width - gap
+                val y = (anchorBounds.top + (anchorBounds.height - popupContentSize.height) / 2)
+                    .coerceIn(minY, maxY)
+                return IntOffset(x.coerceIn(minX, maxX), y)
             }
         }
     }

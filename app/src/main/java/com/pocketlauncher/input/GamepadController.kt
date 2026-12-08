@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import androidx.annotation.StringRes
+import com.pocketlauncher.R
 import com.pocketlauncher.data.LauncherSettings
 import kotlin.math.abs
 
@@ -14,23 +16,110 @@ enum class GamepadAction {
     DPAD_DOWN,
     DPAD_LEFT,
     DPAD_RIGHT,
-    BUTTON_A,
-    BUTTON_A_LONG,
-    BUTTON_B,
-    BUTTON_X,
-    BUTTON_Y,
-    BUTTON_L1,
-    BUTTON_R1,
-    BUTTON_L2,
-    BUTTON_R2,
-    BUTTON_L3,
-    BUTTON_R3,
-    BUTTON_START,
-    BUTTON_SELECT
+    ACTIVATE_PRIMARY,
+    ACTIVATE_OPPOSITE,
+    BACK,
+    TOGGLE_SETTINGS,
+    OPPOSITE_SETTINGS,
+    TOGGLE_DRAWER,
+    OPPOSITE_DRAWER,
+    PREV_PAGE,
+    NEXT_PAGE,
+    FIRST_PAGE,
+    LAST_PAGE,
+    CONTEXT_MENU,
+    TOGGLE_EDIT_MODE,
+    QUICK_LAUNCH_L3,
+    QUICK_LAUNCH_R3,
+    SWAP_SCREENS
 }
+
+enum class GamepadButton(
+    val keyCode: Int,
+    @StringRes val labelRes: Int,
+    val extraKeyCode: Int? = null,
+    val isRemappable: Boolean = true
+) {
+    A(KeyEvent.KEYCODE_BUTTON_A, R.string.gamepad_btn_a, KeyEvent.KEYCODE_DPAD_CENTER),
+    B(KeyEvent.KEYCODE_BUTTON_B, R.string.gamepad_btn_b),
+    X(KeyEvent.KEYCODE_BUTTON_X, R.string.gamepad_btn_x),
+    Y(KeyEvent.KEYCODE_BUTTON_Y, R.string.gamepad_btn_y),
+    L1(KeyEvent.KEYCODE_BUTTON_L1, R.string.gamepad_btn_l1),
+    R1(KeyEvent.KEYCODE_BUTTON_R1, R.string.gamepad_btn_r1),
+    L2(KeyEvent.KEYCODE_BUTTON_L2, R.string.gamepad_btn_l2),
+    R2(KeyEvent.KEYCODE_BUTTON_R2, R.string.gamepad_btn_r2),
+    START(KeyEvent.KEYCODE_BUTTON_START, R.string.gamepad_btn_start),
+    SELECT(KeyEvent.KEYCODE_BUTTON_SELECT, R.string.gamepad_btn_select),
+    L3(KeyEvent.KEYCODE_BUTTON_THUMBL, R.string.gamepad_btn_l3),
+    R3(KeyEvent.KEYCODE_BUTTON_THUMBR, R.string.gamepad_btn_r3),
+    DPAD_UP(KeyEvent.KEYCODE_DPAD_UP, R.string.gamepad_btn_dpad_up, isRemappable = false),
+    DPAD_DOWN(KeyEvent.KEYCODE_DPAD_DOWN, R.string.gamepad_btn_dpad_down, isRemappable = false),
+    DPAD_LEFT(KeyEvent.KEYCODE_DPAD_LEFT, R.string.gamepad_btn_dpad_left, isRemappable = false),
+    DPAD_RIGHT(KeyEvent.KEYCODE_DPAD_RIGHT, R.string.gamepad_btn_dpad_right, isRemappable = false);
+
+    fun matchesKeyCode(code: Int): Boolean = code == keyCode || (extraKeyCode != null && code == extraKeyCode)
+
+    companion object {
+        val remappableEntries: List<GamepadButton> = entries.filter { it.isRemappable }
+        fun fromKeyCode(code: Int): GamepadButton? = entries.firstOrNull { it.matchesKeyCode(code) }
+    }
+}
+
+enum class GamepadCommand(
+    val action: GamepadAction?,
+    @StringRes val labelRes: Int,
+    val dualScreenOnly: Boolean = false,
+    val isUserAssignable: Boolean = true
+) {
+    NONE(null, R.string.gamepad_cmd_none),
+    ACTIVATE_PRIMARY(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_cmd_activate_primary),
+    ACTIVATE_OPPOSITE(GamepadAction.ACTIVATE_OPPOSITE, R.string.gamepad_cmd_activate_opposite, dualScreenOnly = true),
+    BACK(GamepadAction.BACK, R.string.gamepad_cmd_back),
+    TOGGLE_SETTINGS(GamepadAction.TOGGLE_SETTINGS, R.string.gamepad_cmd_toggle_settings),
+    OPPOSITE_SETTINGS(GamepadAction.OPPOSITE_SETTINGS, R.string.gamepad_cmd_opposite_settings, dualScreenOnly = true),
+    TOGGLE_DRAWER(GamepadAction.TOGGLE_DRAWER, R.string.gamepad_cmd_toggle_drawer),
+    OPPOSITE_DRAWER(GamepadAction.OPPOSITE_DRAWER, R.string.gamepad_cmd_opposite_drawer, dualScreenOnly = true),
+    PREV_PAGE(GamepadAction.PREV_PAGE, R.string.gamepad_cmd_prev_page),
+    NEXT_PAGE(GamepadAction.NEXT_PAGE, R.string.gamepad_cmd_next_page),
+    FIRST_PAGE(GamepadAction.FIRST_PAGE, R.string.gamepad_cmd_first_page),
+    LAST_PAGE(GamepadAction.LAST_PAGE, R.string.gamepad_cmd_last_page),
+    CONTEXT_MENU(GamepadAction.CONTEXT_MENU, R.string.gamepad_cmd_context_menu),
+    TOGGLE_EDIT_MODE(GamepadAction.TOGGLE_EDIT_MODE, R.string.gamepad_cmd_toggle_edit),
+    QUICK_LAUNCH_L3(GamepadAction.QUICK_LAUNCH_L3, R.string.gamepad_cmd_quick_l3, isUserAssignable = false),
+    QUICK_LAUNCH_R3(GamepadAction.QUICK_LAUNCH_R3, R.string.gamepad_cmd_quick_r3, isUserAssignable = false),
+    SWAP_SCREENS(GamepadAction.SWAP_SCREENS, R.string.gamepad_cmd_swap_screens, dualScreenOnly = true, isUserAssignable = false)
+}
+
+fun defaultGamepadShortBindings(): Map<GamepadButton, GamepadCommand> = mapOf(
+    GamepadButton.A to GamepadCommand.ACTIVATE_PRIMARY,
+    GamepadButton.B to GamepadCommand.BACK,
+    GamepadButton.X to GamepadCommand.TOGGLE_SETTINGS,
+    GamepadButton.Y to GamepadCommand.TOGGLE_DRAWER,
+    GamepadButton.L1 to GamepadCommand.PREV_PAGE,
+    GamepadButton.R1 to GamepadCommand.NEXT_PAGE,
+    GamepadButton.L2 to GamepadCommand.FIRST_PAGE,
+    GamepadButton.R2 to GamepadCommand.LAST_PAGE,
+    GamepadButton.START to GamepadCommand.CONTEXT_MENU,
+    GamepadButton.SELECT to GamepadCommand.TOGGLE_EDIT_MODE,
+    GamepadButton.L3 to GamepadCommand.QUICK_LAUNCH_L3,
+    GamepadButton.R3 to GamepadCommand.QUICK_LAUNCH_R3
+)
+
+fun defaultGamepadLongBindings(): Map<GamepadButton, GamepadCommand> = mapOf(
+    GamepadButton.A to GamepadCommand.ACTIVATE_OPPOSITE,
+    GamepadButton.X to GamepadCommand.OPPOSITE_SETTINGS,
+    GamepadButton.Y to GamepadCommand.OPPOSITE_DRAWER
+)
 
 class GamepadDispatcher {
     var handler: ((GamepadAction) -> Boolean)? = null
+}
+
+object GamepadInputCapture {
+    @Volatile
+    var listener: ((GamepadButton, Boolean) -> Unit)? = null
+    @Volatile
+    var isCapturingSwapCombo: Boolean = false
 }
 
 class GamepadInputHandler {
@@ -40,117 +129,197 @@ class GamepadInputHandler {
     private var activeStickAction: GamepadAction? = null
     private var l2Down = false
     private var r2Down = false
-    private var aButtonDown = false
-    private var aLongPressFired = false
-    private var aLongPressRunnable: Runnable? = null
+    private var swapComboActive = false
+
+    private class ButtonPressState {
+        var isDown = false
+        var downTimeMs = 0L
+        var longFired = false
+        var immediateShortFired = false
+        var runnable: Runnable? = null
+    }
+
+    private val buttonStates = GamepadButton.entries.associateWith { ButtonPressState() }
 
     fun cancelPending() {
-        aLongPressRunnable?.let { handler.removeCallbacks(it) }
-        aLongPressRunnable = null
-        aButtonDown = false
-        aLongPressFired = false
+        buttonStates.values.forEach { state ->
+            state.runnable?.let { handler.removeCallbacks(it) }
+            state.runnable = null
+            state.isDown = false
+            state.longFired = false
+            state.immediateShortFired = false
+        }
         activeStickAction = null
         l2Down = false
         r2Down = false
+        swapComboActive = false
+    }
+
+    private fun isInActiveSwapCombo(button: GamepadButton): Boolean {
+        val prefs = LauncherSettings.prefs.value
+        val c1 = prefs.swapComboFirst ?: return false
+        val c2 = prefs.swapComboSecond ?: return false
+        if (c1 == c2) return false
+        return button == c1 || button == c2
+    }
+
+    private fun checkSwapComboBothDown(): Boolean {
+        val prefs = LauncherSettings.prefs.value
+        val c1 = prefs.swapComboFirst ?: return false
+        val c2 = prefs.swapComboSecond ?: return false
+        if (c1 == c2) return false
+        return buttonStates[c1]?.isDown == true && buttonStates[c2]?.isDown == true
+    }
+
+    private fun checkSwapComboAnyDown(): Boolean {
+        val prefs = LauncherSettings.prefs.value
+        val c1 = prefs.swapComboFirst ?: return false
+        val c2 = prefs.swapComboSecond ?: return false
+        return buttonStates[c1]?.isDown == true || buttonStates[c2]?.isDown == true
+    }
+
+    private fun handleButtonDown(
+        button: GamepadButton,
+        onAction: (GamepadAction) -> Boolean
+    ): Boolean {
+        val prefs = LauncherSettings.prefs.value
+        val state = buttonStates.getValue(button)
+        if (state.isDown) return true
+
+        val shortCmd = prefs.gamepadShortBindings[button] ?: GamepadCommand.NONE
+        val longCmd = prefs.gamepadLongBindings[button] ?: GamepadCommand.NONE
+        val isStickShortcut = button == GamepadButton.L3 || button == GamepadButton.R3 ||
+            shortCmd == GamepadCommand.QUICK_LAUNCH_L3 || shortCmd == GamepadCommand.QUICK_LAUNCH_R3
+        if (!isStickShortcut && !prefs.gamepadNavigationEnabled) return false
+
+        state.isDown = true
+        state.downTimeMs = SystemClock.uptimeMillis()
+        state.longFired = false
+        state.immediateShortFired = false
+        state.runnable?.let { handler.removeCallbacks(it) }
+        state.runnable = null
+
+        val inSwapCombo = isInActiveSwapCombo(button)
+        if (checkSwapComboBothDown()) {
+            swapComboActive = true
+            prefs.swapComboFirst?.let { b1 ->
+                buttonStates[b1]?.runnable?.let { handler.removeCallbacks(it) }
+                buttonStates[b1]?.runnable = null
+            }
+            prefs.swapComboSecond?.let { b2 ->
+                buttonStates[b2]?.runnable?.let { handler.removeCallbacks(it) }
+                buttonStates[b2]?.runnable = null
+            }
+            return true
+        }
+
+        if (longCmd != GamepadCommand.NONE) {
+            val runnable = Runnable {
+                if (state.isDown && !swapComboActive) {
+                    state.longFired = true
+                    longCmd.action?.let { onAction(it) }
+                }
+            }
+            state.runnable = runnable
+            handler.postDelayed(runnable, 450L)
+            return true
+        }
+
+        if (!inSwapCombo) {
+            state.immediateShortFired = true
+            shortCmd.action?.let { return onAction(it) }
+        }
+        return true
+    }
+
+    private fun handleButtonUp(
+        button: GamepadButton,
+        onAction: (GamepadAction) -> Boolean
+    ): Boolean {
+        val prefs = LauncherSettings.prefs.value
+        val state = buttonStates.getValue(button)
+        state.runnable?.let { handler.removeCallbacks(it) }
+        state.runnable = null
+
+        val wasDown = state.isDown
+        val downTime = state.downTimeMs
+        val alreadyFiredLong = state.longFired
+        val alreadyFiredShort = state.immediateShortFired
+        val wasCombo = swapComboActive
+        state.isDown = false
+        state.longFired = false
+        state.immediateShortFired = false
+
+        if (!checkSwapComboAnyDown()) {
+            swapComboActive = false
+        }
+
+        val shortCmd = prefs.gamepadShortBindings[button] ?: GamepadCommand.NONE
+        val isStickShortcut = button == GamepadButton.L3 || button == GamepadButton.R3 ||
+            shortCmd == GamepadCommand.QUICK_LAUNCH_L3 || shortCmd == GamepadCommand.QUICK_LAUNCH_R3
+        if (!isStickShortcut && !prefs.gamepadNavigationEnabled) return false
+
+        if (wasDown && !wasCombo && !alreadyFiredLong && !alreadyFiredShort) {
+            val elapsed = SystemClock.uptimeMillis() - downTime
+            val longCmd = prefs.gamepadLongBindings[button] ?: GamepadCommand.NONE
+            if (longCmd != GamepadCommand.NONE || elapsed < 650L) {
+                shortCmd.action?.let { onAction(it) }
+            }
+        }
+        // Consume ACTION_UP for gamepad buttons so Android does not synthesize duplicate KEYCODE_BACK
+        return wasDown || button != GamepadButton.A
     }
 
     fun handleKeyEvent(
         event: KeyEvent,
         onAction: (GamepadAction) -> Boolean
     ): Boolean {
-        val action = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> GamepadAction.DPAD_UP
-            KeyEvent.KEYCODE_DPAD_DOWN -> GamepadAction.DPAD_DOWN
-            KeyEvent.KEYCODE_DPAD_LEFT -> GamepadAction.DPAD_LEFT
-            KeyEvent.KEYCODE_DPAD_RIGHT -> GamepadAction.DPAD_RIGHT
-            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> GamepadAction.BUTTON_A
-            KeyEvent.KEYCODE_BUTTON_B -> GamepadAction.BUTTON_B
-            KeyEvent.KEYCODE_BUTTON_X -> GamepadAction.BUTTON_X
-            KeyEvent.KEYCODE_BUTTON_Y -> GamepadAction.BUTTON_Y
-            KeyEvent.KEYCODE_BUTTON_L1 -> GamepadAction.BUTTON_L1
-            KeyEvent.KEYCODE_BUTTON_R1 -> GamepadAction.BUTTON_R1
-            KeyEvent.KEYCODE_BUTTON_L2 -> GamepadAction.BUTTON_L2
-            KeyEvent.KEYCODE_BUTTON_R2 -> GamepadAction.BUTTON_R2
-            KeyEvent.KEYCODE_BUTTON_THUMBL -> GamepadAction.BUTTON_L3
-            KeyEvent.KEYCODE_BUTTON_THUMBR -> GamepadAction.BUTTON_R3
-            KeyEvent.KEYCODE_BUTTON_START -> GamepadAction.BUTTON_START
-            KeyEvent.KEYCODE_BUTTON_SELECT -> GamepadAction.BUTTON_SELECT
-            else -> return false
-        }
-
-        val isStickShortcut = action == GamepadAction.BUTTON_L3 || action == GamepadAction.BUTTON_R3
-        if (!isStickShortcut && !LauncherSettings.prefs.value.gamepadNavigationEnabled) return false
-
-        if (action == GamepadAction.BUTTON_A) {
-            when (event.action) {
+        val button = GamepadButton.fromKeyCode(event.keyCode) ?: return false
+        val capture = GamepadInputCapture.listener
+        if (capture != null) {
+            return when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
-                    if (event.repeatCount > 0 || aButtonDown) return true
-                    aButtonDown = true
-                    aLongPressFired = false
-                    aLongPressRunnable?.let { handler.removeCallbacks(it) }
-                    val runnable = Runnable {
-                        if (aButtonDown) {
-                            aLongPressFired = true
-                            onAction(GamepadAction.BUTTON_A_LONG)
-                        }
-                    }
-                    aLongPressRunnable = runnable
-                    handler.postDelayed(runnable, 450L)
-                    return true
+                    if (event.repeatCount == 0) capture(button, true)
+                    true
                 }
                 KeyEvent.ACTION_UP -> {
-                    aLongPressRunnable?.let { handler.removeCallbacks(it) }
-                    aLongPressRunnable = null
-                    val wasDown = aButtonDown
-                    val alreadyFiredLong = aLongPressFired
-                    aButtonDown = false
-                    aLongPressFired = false
-                    if (wasDown && !alreadyFiredLong) {
-                        onAction(GamepadAction.BUTTON_A)
-                    }
-                    return true
+                    capture(button, false)
+                    true
                 }
-            }
-            return true
-        }
-
-        val isDpad = action == GamepadAction.DPAD_UP ||
-            action == GamepadAction.DPAD_DOWN ||
-            action == GamepadAction.DPAD_LEFT ||
-            action == GamepadAction.DPAD_RIGHT
-
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            if (!isDpad && event.repeatCount > 0) {
-                return true
-            }
-            if (isDpad && event.repeatCount > 0) {
-                val now = SystemClock.uptimeMillis()
-                if (now - lastDpadRepeatMs < 150L) return true
-                lastDpadRepeatMs = now
-            } else if (isDpad) {
-                lastDpadRepeatMs = SystemClock.uptimeMillis()
-            }
-            return onAction(action)
-        }
-
-        if (event.action == KeyEvent.ACTION_UP) {
-            // Consume BUTTON_B up so Android does not synthesize a duplicate KEYCODE_BACK
-            if (action == GamepadAction.BUTTON_B ||
-                action == GamepadAction.BUTTON_X ||
-                action == GamepadAction.BUTTON_Y ||
-                action == GamepadAction.BUTTON_L1 ||
-                action == GamepadAction.BUTTON_R1 ||
-                action == GamepadAction.BUTTON_L2 ||
-                action == GamepadAction.BUTTON_R2 ||
-                action == GamepadAction.BUTTON_L3 ||
-                action == GamepadAction.BUTTON_R3 ||
-                action == GamepadAction.BUTTON_START ||
-                action == GamepadAction.BUTTON_SELECT
-            ) {
-                return true
+                else -> true
             }
         }
-        return false
+
+        val dpadAction = when (button) {
+            GamepadButton.DPAD_UP -> GamepadAction.DPAD_UP
+            GamepadButton.DPAD_DOWN -> GamepadAction.DPAD_DOWN
+            GamepadButton.DPAD_LEFT -> GamepadAction.DPAD_LEFT
+            GamepadButton.DPAD_RIGHT -> GamepadAction.DPAD_RIGHT
+            else -> null
+        }
+
+        if (dpadAction != null) {
+            if (!LauncherSettings.prefs.value.gamepadNavigationEnabled) return false
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount > 0) {
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastDpadRepeatMs < 150L) return true
+                    lastDpadRepeatMs = now
+                } else {
+                    lastDpadRepeatMs = SystemClock.uptimeMillis()
+                }
+                return onAction(dpadAction)
+            }
+            return false
+        }
+
+        return when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount > 0) true else handleButtonDown(button, onAction)
+            }
+            KeyEvent.ACTION_UP -> handleButtonUp(button, onAction)
+            else -> true
+        }
     }
 
     fun handleGenericMotionEvent(
@@ -165,16 +334,29 @@ class GamepadInputHandler {
 
         var handled = false
 
-        // Analog L2 / R2 triggers
+        // Analog L2 / R2 triggers routed through the same short/long press pipeline
         val l2 = maxOf(
             event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
             event.getAxisValue(MotionEvent.AXIS_BRAKE)
         )
         if (!l2Down && l2 > 0.6f) {
             l2Down = true
-            handled = onAction(GamepadAction.BUTTON_L2) || handled
+            val capture = GamepadInputCapture.listener
+            if (capture != null) {
+                capture(GamepadButton.L2, true)
+                handled = true
+            } else {
+                handled = handleButtonDown(GamepadButton.L2, onAction) || handled
+            }
         } else if (l2Down && l2 < 0.3f) {
             l2Down = false
+            val capture = GamepadInputCapture.listener
+            if (capture != null) {
+                capture(GamepadButton.L2, false)
+                handled = true
+            } else {
+                handled = handleButtonUp(GamepadButton.L2, onAction) || handled
+            }
         }
 
         val r2 = maxOf(
@@ -183,9 +365,22 @@ class GamepadInputHandler {
         )
         if (!r2Down && r2 > 0.6f) {
             r2Down = true
-            handled = onAction(GamepadAction.BUTTON_R2) || handled
+            val capture = GamepadInputCapture.listener
+            if (capture != null) {
+                capture(GamepadButton.R2, true)
+                handled = true
+            } else {
+                handled = handleButtonDown(GamepadButton.R2, onAction) || handled
+            }
         } else if (r2Down && r2 < 0.3f) {
             r2Down = false
+            val capture = GamepadInputCapture.listener
+            if (capture != null) {
+                capture(GamepadButton.R2, false)
+                handled = true
+            } else {
+                handled = handleButtonUp(GamepadButton.R2, onAction) || handled
+            }
         }
 
         // Left stick & Hat axes

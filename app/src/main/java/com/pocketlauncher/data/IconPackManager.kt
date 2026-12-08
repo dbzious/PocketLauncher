@@ -6,7 +6,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import java.io.File
+import java.io.FileOutputStream
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -44,6 +47,20 @@ data class IconPackInfo(
     val icon: ImageBitmap? = null
 )
 
+@Immutable
+data class IconSuggestion(
+    val packPackage: String,
+    val packLabel: String,
+    val drawableName: String,
+    val icon: ImageBitmap
+)
+
+@Immutable
+data class StockIconEntry(
+    val packageName: String,
+    val label: String
+)
+
 private enum class PackShape {
     CIRCLE,
     ROUNDED_SQUARE
@@ -65,6 +82,7 @@ private data class AppFilterData(
 )
 
 object IconPackManager {
+    const val STOCK_PACK_SENTINEL = "__stock__"
     private const val ICON_SIZE_PX = 112
 
     private val iconPackIntentActions = listOf(
@@ -80,10 +98,49 @@ object IconPackManager {
     private const val MAX_CACHED_PACKS = 3
 
     private val loadedPackIcons = ConcurrentHashMap<String, Map<String, ImageBitmap>>()
+    private val fastDiskMemCache = ConcurrentHashMap<String, ImageBitmap>()
+    @Volatile
+    private var diskCacheRoot: File? = null
     private val cacheOrder = ArrayDeque<String>()
     private val loadMutex = Mutex()
     private val _packVersion = MutableStateFlow(0)
     val packVersion: StateFlow<Int> = _packVersion.asStateFlow()
+
+    fun initDiskCache(context: Context) {
+        if (diskCacheRoot == null) {
+            diskCacheRoot = File(context.applicationContext.cacheDir, "icon_pack_cache").apply {
+                mkdirs()
+            }
+        }
+    }
+
+    private fun diskIconFile(packKey: String, componentKey: String): File? {
+        val root = diskCacheRoot ?: return null
+        val packDir = File(root, packKey.hashCode().toUInt().toString(16))
+        val fileName = "${componentKey.hashCode().toUInt().toString(16)}.png"
+        return File(packDir, fileName)
+    }
+
+    private fun readDiskIcon(packKey: String, componentKey: String): ImageBitmap? {
+        val memKey = "$packKey|$componentKey"
+        fastDiskMemCache[memKey]?.let { return it }
+        val file = diskIconFile(packKey, componentKey) ?: return null
+        if (!file.exists()) return null
+        val bmp = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
+        val img = bmp.asImageBitmap()
+        fastDiskMemCache[memKey] = img
+        return img
+    }
+
+    private fun writeDiskIcon(packKey: String, componentKey: String, bitmap: Bitmap) {
+        val file = diskIconFile(packKey, componentKey) ?: return
+        runCatching {
+            file.parentFile?.mkdirs()
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+    }
 
     private fun cacheKey(iconPackPackage: String, materialBgColor: Int): String =
         "$iconPackPackage#$materialBgColor"
@@ -131,6 +188,7 @@ object IconPackManager {
         materialTintColor: Int
     ) {
         if (iconPackPackage.isNullOrBlank()) return
+        initDiskCache(context)
         val key = cacheKey(iconPackPackage, materialBgColor)
         val fastExisting = loadedPackIcons[key]
         if (fastExisting != null && apps.all { it.componentKey in fastExisting }) return
@@ -181,7 +239,9 @@ object IconPackManager {
                     }
 
                     if (themed != null) {
-                        resolved[app.componentKey] = themed.asImageBitmap()
+                        val img = themed.asImageBitmap()
+                        resolved[app.componentKey] = img
+                        writeDiskIcon(key, app.componentKey, themed)
                         if (sampleBitmaps.size < 16) sampleBitmaps.add(themed)
                     } else {
                         unthemedApps.add(app)
@@ -217,6 +277,7 @@ object IconPackManager {
                         )
                     }
                     resolved[app.componentKey] = adapted.asImageBitmap()
+                    writeDiskIcon(key, app.componentKey, adapted)
                 }
 
                 putCachedPack(key, resolved)
@@ -232,7 +293,210 @@ object IconPackManager {
     ): ImageBitmap? {
         if (iconPackPackage.isNullOrBlank()) return app.icon
         val key = cacheKey(iconPackPackage, materialBgColor)
-        return loadedPackIcons[key]?.get(app.componentKey) ?: app.icon
+        val loaded = loadedPackIcons[key]
+        if (loaded != null) {
+            return loaded[app.componentKey] ?: app.icon
+        }
+        // Pack is still warming up on cold start: serve from fast disk cache on frame 1 (no stock flash!)
+        readDiskIcon(key, app.componentKey)?.let { return it }
+        return null
+    }
+
+    private val customIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+    private val parsedFilterCache = java.util.concurrent.ConcurrentHashMap<String, AppFilterData>()
+    private val packDrawablesCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+    fun getCachedCustomIcon(iconPackPackage: String, drawableName: String): ImageBitmap? {
+        val key = "$iconPackPackage/$drawableName"
+        customIconCache[key]?.let { return it }
+        val fromDisk = readDiskIcon("__custom__$iconPackPackage", drawableName)
+        if (fromDisk != null) {
+            customIconCache[key] = fromDisk
+        }
+        return fromDisk
+    }
+
+    suspend fun loadCustomIcon(
+        context: Context,
+        iconPackPackage: String,
+        drawableName: String
+    ): ImageBitmap? {
+        initDiskCache(context)
+        val key = "$iconPackPackage/$drawableName"
+        customIconCache[key]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val fromDisk = readDiskIcon("__custom__$iconPackPackage", drawableName)
+            if (fromDisk != null) {
+                customIconCache[key] = fromDisk
+                return@withContext fromDisk
+            }
+            val rawBitmap = if (iconPackPackage == STOCK_PACK_SENTINEL) {
+                runCatching {
+                    val d = context.packageManager.getApplicationIcon(drawableName)
+                    drawableToBitmap(d)
+                }.getOrNull()
+            } else {
+                val res = runCatching {
+                    context.packageManager.getResourcesForApplication(iconPackPackage)
+                }.getOrNull() ?: return@withContext null
+                loadBitmapFromPack(res, iconPackPackage, drawableName)
+            }
+            if (rawBitmap != null) {
+                val bmp = rawBitmap.asImageBitmap()
+                customIconCache[key] = bmp
+                writeDiskIcon("__custom__$iconPackPackage", drawableName, rawBitmap)
+                bmp
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun getOrParseAppFilter(context: Context, iconPackPackage: String): AppFilterData? {
+        parsedFilterCache[iconPackPackage]?.let { return it }
+        val res = runCatching {
+            context.packageManager.getResourcesForApplication(iconPackPackage)
+        }.getOrNull() ?: return null
+        val parsed = parseAppFilter(res, iconPackPackage)
+        parsedFilterCache[iconPackPackage] = parsed
+        return parsed
+    }
+
+    suspend fun listPackDrawables(
+        context: Context,
+        iconPackPackage: String
+    ): List<String> {
+        packDrawablesCache[iconPackPackage]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val filterData = getOrParseAppFilter(context, iconPackPackage) ?: return@withContext emptyList()
+            val list = filterData.components.values
+                .asSequence()
+                .filter { it.isNotBlank() && it.first().isLetter() }
+                .distinct()
+                .sorted()
+                .toList()
+            packDrawablesCache[iconPackPackage] = list
+            list
+        }
+    }
+
+    suspend fun listStockIcons(context: Context): List<StockIconEntry> = withContext(Dispatchers.IO) {
+        val existing = AppRepository.apps.value
+        if (existing.isNotEmpty()) {
+            return@withContext existing
+                .distinctBy { it.packageName }
+                .map { StockIconEntry(packageName = it.packageName, label = it.label) }
+                .sortedBy { it.label.lowercase() }
+        }
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = runCatching { pm.queryIntentActivities(intent, 0) }.getOrDefault(emptyList())
+        resolved
+            .mapNotNull { info ->
+                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                val label = info.loadLabel(pm).toString()
+                StockIconEntry(packageName = pkg, label = label)
+            }
+            .distinctBy { it.packageName }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    suspend fun findSuggestionsAcrossPacks(
+        context: Context,
+        appLabel: String,
+        packageName: String,
+        stockPackLabel: String,
+        maxPerPack: Int = 2,
+        maxTotal: Int = 16
+    ): List<IconSuggestion> = withContext(Dispatchers.IO) {
+        val results = mutableListOf<IconSuggestion>()
+        val seen = HashSet<String>()
+
+        // 1. Always include the app's own stock icon first
+        val stockBmp = loadCustomIcon(context, STOCK_PACK_SENTINEL, packageName)
+        if (stockBmp != null) {
+            seen.add("$STOCK_PACK_SENTINEL/$packageName")
+            results.add(
+                IconSuggestion(
+                    packPackage = STOCK_PACK_SENTINEL,
+                    packLabel = stockPackLabel,
+                    drawableName = packageName,
+                    icon = stockBmp
+                )
+            )
+        }
+
+        // Build normalized search tokens from label and package name
+        val stopWords = setOf("com", "org", "net", "io", "app", "android", "free", "pro", "lite", "beta", "the", "for", "and")
+        val rawTokens = linkedSetOf<String>()
+        val joinedLabel = appLabel.lowercase().replace(Regex("[^a-z0-9]"), "")
+        if (joinedLabel.length >= 2) rawTokens.add(joinedLabel)
+        appLabel.lowercase()
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 2 && it !in stopWords }
+            .forEach { rawTokens.add(it) }
+        packageName.lowercase()
+            .split('.')
+            .filter { it.length >= 3 && it !in stopWords }
+            .forEach { rawTokens.add(it) }
+
+        val packs = _installedPacks.value
+        for (pack in packs) {
+            if (results.size >= maxTotal) break
+            val filterData = getOrParseAppFilter(context, pack.packageName) ?: continue
+            val candidates = linkedSetOf<String>()
+
+            // Exact package mapping from appfilter.xml first
+            val exactDrawable = filterData.packages[packageName]
+                ?: filterData.packages[packageName.lowercase()]
+            if (!exactDrawable.isNullOrBlank()) {
+                candidates.add(exactDrawable)
+            }
+
+            if (rawTokens.isNotEmpty()) {
+                val allDrawables = filterData.components.values
+                    .asSequence()
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .toList()
+
+                val scored = allDrawables.mapNotNull { name ->
+                    val norm = name.lowercase().replace("_", "")
+                    var bestScore = Int.MAX_VALUE
+                    for (token in rawTokens) {
+                        val score = when {
+                            norm == token -> 0
+                            norm.startsWith(token) -> 1
+                            norm.contains(token) -> 2
+                            else -> Int.MAX_VALUE
+                        }
+                        if (score < bestScore) bestScore = score
+                    }
+                    if (bestScore < Int.MAX_VALUE) bestScore to name else null
+                }.sortedWith(compareBy<Pair<Int, String>> { it.first }.thenBy { it.second.length })
+
+                for ((_, drawableName) in scored) {
+                    if (candidates.size >= maxPerPack) break
+                    candidates.add(drawableName)
+                }
+            }
+
+            for (drawableName in candidates) {
+                if (results.size >= maxTotal) break
+                val key = "${pack.packageName}/$drawableName"
+                if (!seen.add(key)) continue
+                val bmp = loadCustomIcon(context, pack.packageName, drawableName) ?: continue
+                results.add(
+                    IconSuggestion(
+                        packPackage = pack.packageName,
+                        packLabel = pack.label,
+                        drawableName = drawableName,
+                        icon = bmp
+                    )
+                )
+            }
+        }
+        results
     }
 
     private fun detectPackStyle(samples: List<Bitmap>): PackStyle {
