@@ -94,11 +94,12 @@ class SecondaryActivity : ComponentActivity() {
         com.pocketlauncher.data.IconPackManager.initDiskCache(applicationContext)
         LauncherSettings.load(applicationContext)
         externalOpenPanel = intent?.getStringExtra(MainActivity.EXTRA_OPEN_PANEL)
-        if (!LauncherSettings.prefs.value.dualScreenModeEnabled) {
+        if (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
             finish()
             return
         }
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
 
         setContent {
             val prefs by LauncherSettings.prefs.collectAsState()
@@ -107,8 +108,8 @@ class SecondaryActivity : ComponentActivity() {
                 if (prefs.appLanguage != activityLanguage) recreate()
             }
 
-            LaunchedEffect(prefs.dualScreenModeEnabled) {
-                if (!prefs.dualScreenModeEnabled) {
+            LaunchedEffect(prefs.deviceType) {
+                if (prefs.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
                     finish()
                 }
             }

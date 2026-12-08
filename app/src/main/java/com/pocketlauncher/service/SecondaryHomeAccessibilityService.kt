@@ -1,6 +1,9 @@
 package com.pocketlauncher.service
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.view.Display
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -23,6 +26,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
     private var comboFirstDown = false
     private var comboSecondDown = false
     private var comboTriggered = false
+    private var lastRequestedQuickSettings: Boolean? = null
     private val swapComboRunnable = Runnable {
         if (comboFirstDown && comboSecondDown && !comboTriggered) {
             comboTriggered = true
@@ -36,10 +40,35 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
         fun openSystemPanel(quickSettings: Boolean): Boolean {
             val service = activeInstance?.get() ?: return false
             val dismissAvailable = service.systemActions.any { it.id == GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE }
-            if (dismissAvailable) {
-                return service.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            if (!dismissAvailable) service.lastRequestedQuickSettings = null
+            if (dismissAvailable && service.lastRequestedQuickSettings == quickSettings) {
+                val dismissed = service.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+                if (dismissed) service.lastRequestedQuickSettings = null
+                return dismissed
             }
-            return service.performGlobalAction(if (quickSettings) GLOBAL_ACTION_QUICK_SETTINGS else GLOBAL_ACTION_NOTIFICATIONS)
+            if (dismissAvailable && service.lastRequestedQuickSettings == false && quickSettings) {
+                val display = service.displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+                if (display != null) {
+                    val metrics = android.util.DisplayMetrics()
+                    @Suppress("DEPRECATION")
+                    display.getRealMetrics(metrics)
+                    val path = Path().apply {
+                        moveTo(metrics.widthPixels * 0.5f, metrics.heightPixels * 0.12f)
+                        lineTo(metrics.widthPixels * 0.5f, metrics.heightPixels * 0.78f)
+                    }
+                    val gesture = GestureDescription.Builder()
+                        .setDisplayId(display.displayId)
+                        .addStroke(GestureDescription.StrokeDescription(path, 0, 300))
+                        .build()
+                    if (service.dispatchGesture(gesture, null, null)) {
+                        service.lastRequestedQuickSettings = true
+                        return true
+                    }
+                }
+            }
+            val opened = service.performGlobalAction(if (quickSettings) GLOBAL_ACTION_QUICK_SETTINGS else GLOBAL_ACTION_NOTIFICATIONS)
+            if (opened) service.lastRequestedQuickSettings = quickSettings
+            return opened
         }
 
         fun swapFromService(): Boolean {
@@ -160,7 +189,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (!LauncherSettings.prefs.value.dualScreenModeEnabled) return
+        if (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) return
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString() ?: return
         if (pkg == "com.android.launcher3" &&

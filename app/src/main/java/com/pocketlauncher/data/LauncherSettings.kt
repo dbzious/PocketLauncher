@@ -24,6 +24,11 @@ enum class IconSizePreset(val label: String, val dp: Int) {
     }
 }
 
+enum class DockStyle(@StringRes val labelRes: Int) {
+    CONSOLE(R.string.dock_style_console),
+    PHONE(R.string.dock_style_phone)
+}
+
 enum class DockPosition(@StringRes val labelRes: Int, @StringRes val shortLabelRes: Int) {
     BOTTOM(R.string.pos_bottom, R.string.pos_bottom),
     TOP(R.string.pos_top, R.string.pos_top),
@@ -56,6 +61,9 @@ data class ScreenSettings(
     val showIconLabels: Boolean = true,
     val iconSizeStep: Int = 2, // 0=XS, 1=S, 2=M, 3=L, 4=XL
     val drawerColumns: Int = 6,
+    val drawerIconSizeMatchesHome: Boolean = true,
+    val drawerIconSizeStep: Int = 2,
+    val drawerSearchAtBottom: Boolean = false,
     val showCategories: Boolean = false,
     val categoryBarPosition: CategoryBarPosition = CategoryBarPosition.LEFT,
     val showSystemApps: Boolean = true,
@@ -63,8 +71,10 @@ data class ScreenSettings(
     val folderShape: FolderShape = FolderShape.CIRCLE,
     val dockEnabled: Boolean = false,
     val dockPosition: DockPosition = DockPosition.BOTTOM,
+    val dockStyle: DockStyle = DockStyle.CONSOLE,
     val dockIconCount: Int = 5,
     val dockIconSizeDp: Int = 42,
+    val dockIconSizeMatchesHome: Boolean = true,
     val dockBackgroundAlpha: Float = 0.56f,
     val wallpaperDim: Float = 0f,
     val drawerTransparency: Float = 0.22f,
@@ -98,10 +108,16 @@ enum class AppLanguage(val tag: String, @StringRes val labelRes: Int) {
     SPANISH("es", R.string.language_spanish)
 }
 
+enum class DeviceType(@StringRes val labelRes: Int) {
+    CONSOLE(R.string.device_type_console),
+    DUAL_SCREEN_CONSOLE(R.string.device_type_dual_console),
+    PHONE(R.string.device_type_phone)
+}
+
 @Immutable
 data class LauncherPrefs(
     val syncScreens: Boolean = true,
-    val dualScreenModeEnabled: Boolean = true,
+    val deviceType: DeviceType = DeviceType.CONSOLE,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val r3ShortcutComponent: String? = null,
     val r3ShortcutSecondary: Boolean = false,
@@ -134,13 +150,14 @@ data class LauncherPrefs(
 
     fun isDualScreenActive(
         hasHardwareDualScreen: Boolean = com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
-    ): Boolean = hasHardwareDualScreen && dualScreenModeEnabled
+    ): Boolean = hasHardwareDualScreen && deviceType == DeviceType.DUAL_SCREEN_CONSOLE
 }
 
 object LauncherSettings {
     private const val PREFS_NAME = "pocket_launcher_settings"
     private const val KEY_SYNC_SCREENS = "sync_screens"
     private const val KEY_DUAL_SCREEN_MODE = "dual_screen_mode_enabled"
+    private const val KEY_DEVICE_TYPE = "device_type"
     private const val KEY_ICON_SWIPE_GESTURES = "icon_swipe_gestures_enabled"
     private const val KEY_APP_LANGUAGE = "app_language"
     private const val KEY_SWIPE_DOWN_ONE = "swipe_down_one_finger"
@@ -176,7 +193,18 @@ object LauncherSettings {
     fun load(context: Context) {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val sync = sp.getBoolean(KEY_SYNC_SCREENS, true)
-        val dualScreenMode = sp.getBoolean(KEY_DUAL_SCREEN_MODE, true)
+        val hasSecondDisplay = (context.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager)
+            .displays.any { it.displayId != android.view.Display.DEFAULT_DISPLAY }
+        val isPortrait = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val deviceType = sp.getString(KEY_DEVICE_TYPE, null)?.let { raw ->
+            runCatching { DeviceType.valueOf(raw) }.getOrNull()
+        } ?: when {
+            hasSecondDisplay && sp.getBoolean(KEY_DUAL_SCREEN_MODE, true) -> DeviceType.DUAL_SCREEN_CONSOLE
+            hasSecondDisplay -> DeviceType.CONSOLE
+            isPortrait -> DeviceType.PHONE
+            else -> DeviceType.CONSOLE
+        }
+        if (!sp.contains(KEY_DEVICE_TYPE)) sp.edit().putString(KEY_DEVICE_TYPE, deviceType.name).apply()
         val r3Shortcut = sp.getString(KEY_R3_SHORTCUT, null)?.takeIf { it.isNotBlank() }
         val r3Secondary = sp.getBoolean(KEY_R3_SHORTCUT_SECONDARY, false)
         val l3Shortcut = sp.getString(KEY_L3_SHORTCUT, null)?.takeIf { it.isNotBlank() }
@@ -210,11 +238,12 @@ object LauncherSettings {
             .toMap()
         val preferredScreens = parseStringMap(sp.getString(KEY_PREFERRED_SCREEN_MAP, null))
             .filterValues { it == "primary" || it == "secondary" }
-        val primary = loadScreen(sp, "primary")
-        val secondary = loadScreen(sp, "secondary")
+        val portrait = deviceType == DeviceType.PHONE
+        val primary = loadScreen(sp, "primary", portrait)
+        val secondary = loadScreen(sp, "secondary", false)
         _prefs.value = LauncherPrefs(
             syncScreens = sync,
-            dualScreenModeEnabled = dualScreenMode,
+            deviceType = deviceType,
             appLanguage = readAppLanguage(context),
             r3ShortcutComponent = r3Shortcut,
             r3ShortcutSecondary = r3Secondary,
@@ -259,13 +288,16 @@ object LauncherSettings {
         return obj.toString()
     }
 
-    private fun loadScreen(sp: android.content.SharedPreferences, prefix: String): ScreenSettings {
+    private fun loadScreen(sp: android.content.SharedPreferences, prefix: String, portrait: Boolean): ScreenSettings {
         return ScreenSettings(
-            gridColumns = sp.getInt("${prefix}_grid_cols", 6).coerceIn(3, 8),
-            gridRows = sp.getInt("${prefix}_grid_rows", 4).coerceIn(3, 8),
+            gridColumns = sp.getInt("${prefix}_grid_cols", if (portrait) 4 else 6).coerceIn(3, 12),
+            gridRows = sp.getInt("${prefix}_grid_rows", if (portrait) 6 else 4).coerceIn(3, 12),
             showIconLabels = sp.getBoolean("${prefix}_show_labels", true),
             iconSizeStep = sp.getInt("${prefix}_icon_size_step", 2).coerceIn(0, 4),
             drawerColumns = sp.getInt("${prefix}_drawer_cols", 6).coerceIn(3, 8),
+            drawerIconSizeMatchesHome = sp.getBoolean("${prefix}_drawer_icon_same", true),
+            drawerIconSizeStep = sp.getInt("${prefix}_drawer_icon_step", 2).coerceIn(0, 4),
+            drawerSearchAtBottom = sp.getBoolean("${prefix}_drawer_search_bottom", false),
             showCategories = sp.getBoolean("${prefix}_show_categories", false),
             categoryBarPosition = runCatching {
                 CategoryBarPosition.valueOf(
@@ -277,12 +309,14 @@ object LauncherSettings {
             folderShape = runCatching {
                 FolderShape.valueOf(sp.getString("${prefix}_folder_shape", FolderShape.CIRCLE.name)!!)
             }.getOrDefault(FolderShape.CIRCLE),
-            dockEnabled = sp.getBoolean("${prefix}_dock_enabled", false),
+            dockEnabled = sp.getBoolean("${prefix}_dock_enabled", portrait),
+            dockStyle = runCatching { DockStyle.valueOf(sp.getString("${prefix}_dock_style", if (portrait) "PHONE" else "CONSOLE")!!) }.getOrDefault(DockStyle.CONSOLE),
             dockPosition = runCatching {
                 DockPosition.valueOf(sp.getString("${prefix}_dock_pos", DockPosition.BOTTOM.name)!!)
             }.getOrDefault(DockPosition.BOTTOM),
             dockIconCount = sp.getInt("${prefix}_dock_count", 5).coerceIn(3, 7),
-            dockIconSizeDp = sp.getInt("${prefix}_dock_icon_size_dp", 42).coerceIn(34, 60),
+            dockIconSizeDp = sp.getInt("${prefix}_dock_icon_size_dp", 42).coerceIn(34, 76),
+            dockIconSizeMatchesHome = sp.getBoolean("${prefix}_dock_icon_same", true),
             dockBackgroundAlpha = sp.getFloat("${prefix}_dock_bg_alpha", 0.56f).coerceIn(0f, 1f),
             wallpaperDim = sp.getFloat("${prefix}_wallpaper_dim", 0f).coerceIn(0f, 0.7f),
             drawerTransparency = sp.getFloat("${prefix}_drawer_transparency", sp.getFloat(KEY_DRAWER_TRANSPARENCY, 0.22f)).coerceIn(0f, 1f),
@@ -329,15 +363,20 @@ object LauncherSettings {
             .putBoolean("${prefix}_show_labels", settings.showIconLabels)
             .putInt("${prefix}_icon_size_step", settings.iconSizeStep)
             .putInt("${prefix}_drawer_cols", settings.drawerColumns)
+            .putBoolean("${prefix}_drawer_icon_same", settings.drawerIconSizeMatchesHome)
+            .putInt("${prefix}_drawer_icon_step", settings.drawerIconSizeStep)
+            .putBoolean("${prefix}_drawer_search_bottom", settings.drawerSearchAtBottom)
             .putBoolean("${prefix}_show_categories", settings.showCategories)
             .putString("${prefix}_category_bar_pos", settings.categoryBarPosition.name)
             .putBoolean("${prefix}_show_system", settings.showSystemApps)
             .putString("${prefix}_icon_pack", settings.iconPackPackage)
             .putString("${prefix}_folder_shape", settings.folderShape.name)
             .putBoolean("${prefix}_dock_enabled", settings.dockEnabled)
+            .putString("${prefix}_dock_style", settings.dockStyle.name)
             .putString("${prefix}_dock_pos", settings.dockPosition.name)
             .putInt("${prefix}_dock_count", settings.dockIconCount)
             .putInt("${prefix}_dock_icon_size_dp", settings.dockIconSizeDp)
+            .putBoolean("${prefix}_dock_icon_same", settings.dockIconSizeMatchesHome)
             .putFloat("${prefix}_dock_bg_alpha", settings.dockBackgroundAlpha)
             .putFloat("${prefix}_wallpaper_dim", settings.wallpaperDim)
             .putFloat("${prefix}_drawer_transparency", settings.drawerTransparency)
@@ -363,12 +402,9 @@ object LauncherSettings {
         sp.edit().putBoolean(KEY_SYNC_SCREENS, sync).apply()
     }
 
-    fun setDualScreenModeEnabled(context: Context, enabled: Boolean) {
-        _prefs.value = _prefs.value.copy(dualScreenModeEnabled = enabled)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_DUAL_SCREEN_MODE, enabled)
-            .apply()
+    fun setDeviceType(context: Context, type: DeviceType) {
+        _prefs.value = _prefs.value.copy(deviceType = type)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_DEVICE_TYPE, type.name).apply()
     }
 
     fun readAppLanguage(context: Context): AppLanguage {

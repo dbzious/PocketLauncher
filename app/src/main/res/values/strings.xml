@@ -15,7 +15,7 @@
     <string name="gesture_accessibility_required">Enable PocketLauncher accessibility service to open system panels</string>
     <string name="widget_fallback_label">Widget</string>
     <string name="app_name">PocketLauncher</string>
-    <string name="accessibility_service_description">Allows the secondary screen Home button to open PocketLauncher instead of the stock launcher.</string>
+    <string name="accessibility_service_description">Enables gestures for system panels and supported dual-screen features.</string>
 
     <!-- Initial & onboarding dialogs -->
     <string name="default_home_dialog_title">Welcome to PocketLauncher</string>
@@ -144,6 +144,12 @@
     <string name="settings_show_labels_sub">Labels below each shortcut</string>
     <string name="settings_show_dock">Show Dock</string>
     <string name="settings_show_dock_sub">Persistent Pixel-style quick bar</string>
+    <string name="settings_search_position">Search bar position</string>
+    <string name="settings_icon_same_home">Same as Home screen</string>
+    <string name="settings_icon_same_home_sub">Use the icon size configured for the Home screen</string>
+    <string name="settings_dock_style">Dock style</string>
+    <string name="dock_style_console">Console</string>
+    <string name="dock_style_phone">Phone</string>
     <string name="settings_dock_position">Dock position</string>
     <string name="settings_dock_icons">Dock icons</string>
     <string name="settings_dock_alpha">Dock background transparency</string>
@@ -212,6 +218,10 @@
 
     <string name="settings_secondary_connected">Secondary display connected (%1$s)</string>
     <string name="settings_secondary_none">No physical secondary display detected</string>
+    <string name="settings_device_type">Device type</string>
+    <string name="device_type_console">Console</string>
+    <string name="device_type_dual_console">Dual-screen console</string>
+    <string name="device_type_phone">Phone</string>
     <string name="settings_dual_screen_mode">Dual-screen mode</string>
     <string name="settings_dual_screen_mode_on">Using both screens (%1$s)</string>
     <string name="settings_dual_screen_mode_off">Single-screen mode active</string>
@@ -299,6 +309,8 @@
     <string name="status_enabled">Enabled</string>
     <string name="status_disabled">Disabled</string>
     <string name="accessibility_dialog_title">Enable Accessibility Service</string>
+    <string name="accessibility_dialog_message_single">Enable PocketLauncher in Accessibility settings to open and close notifications and Quick Settings with gestures.</string>
+    <string name="settings_accessibility_service_sub_single">Allows gestures to control notifications and Quick Settings</string>
     <string name="accessibility_dialog_message">Enable PocketLauncher in Accessibility settings to support instant dual-screen Home routing and global Start + Select screen swapping.</string>
     <string name="accessibility_dialog_confirm">Open Accessibility</string>
     <string name="settings_gamepad_mapping">Button mapping</string>

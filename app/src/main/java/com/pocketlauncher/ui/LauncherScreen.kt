@@ -595,6 +595,7 @@ fun LauncherScreen(
         ) {
             AppDrawerScreen(
                 apps = drawerApps,
+                isPhone = prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE,
                 drawerTransparency = screenSettings.drawerTransparency,
                 screenSettings = screenSettings,
                 favoriteComponents = prefs.favoriteComponents,
@@ -672,6 +673,7 @@ fun LauncherScreen(
         ) {
             WidgetPickerSheet(
                 widgetHostManager = widgetHostManager,
+                isPhone = prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE,
                 drawerTransparency = screenSettings.drawerTransparency,
                 gridConfig = GridConfig(screenSettings.gridColumns, screenSettings.gridRows),
                 hapticEnabled = prefs.hapticEnabled,

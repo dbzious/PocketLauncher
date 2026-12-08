@@ -25,7 +25,7 @@ object ScreenSwapHelper {
         val dualManager = DualDisplayManager(context.applicationContext)
         dualManager.refresh()
         val secondaryId = dualManager.displayState.value.secondaryDisplayId ?: return false
-        if (!LauncherSettings.prefs.value.dualScreenModeEnabled) return false
+        if (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) return false
 
         val primaryId = Display.DEFAULT_DISPLAY
 

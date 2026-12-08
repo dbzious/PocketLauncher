@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -824,7 +825,7 @@ fun SettingsScreen(
                                 label = stringResource(R.string.settings_columns),
                                 value = screenSettings.gridColumns,
                                 min = 3,
-                                max = 8,
+                                max = 12,
                                 onValueChange = { cols ->
                                     applySetting(isDiffering = colsDiff, affectsLayout = true) {
                                         it.copy(gridColumns = cols)
@@ -838,7 +839,7 @@ fun SettingsScreen(
                                 label = stringResource(R.string.settings_rows),
                                 value = screenSettings.gridRows,
                                 min = 3,
-                                max = 8,
+                                max = 12,
                                 onValueChange = { rows ->
                                     applySetting(isDiffering = rowsDiff, affectsLayout = true) {
                                         it.copy(gridRows = rows)
@@ -902,7 +903,29 @@ fun SettingsScreen(
                             )
                         }
 
-                        if (screenSettings.dockEnabled) {
+                        AnimatedVisibility(visible = screenSettings.dockEnabled) {
+                          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionDivider()
+                            val dockStyleDiff = syncActive && prefs.primary.dockStyle != prefs.secondary.dockStyle
+                            DifferingSettingWrapper(isDiffering = dockStyleDiff) {
+                                Column(modifier = Modifier.fillMaxWidth().settingsFocusable(
+                                    onLeft = { applySetting(isDiffering = dockStyleDiff) { it.copy(dockStyle = com.pocketlauncher.data.DockStyle.CONSOLE) } },
+                                    onRight = { applySetting(isDiffering = dockStyleDiff) { it.copy(dockStyle = com.pocketlauncher.data.DockStyle.PHONE) } }
+                                ), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(stringResource(R.string.settings_dock_style), style = MaterialTheme.typography.bodyLarge)
+                                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                        com.pocketlauncher.data.DockStyle.entries.forEachIndexed { index, style ->
+                                            SegmentedButton(selected = screenSettings.dockStyle == style, onClick = {
+                                                applySetting(isDiffering = dockStyleDiff) { it.copy(dockStyle = style) }
+                                            }, shape = SegmentedButtonDefaults.itemShape(index, com.pocketlauncher.data.DockStyle.entries.size)) {
+                                                Text(stringResource(style.labelRes))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            AnimatedVisibility(visible = screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.CONSOLE) {
+                            Column {
                             SectionDivider()
                             DifferingSettingWrapper(isDiffering = dockPosDiff) {
                                 Column(
@@ -947,6 +970,8 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
+                            }
+                            }
                             }
                             SectionDivider()
                             DifferingSettingWrapper(isDiffering = dockCountDiff) {
@@ -1024,6 +1049,19 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                            AnimatedVisibility(visible = screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.PHONE) {
+                              Column {
+                                SectionDivider()
+                                val sameDiff = syncActive && prefs.primary.dockIconSizeMatchesHome != prefs.secondary.dockIconSizeMatchesHome
+                                DifferingSettingWrapper(isDiffering = sameDiff) {
+                                    SwitchRow(title = stringResource(R.string.settings_icon_same_home), subtitle = stringResource(R.string.settings_icon_same_home_sub), checked = screenSettings.dockIconSizeMatchesHome, onCheckedChange = { enabled ->
+                                        applySetting(isDiffering = sameDiff) { it.copy(dockIconSizeMatchesHome = enabled) }
+                                    })
+                                }
+                              }
+                            }
+                            AnimatedVisibility(visible = screenSettings.dockStyle != com.pocketlauncher.data.DockStyle.PHONE || !screenSettings.dockIconSizeMatchesHome) {
+                            Column {
                             SectionDivider()
                             DifferingSettingWrapper(isDiffering = dockSizeDiff) {
                                 Column(
@@ -1032,12 +1070,12 @@ fun SettingsScreen(
                                         .settingsFocusable(
                                             onLeft = {
                                                 applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
-                                                    it.copy(dockIconSizeDp = (it.dockIconSizeDp - 2).coerceIn(34, 60))
+                                                    it.copy(dockIconSizeDp = (it.dockIconSizeDp - 2).coerceIn(34, 76))
                                                 }
                                             },
                                             onRight = {
                                                 applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
-                                                    it.copy(dockIconSizeDp = (it.dockIconSizeDp + 2).coerceIn(34, 60))
+                                                    it.copy(dockIconSizeDp = (it.dockIconSizeDp + 2).coerceIn(34, 76))
                                                 }
                                             }
                                         )
@@ -1064,14 +1102,17 @@ fun SettingsScreen(
                                         value = screenSettings.dockIconSizeDp.toFloat(),
                                         onValueChange = { sizeVal ->
                                             applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
-                                                it.copy(dockIconSizeDp = sizeVal.roundToInt().coerceIn(34, 60))
+                                                it.copy(dockIconSizeDp = sizeVal.roundToInt().coerceIn(34, 76))
                                             }
                                         },
-                                        valueRange = 34f..60f,
-                                        steps = 12
+                                        valueRange = 34f..76f,
+                                        steps = 20
                                     )
                                 }
                             }
+                            }
+                            }
+                          }
                         }
 
                     }
@@ -1104,6 +1145,46 @@ fun SettingsScreen(
                         }
                     }
                     SettingsCard {
+                        Text(stringResource(R.string.settings_icon_size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        val sameDiff = syncActive && prefs.primary.drawerIconSizeMatchesHome != prefs.secondary.drawerIconSizeMatchesHome
+                        val sizeDiff = syncActive && prefs.primary.drawerIconSizeStep != prefs.secondary.drawerIconSizeStep
+                        DifferingSettingWrapper(isDiffering = sameDiff) {
+                            SwitchRow(title = stringResource(R.string.settings_icon_same_home), subtitle = stringResource(R.string.settings_icon_same_home_sub), checked = screenSettings.drawerIconSizeMatchesHome, onCheckedChange = { enabled ->
+                                applySetting(isDiffering = sameDiff) { it.copy(drawerIconSizeMatchesHome = enabled) }
+                            })
+                        }
+                        AnimatedVisibility(visible = !screenSettings.drawerIconSizeMatchesHome) {
+                            Column {
+                                SectionDivider()
+                                DifferingSettingWrapper(isDiffering = sizeDiff) {
+                                    IconSizeSliderRow(selectedStep = screenSettings.drawerIconSizeStep, onStepChange = { step ->
+                                        applySetting(isDiffering = sizeDiff) { it.copy(drawerIconSizeStep = step) }
+                                    })
+                                }
+                            }
+                        }
+                    }
+                    SettingsCard {
+                        Text(stringResource(R.string.settings_search_position), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        val searchDiff = syncActive && prefs.primary.drawerSearchAtBottom != prefs.secondary.drawerSearchAtBottom
+                        DifferingSettingWrapper(isDiffering = searchDiff) {
+                            Column(modifier = Modifier.fillMaxWidth().settingsFocusable(
+                                onLeft = { applySetting(isDiffering = searchDiff) { it.copy(drawerSearchAtBottom = false) } },
+                                onRight = { applySetting(isDiffering = searchDiff) { it.copy(drawerSearchAtBottom = true) } }
+                            )) {
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    listOf(false, true).forEachIndexed { index, bottom ->
+                                        SegmentedButton(selected = screenSettings.drawerSearchAtBottom == bottom, onClick = {
+                                            applySetting(isDiffering = searchDiff) { it.copy(drawerSearchAtBottom = bottom) }
+                                        }, shape = SegmentedButtonDefaults.itemShape(index, 2)) {
+                                            Text(stringResource(if (bottom) R.string.pos_bottom else R.string.pos_top))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SettingsCard {
                         Text(stringResource(R.string.settings_section_categories), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         DifferingSettingWrapper(isDiffering = catsDiff) {
                             SwitchRow(
@@ -1117,7 +1198,9 @@ fun SettingsScreen(
                                 }
                             )
                         }
-                        if (screenSettings.showCategories) {
+                        AnimatedVisibility(visible = screenSettings.showCategories) {
+                          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp > androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp) {
                             SectionDivider()
                             DifferingSettingWrapper(isDiffering = catPosDiff) {
                                 Column(
@@ -1163,6 +1246,7 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                            }
                             SectionDivider()
                             DifferingSettingWrapper(isDiffering = hiddenCatsDiff) {
                                 OutlinedButton(
@@ -1176,6 +1260,7 @@ fun SettingsScreen(
                                     Text(stringResource(R.string.settings_edit_categories))
                                 }
                             }
+                          }
                         }
                     }
                     SettingsCard {
@@ -1614,27 +1699,27 @@ fun SettingsScreen(
                             }
                         }
                         SectionDivider()
-                        if (hasHardwareDualScreen) {
-                            SwitchRow(
-                                title = stringResource(R.string.settings_dual_screen_mode),
-                                subtitle = if (prefs.dualScreenModeEnabled) {
-                                    stringResource(
-                                        R.string.settings_dual_screen_mode_on,
-                                        displayState.secondaryDisplayName ?: "Display 2"
-                                    )
-                                } else {
-                                    stringResource(R.string.settings_dual_screen_mode_off)
-                                },
-                                checked = prefs.dualScreenModeEnabled,
-                                onCheckedChange = { enabled ->
-                                    com.pocketlauncher.data.LauncherSettings.setDualScreenModeEnabled(
-                                        context,
-                                        enabled
-                                    )
+                        var deviceTypeMenuExpanded by remember { mutableStateOf(false) }
+                        Row(modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { deviceTypeMenuExpanded = true })
+                            .clickable { deviceTypeMenuExpanded = true }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.settings_device_type), modifier = Modifier.weight(1f))
+                            Box {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(prefs.deviceType.labelRes), color = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
                                 }
-                            )
-                            SectionDivider()
+                                DropdownMenu(expanded = deviceTypeMenuExpanded, onDismissRequest = { deviceTypeMenuExpanded = false }) {
+                                    com.pocketlauncher.data.DeviceType.entries.forEach { type ->
+                                        DropdownMenuItem(text = { Text(stringResource(type.labelRes)) }, onClick = {
+                                            deviceTypeMenuExpanded = false
+                                            com.pocketlauncher.data.LauncherSettings.setDeviceType(context, type)
+                                        })
+                                    }
+                                }
+                            }
                         }
+                        SectionDivider()
 
                         Button(
                             onClick = {
@@ -1661,7 +1746,6 @@ fun SettingsScreen(
 
                         SectionDivider()
 
-                        if (isDualScreenActive) {
                         var isAccessibilityEnabled by remember {
                             mutableStateOf(
                                 com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
@@ -1712,7 +1796,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = stringResource(R.string.settings_accessibility_service_sub),
+                                    text = stringResource(if (isDualScreenActive) R.string.settings_accessibility_service_sub else R.string.settings_accessibility_service_sub_single),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1731,10 +1815,9 @@ fun SettingsScreen(
                         }
 
                         SectionDivider()
-                        }
 
                     }
-                    SettingsCard {
+                    if (prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE) SettingsCard {
                         Text(stringResource(R.string.settings_section_controller), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         SwitchRow(
                             title = stringResource(R.string.settings_gamepad_nav),
@@ -3461,6 +3544,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

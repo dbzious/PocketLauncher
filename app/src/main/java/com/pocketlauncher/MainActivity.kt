@@ -182,6 +182,12 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(prefs.appLanguage) {
                 if (prefs.appLanguage != activityLanguage) recreate()
             }
+            LaunchedEffect(prefs.deviceType) {
+                val orientation = if (prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE)
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+                if (requestedOrientation != orientation) requestedOrientation = orientation
+            }
 
             PocketLauncherTheme(dynamicColor = prefs.useDynamicColors, themeColor = prefs.themeColor, customThemeColor = prefs.customThemeColor) {
                 val apps by AppRepository.apps.collectAsState()
@@ -200,9 +206,9 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                LaunchedEffect(displayState.secondaryDisplayId, prefs.dualScreenModeEnabled) {
+                LaunchedEffect(displayState.secondaryDisplayId, prefs.deviceType) {
                     val secId = displayState.secondaryDisplayId
-                    if (secId != null && prefs.dualScreenModeEnabled) {
+                    if (secId != null && prefs.deviceType == com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
                         HomeGridRepository.loadItems(applicationContext, "secondary")
                         dualDisplayManager.launchSecondaryActivity(secId)
                     }
@@ -647,7 +653,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
-                    } else if (showAccessibilityPrompt && isDualScreenActive) {
+                    } else if (showAccessibilityPrompt) {
                         com.pocketlauncher.ui.components.CompactDialog(
                             onDismissRequest = {
                                 showAccessibilityPrompt = false
@@ -662,7 +668,7 @@ class MainActivity : ComponentActivity() {
                             },
                             content = {
                                 Text(
-                                    text = stringResource(R.string.accessibility_dialog_message),
+                                    text = stringResource(if (isDualScreenActive) R.string.accessibility_dialog_message else R.string.accessibility_dialog_message_single),
                                     style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                                     color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
                                 )
