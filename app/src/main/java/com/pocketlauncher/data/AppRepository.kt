@@ -20,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
@@ -30,6 +32,7 @@ object AppRepository {
 
     private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
+    private val loadMutex = Mutex()
 
     private val frontendOrToolKeywords = listOf(
         "es-de", "daijisho", "pegasus", "beacon", "launchbox", "resetcollection"
@@ -59,7 +62,9 @@ object AppRepository {
         changedPackage: String? = null
     ) {
         if (!forceRefresh && _apps.value.isNotEmpty()) return
-        val existingByComponent = _apps.value.associateBy { it.componentKey }
+        loadMutex.withLock {
+            if (!forceRefresh && _apps.value.isNotEmpty()) return
+            val existingByComponent = _apps.value.associateBy { it.componentKey }
         val loaded = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val intent = Intent(Intent.ACTION_MAIN, null).apply {
@@ -85,11 +90,13 @@ object AppRepository {
                     }.getOrNull()
 
                     val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                    val autoCategory = classifyApp(pkg, label, appInfo)
+                    val effectiveCategory = LauncherSettings.prefs.value.customCategories[pkg] ?: autoCategory
                     AppInfo(
                         label = label,
                         packageName = pkg,
                         activityName = activityInfo.name,
-                        category = classifyApp(pkg, label, appInfo),
+                        category = effectiveCategory,
                         icon = iconBitmap,
                         isSystemApp = isSystem
                     )
@@ -98,16 +105,37 @@ object AppRepository {
                 .sortedBy { it.label.lowercase() }
                 .toList()
         }
-        val oldKeys = _apps.value.map { it.componentKey }
-        val newKeys = loaded.map { it.componentKey }
-        if (oldKeys != newKeys || changedPackage != null || _apps.value.isEmpty()) {
-            _apps.value = loaded
+            val oldKeys = _apps.value.map { it.componentKey }
+            val newKeys = loaded.map { it.componentKey }
+            if (oldKeys != newKeys || changedPackage != null || _apps.value.isEmpty()) {
+                _apps.value = loaded
+            }
         }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val displayActivities = ConcurrentHashMap<Int, WeakReference<ComponentActivity>>()
+    private val lastLaunchedPackageByDisplay = ConcurrentHashMap<Int, String>()
     private var pendingRetryRunnable: Runnable? = null
+
+    fun setAppCustomCategory(context: Context, packageName: String, category: AppCategory?) {
+        LauncherSettings.setCustomCategory(context, packageName, category)
+        val pm = context.packageManager
+        val current = _apps.value
+        if (current.isEmpty()) return
+        _apps.value = current.map { app ->
+            if (app.packageName != packageName) return@map app
+            val resolvedCategory = if (category != null) {
+                category
+            } else {
+                val appInfo = runCatching { pm.getApplicationInfo(packageName, 0) }.getOrNull()
+                if (appInfo != null) classifyApp(packageName, app.label, appInfo) else app.category
+            }
+            app.copy(category = resolvedCategory)
+        }
+    }
+
+    fun getLastLaunchedPackage(displayId: Int): String? = lastLaunchedPackageByDisplay[displayId]
 
     fun registerDisplayActivity(displayId: Int, activity: ComponentActivity) {
         displayActivities[displayId] = WeakReference(activity)
@@ -121,6 +149,8 @@ object AppRepository {
     }
 
     fun launchApp(context: Context, app: AppInfo, targetDisplayId: Int? = null): Result<Unit> {
+        LauncherSettings.recordRecentLaunch(context.applicationContext, app.componentKey)
+        lastLaunchedPackageByDisplay[targetDisplayId ?: 0] = app.packageName
         return runCatching {
             val intent = Intent.makeMainActivity(
                 ComponentName(app.packageName, app.activityName)
