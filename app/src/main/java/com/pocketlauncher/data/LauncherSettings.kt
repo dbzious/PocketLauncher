@@ -67,6 +67,12 @@ data class ScreenSettings(
     val dockIconSizeDp: Int = 42,
     val dockBackgroundAlpha: Float = 0.56f,
     val wallpaperDim: Float = 0f,
+    val drawerTransparency: Float = 0.22f,
+    val maxBlurRadius: Float = 72f,
+    val iconSwipeGesturesEnabled: Boolean = true,
+    val pairSwipeGesturesEnabled: Boolean = true,
+    val swipeDownOneFinger: SwipeDownAction = SwipeDownAction.NONE,
+    val swipeDownTwoFingers: SwipeDownAction = SwipeDownAction.NONE,
     val statusBarMode: StatusBarMode = StatusBarMode.SYSTEM,
     val lockLayout: Boolean = false,
     val hiddenPackages: Set<String> = emptySet(),
@@ -78,11 +84,25 @@ data class ScreenSettings(
     val consoleStatusBar: Boolean get() = statusBarMode == StatusBarMode.CONSOLE
 }
 
+enum class SwipeDownAction(@StringRes val labelRes: Int) {
+    NONE(R.string.gesture_action_none),
+    NOTIFICATIONS(R.string.gesture_action_notifications),
+    QUICK_SETTINGS(R.string.gesture_action_quick_settings),
+    APP_DRAWER(R.string.gesture_action_drawer),
+    LAUNCHER_SETTINGS(R.string.gesture_action_settings)
+}
+
+enum class AppLanguage(val tag: String, @StringRes val labelRes: Int) {
+    SYSTEM("", R.string.language_system),
+    ENGLISH("en", R.string.language_english),
+    SPANISH("es", R.string.language_spanish)
+}
+
 @Immutable
 data class LauncherPrefs(
     val syncScreens: Boolean = true,
     val dualScreenModeEnabled: Boolean = true,
-    val iconSwipeGesturesEnabled: Boolean = true,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val r3ShortcutComponent: String? = null,
     val r3ShortcutSecondary: Boolean = false,
     val l3ShortcutComponent: String? = null,
@@ -90,6 +110,8 @@ data class LauncherPrefs(
     val hapticEnabled: Boolean = true,
     val uiSoundsEnabled: Boolean = false,
     val useDynamicColors: Boolean = true,
+    val themeColor: Int = 0,
+    val customThemeColor: Int = 0xFF6750A4.toInt(),
     val autoCheckUpdates: Boolean = true,
     val gamepadNavigationEnabled: Boolean = true,
     val gamepadShortBindings: Map<GamepadButton, GamepadCommand> = defaultGamepadShortBindings(),
@@ -120,6 +142,9 @@ object LauncherSettings {
     private const val KEY_SYNC_SCREENS = "sync_screens"
     private const val KEY_DUAL_SCREEN_MODE = "dual_screen_mode_enabled"
     private const val KEY_ICON_SWIPE_GESTURES = "icon_swipe_gestures_enabled"
+    private const val KEY_APP_LANGUAGE = "app_language"
+    private const val KEY_SWIPE_DOWN_ONE = "swipe_down_one_finger"
+    private const val KEY_SWIPE_DOWN_TWO = "swipe_down_two_fingers"
     private const val KEY_R3_SHORTCUT = "r3_shortcut_component"
     private const val KEY_R3_SHORTCUT_SECONDARY = "r3_shortcut_secondary"
     private const val KEY_L3_SHORTCUT = "l3_shortcut_component"
@@ -127,6 +152,9 @@ object LauncherSettings {
     private const val KEY_HAPTIC = "haptic_enabled"
     private const val KEY_UI_SOUNDS = "ui_sounds_enabled"
     private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
+    private const val KEY_THEME_COLOR = "theme_color"
+    private const val KEY_CUSTOM_THEME_COLOR = "custom_theme_color"
+    private const val KEY_DRAWER_TRANSPARENCY = "drawer_transparency"
     private const val KEY_AUTO_UPDATES = "auto_check_updates"
     private const val KEY_GAMEPAD_NAV = "gamepad_nav_enabled"
     private const val KEY_GAMEPAD_SHORT_BINDINGS = "gamepad_short_bindings"
@@ -149,7 +177,6 @@ object LauncherSettings {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val sync = sp.getBoolean(KEY_SYNC_SCREENS, true)
         val dualScreenMode = sp.getBoolean(KEY_DUAL_SCREEN_MODE, true)
-        val iconSwipeGestures = sp.getBoolean(KEY_ICON_SWIPE_GESTURES, true)
         val r3Shortcut = sp.getString(KEY_R3_SHORTCUT, null)?.takeIf { it.isNotBlank() }
         val r3Secondary = sp.getBoolean(KEY_R3_SHORTCUT_SECONDARY, false)
         val l3Shortcut = sp.getString(KEY_L3_SHORTCUT, null)?.takeIf { it.isNotBlank() }
@@ -188,7 +215,7 @@ object LauncherSettings {
         _prefs.value = LauncherPrefs(
             syncScreens = sync,
             dualScreenModeEnabled = dualScreenMode,
-            iconSwipeGesturesEnabled = iconSwipeGestures,
+            appLanguage = readAppLanguage(context),
             r3ShortcutComponent = r3Shortcut,
             r3ShortcutSecondary = r3Secondary,
             l3ShortcutComponent = l3Shortcut,
@@ -196,6 +223,8 @@ object LauncherSettings {
             hapticEnabled = haptic,
             uiSoundsEnabled = uiSounds,
             useDynamicColors = dynamicColors,
+            themeColor = sp.getInt(KEY_THEME_COLOR, 0).coerceIn(0, 12),
+            customThemeColor = sp.getInt(KEY_CUSTOM_THEME_COLOR, 0xFF6750A4.toInt()),
             autoCheckUpdates = autoUpdates,
             gamepadNavigationEnabled = gamepadNav,
             gamepadShortBindings = shortBindings,
@@ -256,6 +285,12 @@ object LauncherSettings {
             dockIconSizeDp = sp.getInt("${prefix}_dock_icon_size_dp", 42).coerceIn(34, 60),
             dockBackgroundAlpha = sp.getFloat("${prefix}_dock_bg_alpha", 0.56f).coerceIn(0f, 1f),
             wallpaperDim = sp.getFloat("${prefix}_wallpaper_dim", 0f).coerceIn(0f, 0.7f),
+            drawerTransparency = sp.getFloat("${prefix}_drawer_transparency", sp.getFloat(KEY_DRAWER_TRANSPARENCY, 0.22f)).coerceIn(0f, 1f),
+            maxBlurRadius = sp.getFloat("${prefix}_max_blur_radius", 72f).coerceIn(0f, 150f),
+            iconSwipeGesturesEnabled = sp.getBoolean("${prefix}_icon_swipe", sp.getBoolean(KEY_ICON_SWIPE_GESTURES, true)),
+            pairSwipeGesturesEnabled = sp.getBoolean("${prefix}_pair_swipe", true),
+            swipeDownOneFinger = runCatching { SwipeDownAction.valueOf(sp.getString("${prefix}_swipe_one", sp.getString(KEY_SWIPE_DOWN_ONE, "NONE")) ?: "NONE") }.getOrDefault(SwipeDownAction.NONE),
+            swipeDownTwoFingers = runCatching { SwipeDownAction.valueOf(sp.getString("${prefix}_swipe_two", sp.getString(KEY_SWIPE_DOWN_TWO, "NONE")) ?: "NONE") }.getOrDefault(SwipeDownAction.NONE),
             statusBarMode = sp.getString("${prefix}_status_bar_mode", null)?.let { raw ->
                 runCatching { StatusBarMode.valueOf(raw) }.getOrNull()
             } ?: run {
@@ -305,6 +340,12 @@ object LauncherSettings {
             .putInt("${prefix}_dock_icon_size_dp", settings.dockIconSizeDp)
             .putFloat("${prefix}_dock_bg_alpha", settings.dockBackgroundAlpha)
             .putFloat("${prefix}_wallpaper_dim", settings.wallpaperDim)
+            .putFloat("${prefix}_drawer_transparency", settings.drawerTransparency)
+            .putFloat("${prefix}_max_blur_radius", settings.maxBlurRadius)
+            .putBoolean("${prefix}_icon_swipe", settings.iconSwipeGesturesEnabled)
+            .putBoolean("${prefix}_pair_swipe", settings.pairSwipeGesturesEnabled)
+            .putString("${prefix}_swipe_one", settings.swipeDownOneFinger.name)
+            .putString("${prefix}_swipe_two", settings.swipeDownTwoFingers.name)
             .putString("${prefix}_status_bar_mode", settings.statusBarMode.name)
             .putBoolean("${prefix}_immersive_mode", settings.immersiveMode)
             .putBoolean("${prefix}_console_status_bar", settings.consoleStatusBar)
@@ -330,12 +371,22 @@ object LauncherSettings {
             .apply()
     }
 
-    fun setIconSwipeGesturesEnabled(context: Context, enabled: Boolean) {
-        _prefs.value = _prefs.value.copy(iconSwipeGesturesEnabled = enabled)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_ICON_SWIPE_GESTURES, enabled)
-            .apply()
+    fun readAppLanguage(context: Context): AppLanguage {
+        val tag = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_APP_LANGUAGE, "")
+        return AppLanguage.entries.firstOrNull { it.tag == tag } ?: AppLanguage.SYSTEM
+    }
+
+    fun localizedContext(context: Context): Context {
+        val language = readAppLanguage(context)
+        if (language == AppLanguage.SYSTEM) return context
+        val configuration = android.content.res.Configuration(context.resources.configuration)
+        configuration.setLocale(java.util.Locale.forLanguageTag(language.tag))
+        return context.createConfigurationContext(configuration)
+    }
+
+    fun setAppLanguage(context: Context, language: AppLanguage) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_APP_LANGUAGE, language.tag).apply()
+        _prefs.value = _prefs.value.copy(appLanguage = language)
     }
 
     fun setR3ShortcutComponent(context: Context, componentKey: String?) {
@@ -423,6 +474,18 @@ object LauncherSettings {
             .edit()
             .putString(KEY_PREFERRED_SCREEN_MAP, encodeStringMap(current))
             .apply()
+    }
+
+    fun setThemeColor(context: Context, color: Int) {
+        val selected = color.coerceIn(0, 12)
+        _prefs.value = _prefs.value.copy(themeColor = selected)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putInt(KEY_THEME_COLOR, selected).apply()
+    }
+
+    fun setCustomThemeColor(context: Context, color: Int) {
+        val opaque = color or (0xFF000000.toInt())
+        _prefs.value = _prefs.value.copy(themeColor = 12, customThemeColor = opaque)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putInt(KEY_THEME_COLOR, 12).putInt(KEY_CUSTOM_THEME_COLOR, opaque).apply()
     }
 
     fun setDynamicColors(context: Context, enabled: Boolean) {

@@ -3,7 +3,6 @@ package com.pocketlauncher.ui.drawer
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -11,7 +10,6 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -77,7 +75,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -86,7 +83,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -113,6 +109,7 @@ import com.pocketlauncher.input.GamepadDispatcher
 fun AppDrawerScreen(
     apps: List<AppInfo>,
     screenSettings: ScreenSettings,
+    drawerTransparency: Float,
     favoriteComponents: Set<String> = emptySet(),
     recentComponents: List<String> = emptyList(),
     isDualScreenActive: Boolean = false,
@@ -140,6 +137,14 @@ fun AppDrawerScreen(
     val maxBlurFadePx = with(density) { 260.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()
     val pullAnim = remember { Animatable(0f) }
+    var sheetTouchActive by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sheetTouchActive) {
+        if (!sheetTouchActive) {
+            kotlinx.coroutines.delay(80)
+            if (pullAnim.value > 0f) pullAnim.animateTo(0f)
+        }
+    }
 
     LaunchedEffect(Unit) {
         snapshotFlow { pullAnim.value }.collect { offset ->
@@ -373,21 +378,11 @@ fun AppDrawerScreen(
         }
     }
 
-    val context = LocalContext.current
-    val hasSystemBlur = remember(context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                context.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled == true
-            }.getOrDefault(false)
-        } else {
-            false
-        }
-    }
-    val sheetTintColor = lerp(
+    val sheetTintColor = androidx.compose.ui.graphics.lerp(
         MaterialTheme.colorScheme.surfaceContainerLow,
         MaterialTheme.colorScheme.primaryContainer,
         0.18f
-    ).copy(alpha = if (hasSystemBlur) 0.86f else 0.94f)
+    ).copy(alpha = 1f - drawerTransparency.coerceIn(0f, 1f))
     val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
 
     Box(
@@ -397,7 +392,9 @@ fun AppDrawerScreen(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (event.changes.any { it.pressed }) {
+                        val pressed = event.changes.any { it.pressed }
+                        sheetTouchActive = pressed
+                        if (pressed) {
                             focusedIndex = -1
                         }
                     }
@@ -439,6 +436,7 @@ fun AppDrawerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(com.pocketlauncher.ui.components.etchedGlass())
                     .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
                 // Pixel Launcher drag handle + sleek borderless search bar (pull down anywhere here dismisses)

@@ -54,6 +54,10 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LauncherSettings.localizedContext(newBase))
+    }
+
     private lateinit var dualDisplayManager: DualDisplayManager
     private lateinit var widgetHostManager: WidgetHostManager
 
@@ -174,8 +178,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs by LauncherSettings.prefs.collectAsState()
+            val activityLanguage = remember { LauncherSettings.readAppLanguage(this@MainActivity) }
+            LaunchedEffect(prefs.appLanguage) {
+                if (prefs.appLanguage != activityLanguage) recreate()
+            }
 
-            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors) {
+            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors, themeColor = prefs.themeColor, customThemeColor = prefs.customThemeColor) {
                 val apps by AppRepository.apps.collectAsState()
                 val itemsByScreen by HomeGridRepository.itemsByScreen.collectAsState()
                 val dockByScreen by HomeGridRepository.dockByScreen.collectAsState()
@@ -639,7 +647,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         )
-                    } else if (showAccessibilityPrompt) {
+                    } else if (showAccessibilityPrompt && isDualScreenActive) {
                         com.pocketlauncher.ui.components.CompactDialog(
                             onDismissRequest = {
                                 showAccessibilityPrompt = false

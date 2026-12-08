@@ -83,6 +83,7 @@ fun WidgetPickerSheet(
     widgetHostManager: WidgetHostManager,
     gridConfig: GridConfig,
     hapticEnabled: Boolean,
+    drawerTransparency: Float,
     isDraggingWidgetOut: Boolean,
     onSelectWidgetAuto: (WidgetOption) -> Unit,
     onDragWidgetOutStart: (WidgetOption, fingerRootPos: Offset) -> Unit,
@@ -184,7 +185,7 @@ fun WidgetPickerSheet(
     ) {
         Surface(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.89f),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f - drawerTransparency.coerceIn(0f, 1f)),
             tonalElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth(0.75f)
@@ -203,6 +204,7 @@ fun WidgetPickerSheet(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(com.pocketlauncher.ui.components.etchedGlass())
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Column(
