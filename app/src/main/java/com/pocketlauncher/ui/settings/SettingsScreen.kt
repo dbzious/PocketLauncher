@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,12 +43,15 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FileDownload
@@ -62,12 +67,17 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -102,12 +112,15 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import kotlin.math.roundToInt
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -333,6 +346,13 @@ fun SettingsScreen(
     var showHiddenAppsDialog by remember { mutableStateOf(false) }
     var showEditCategoriesDialog by remember { mutableStateOf(false) }
     var showGamepadLegendDialog by remember { mutableStateOf(false) }
+    var showButtonMappingDialog by remember { mutableStateOf(false) }
+    var editingButtonSlot by remember { mutableStateOf<Pair<com.pocketlauncher.input.GamepadButton, Boolean>?>(null) }
+    var confirmClearMappings by remember { mutableStateOf(false) }
+    var confirmResetMappings by remember { mutableStateOf(false) }
+    var confirmResetSwapCombo by remember { mutableStateOf(false) }
+    var reassignedNotice by remember { mutableStateOf<Triple<com.pocketlauncher.input.GamepadCommand, com.pocketlauncher.input.GamepadButton, Boolean>?>(null) }
+    var showSwapComboDialog by remember { mutableStateOf(false) }
     var shortcutPickerTarget by remember { mutableStateOf<String?>(null) }
     var pendingSyncEdit by remember { mutableStateOf<Pair<Boolean, (ScreenSettings) -> ScreenSettings>?>(null) }
 
@@ -361,22 +381,33 @@ fun SettingsScreen(
         val popupHandler = popupGamepadHandler
         if (popupHandler != null) {
             popupHandler(action)
-        } else if (shortcutPickerTarget != null || showGamepadLegendDialog || showIconPackDialog || showHiddenAppsDialog || showEditCategoriesDialog || pendingSyncEdit != null) {
+        } else if (shortcutPickerTarget != null || showGamepadLegendDialog || showButtonMappingDialog || editingButtonSlot != null || confirmClearMappings || confirmResetMappings || confirmResetSwapCombo || reassignedNotice != null || showSwapComboDialog || showIconPackDialog || showHiddenAppsDialog || showEditCategoriesDialog || pendingSyncEdit != null) {
             when (action) {
-                GamepadAction.BUTTON_B -> {
-                    shortcutPickerTarget = null
-                    showGamepadLegendDialog = false
-                    showIconPackDialog = false
-                    showHiddenAppsDialog = false
-                    showEditCategoriesDialog = false
-                    pendingSyncEdit = null
+                GamepadAction.BACK -> {
+                    when {
+                        reassignedNotice != null -> reassignedNotice = null
+                        confirmClearMappings -> confirmClearMappings = false
+                        confirmResetMappings -> confirmResetMappings = false
+                        confirmResetSwapCombo -> confirmResetSwapCombo = false
+                        editingButtonSlot != null -> editingButtonSlot = null
+                        else -> {
+                            shortcutPickerTarget = null
+                            showGamepadLegendDialog = false
+                            showButtonMappingDialog = false
+                            showSwapComboDialog = false
+                            showIconPackDialog = false
+                            showHiddenAppsDialog = false
+                            showEditCategoriesDialog = false
+                            pendingSyncEdit = null
+                        }
+                    }
                     true
                 }
                 GamepadAction.DPAD_UP,
                 GamepadAction.DPAD_DOWN,
                 GamepadAction.DPAD_LEFT,
                 GamepadAction.DPAD_RIGHT,
-                GamepadAction.BUTTON_A -> false
+                GamepadAction.ACTIVATE_PRIMARY -> false
                 else -> true
             }
         } else {
@@ -397,11 +428,11 @@ fun SettingsScreen(
                     focusController.triggerRight()
                     true
                 }
-                GamepadAction.BUTTON_A -> {
+                GamepadAction.ACTIVATE_PRIMARY -> {
                     focusController.triggerActivate()
                     true
                 }
-                GamepadAction.BUTTON_B -> {
+                GamepadAction.BACK -> {
                     when (currentPage) {
                         SettingsPage.DRAWER -> if (initialOpenDrawerSettings) onBack() else currentPage = SettingsPage.MAIN
                         SettingsPage.MAIN -> onBack()
@@ -409,12 +440,12 @@ fun SettingsScreen(
                     }
                     true
                 }
-                GamepadAction.BUTTON_L2 -> {
+                GamepadAction.FIRST_PAGE -> {
                     focusController.focusFirst()
                     coroutineScope.launch { scrollState.animateScrollTo(0) }
                     true
                 }
-                GamepadAction.BUTTON_R2 -> {
+                GamepadAction.LAST_PAGE -> {
                     focusController.focusLast()
                     coroutineScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
                     true
@@ -710,9 +741,11 @@ fun SettingsScreen(
                     val rowsDiff = syncActive && prefs.primary.gridRows != prefs.secondary.gridRows
                     val iconSizeDiff = syncActive && prefs.primary.iconSizeStep != prefs.secondary.iconSizeStep
                     val labelsDiff = syncActive && prefs.primary.showIconLabels != prefs.secondary.showIconLabels
+                    val lockLayoutDiff = syncActive && prefs.primary.lockLayout != prefs.secondary.lockLayout
                     val dockEnabledDiff = syncActive && prefs.primary.dockEnabled != prefs.secondary.dockEnabled
                     val dockPosDiff = syncActive && prefs.primary.dockPosition != prefs.secondary.dockPosition
                     val dockCountDiff = syncActive && prefs.primary.dockIconCount != prefs.secondary.dockIconCount
+                    val dockSizeDiff = syncActive && prefs.primary.dockIconSizeDp != prefs.secondary.dockIconSizeDp
                     val dockAlphaDiff = syncActive && prefs.primary.dockBackgroundAlpha != prefs.secondary.dockBackgroundAlpha
 
                     SettingsCard {
@@ -765,6 +798,19 @@ fun SettingsScreen(
                                 onCheckedChange = { show ->
                                     applySetting(isDiffering = labelsDiff) {
                                         it.copy(showIconLabels = show)
+                                    }
+                                }
+                            )
+                        }
+                        SectionDivider()
+                        DifferingSettingWrapper(isDiffering = lockLayoutDiff) {
+                            SwitchRow(
+                                title = stringResource(R.string.settings_lock_layout),
+                                subtitle = stringResource(R.string.settings_lock_layout_sub),
+                                checked = screenSettings.lockLayout,
+                                onCheckedChange = { locked ->
+                                    applySetting(isDiffering = lockLayoutDiff) {
+                                        it.copy(lockLayout = locked)
                                     }
                                 }
                             )
@@ -904,6 +950,54 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                }
+                            }
+                            SectionDivider()
+                            DifferingSettingWrapper(isDiffering = dockSizeDiff) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .settingsFocusable(
+                                            onLeft = {
+                                                applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
+                                                    it.copy(dockIconSizeDp = (it.dockIconSizeDp - 2).coerceIn(34, 60))
+                                                }
+                                            },
+                                            onRight = {
+                                                applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
+                                                    it.copy(dockIconSizeDp = (it.dockIconSizeDp + 2).coerceIn(34, 60))
+                                                }
+                                            }
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.settings_dock_icon_size),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${screenSettings.dockIconSizeDp} dp",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Slider(
+                                        value = screenSettings.dockIconSizeDp.toFloat(),
+                                        onValueChange = { sizeVal ->
+                                            applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
+                                                it.copy(dockIconSizeDp = sizeVal.roundToInt().coerceIn(34, 60))
+                                            }
+                                        },
+                                        valueRange = 34f..60f,
+                                        steps = 12
+                                    )
                                 }
                             }
                         }
@@ -1261,6 +1355,96 @@ fun SettingsScreen(
                             checked = prefs.hapticEnabled,
                             onCheckedChange = onHapticToggle
                         )
+                        SectionDivider()
+                        val statusBarDiff = syncActive && prefs.primary.statusBarMode != prefs.secondary.statusBarMode
+                        var statusBarMenuExpanded by remember { mutableStateOf(false) }
+                        DifferingSettingWrapper(isDiffering = statusBarDiff) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .settingsFocusable(onActivate = { statusBarMenuExpanded = true })
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { statusBarMenuExpanded = true }
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_status_bar_mode),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(screenSettings.statusBarMode.labelRes),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Rounded.ArrowDropDown,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = statusBarMenuExpanded,
+                                        onDismissRequest = { statusBarMenuExpanded = false }
+                                    ) {
+                                        com.pocketlauncher.data.StatusBarMode.entries.forEach { mode ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = stringResource(mode.labelRes),
+                                                        fontWeight = if (mode == screenSettings.statusBarMode) {
+                                                            FontWeight.SemiBold
+                                                        } else {
+                                                            FontWeight.Normal
+                                                        }
+                                                    )
+                                                },
+                                                trailingIcon = if (mode == screenSettings.statusBarMode) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                } else null,
+                                                onClick = {
+                                                    statusBarMenuExpanded = false
+                                                    applySetting(isDiffering = statusBarDiff) {
+                                                        it.copy(statusBarMode = mode)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        SectionDivider()
+                        SwitchRow(
+                            title = stringResource(R.string.settings_ui_sounds),
+                            subtitle = stringResource(R.string.settings_ui_sounds_sub),
+                            checked = prefs.uiSoundsEnabled,
+                            onCheckedChange = {
+                                com.pocketlauncher.data.LauncherSettings.setUiSoundsEnabled(context, it)
+                            }
+                        )
                     }
                 }
 
@@ -1315,6 +1499,76 @@ fun SettingsScreen(
 
                         SectionDivider()
 
+                        var isAccessibilityEnabled by remember {
+                            mutableStateOf(
+                                com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
+                            )
+                        }
+                        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                        DisposableEffect(lifecycleOwner) {
+                            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                    isAccessibilityEnabled =
+                                        com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
+                                }
+                            }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .settingsFocusable(
+                                    onActivate = {
+                                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    }
+                                )
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_accessibility_service),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_accessibility_service_sub),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (isAccessibilityEnabled) R.string.status_enabled else R.string.status_disabled
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isAccessibilityEnabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        }
+
+                        SectionDivider()
+
                         SwitchRow(
                             title = stringResource(R.string.settings_gamepad_nav),
                             subtitle = stringResource(R.string.settings_gamepad_nav_sub),
@@ -1332,6 +1586,83 @@ fun SettingsScreen(
                                 }
                             }
                         )
+
+                        AnimatedVisibility(visible = prefs.gamepadNavigationEnabled) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .settingsFocusable(onActivate = { showButtonMappingDialog = true })
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { showButtonMappingDialog = true }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_gamepad_mapping),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_gamepad_mapping_sub),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                val swapComboSummary = if (prefs.swapComboFirst != null &&
+                                    prefs.swapComboSecond != null &&
+                                    prefs.swapComboFirst != prefs.swapComboSecond
+                                ) {
+                                    stringResource(
+                                        R.string.settings_swap_combo_hold_fmt,
+                                        stringResource(prefs.swapComboFirst.labelRes),
+                                        stringResource(prefs.swapComboSecond.labelRes)
+                                    )
+                                } else {
+                                    stringResource(R.string.settings_swap_combo_disabled)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .settingsFocusable(onActivate = { showSwapComboDialog = true })
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { showSwapComboDialog = true }
+                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_swap_combo),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = swapComboSummary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
 
                         val noneLabel = stringResource(R.string.settings_shortcut_none)
                         val topScreenLabel = stringResource(R.string.settings_top_screen)
@@ -1973,24 +2304,37 @@ fun SettingsScreen(
     }
 
     if (showGamepadLegendDialog) {
-        val legendItems = buildList {
-            add(R.string.legend_key_dpad to R.string.legend_desc_dpad)
-            add(R.string.legend_key_a to R.string.legend_desc_a)
-            if (isDualScreenActive) {
-                add(R.string.legend_key_a_long to R.string.legend_desc_a_long)
+        val dpadKeyLabel = stringResource(R.string.legend_key_dpad)
+        val dpadDescLabel = stringResource(R.string.legend_desc_dpad)
+        val legendPairs = mutableListOf(dpadKeyLabel to dpadDescLabel)
+        com.pocketlauncher.input.GamepadButton.remappableEntries.forEach { btn ->
+            val btnLabel = stringResource(btn.labelRes)
+            val shortCmd = prefs.gamepadShortBindings[btn] ?: com.pocketlauncher.input.GamepadCommand.NONE
+            if (shortCmd != com.pocketlauncher.input.GamepadCommand.NONE &&
+                (!shortCmd.dualScreenOnly || isDualScreenActive)
+            ) {
+                legendPairs += btnLabel to stringResource(shortCmd.labelRes)
             }
-            add(R.string.legend_key_b to R.string.legend_desc_b)
-            add(R.string.legend_key_x to R.string.legend_desc_x)
-            add(R.string.legend_key_y to R.string.legend_desc_y)
-            add(R.string.legend_key_l1_r1 to R.string.legend_desc_l1_r1)
-            add(R.string.legend_key_l2_r2 to R.string.legend_desc_l2_r2)
-            add(R.string.legend_key_start to R.string.legend_desc_start)
-            add(R.string.legend_key_select to R.string.legend_desc_select)
-            add(R.string.legend_key_l3_r3 to R.string.legend_desc_l3_r3)
+            val longCmd = prefs.gamepadLongBindings[btn] ?: com.pocketlauncher.input.GamepadCommand.NONE
+            if (longCmd != com.pocketlauncher.input.GamepadCommand.NONE &&
+                (!longCmd.dualScreenOnly || isDualScreenActive)
+            ) {
+                legendPairs += stringResource(R.string.gamepad_hold_fmt, btnLabel) to stringResource(longCmd.labelRes)
+            }
+        }
+        val c1 = prefs.swapComboFirst
+        val c2 = prefs.swapComboSecond
+        if (isDualScreenActive && c1 != null && c2 != null && c1 != c2) {
+            legendPairs += stringResource(
+                R.string.settings_swap_combo_hold_fmt,
+                stringResource(c1.labelRes),
+                stringResource(c2.labelRes)
+            ) to stringResource(R.string.legend_desc_l3_r3_long)
         }
         CompactDialog(
             onDismissRequest = { showGamepadLegendDialog = false },
             maxWidth = 440.dp,
+            maxHeight = 520.dp,
             title = {
                 Text(
                     text = stringResource(R.string.settings_gamepad_legend_title),
@@ -2003,7 +2347,7 @@ fun SettingsScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    legendItems.forEach { (keyRes, descRes) ->
+                    legendPairs.forEach { (keyText, descText) ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -2014,7 +2358,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = stringResource(keyRes),
+                                    text = keyText,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2022,7 +2366,7 @@ fun SettingsScreen(
                                 )
                             }
                             Text(
-                                text = stringResource(descRes),
+                                text = descText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
@@ -2034,6 +2378,514 @@ fun SettingsScreen(
             footer = {
                 CompactDialogButton(onClick = { showGamepadLegendDialog = false }) {
                     Text(stringResource(R.string.action_done))
+                }
+            }
+        )
+    }
+
+    if (showButtonMappingDialog) {
+        val mappingMaxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.84f)
+            .coerceAtLeast(260f).dp
+        CompactDialog(
+            onDismissRequest = { showButtonMappingDialog = false },
+            usePlatformDefaultWidth = false,
+            widthFraction = 0.80f,
+            maxWidth = 900.dp,
+            maxHeight = mappingMaxHeight,
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_gamepad_mapping),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            content = {
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(com.pocketlauncher.input.GamepadButton.remappableEntries, key = { it.name }) { btn ->
+                        val shortCmd = prefs.gamepadShortBindings[btn] ?: com.pocketlauncher.input.GamepadCommand.NONE
+                        val longCmd = prefs.gamepadLongBindings[btn] ?: com.pocketlauncher.input.GamepadCommand.NONE
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.width(62.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = stringResource(btn.labelRes),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.Start,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { editingButtonSlot = btn to false }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.gamepad_short_press),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.width(96.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(shortCmd.labelRes),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (shortCmd == com.pocketlauncher.input.GamepadCommand.NONE) {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { editingButtonSlot = btn to true }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.gamepad_long_press),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.width(96.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(longCmd.labelRes),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (longCmd == com.pocketlauncher.input.GamepadCommand.NONE) {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            } else {
+                                                MaterialTheme.colorScheme.primary
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            footer = {
+                CompactDialogButton(
+                    onClick = { confirmClearMappings = true }
+                ) {
+                    Text(stringResource(R.string.gamepad_clear_all))
+                }
+                CompactDialogButton(
+                    onClick = { confirmResetMappings = true }
+                ) {
+                    Text(stringResource(R.string.gamepad_reset_defaults))
+                }
+                CompactDialogButton(onClick = { showButtonMappingDialog = false }) {
+                    Text(stringResource(R.string.action_done))
+                }
+            }
+        )
+    }
+
+    if (confirmClearMappings) {
+        CompactDialog(
+            onDismissRequest = { confirmClearMappings = false },
+            maxWidth = 400.dp,
+            title = {
+                Text(
+                    text = stringResource(R.string.gamepad_clear_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            content = {
+                Text(
+                    text = stringResource(R.string.gamepad_clear_confirm_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            footer = {
+                CompactDialogButton(onClick = { confirmClearMappings = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                CompactDialogButton(
+                    onClick = {
+                        com.pocketlauncher.data.LauncherSettings.clearAllGamepadBindings(context)
+                        confirmClearMappings = false
+                    }
+                ) {
+                    Text(stringResource(R.string.gamepad_clear_all))
+                }
+            }
+        )
+    }
+
+    if (confirmResetMappings) {
+        CompactDialog(
+            onDismissRequest = { confirmResetMappings = false },
+            maxWidth = 400.dp,
+            title = {
+                Text(
+                    text = stringResource(R.string.gamepad_reset_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            content = {
+                Text(
+                    text = stringResource(R.string.gamepad_reset_confirm_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            footer = {
+                CompactDialogButton(onClick = { confirmResetMappings = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                CompactDialogButton(
+                    onClick = {
+                        com.pocketlauncher.data.LauncherSettings.resetGamepadBindings(context)
+                        confirmResetMappings = false
+                    }
+                ) {
+                    Text(stringResource(R.string.gamepad_reset_defaults))
+                }
+            }
+        )
+    }
+
+    editingButtonSlot?.let { (btn, isLong) ->
+        val currentCmd = if (isLong) {
+            prefs.gamepadLongBindings[btn] ?: com.pocketlauncher.input.GamepadCommand.NONE
+        } else {
+            prefs.gamepadShortBindings[btn] ?: com.pocketlauncher.input.GamepadCommand.NONE
+        }
+        val slotLabel = if (isLong) {
+            stringResource(R.string.gamepad_hold_fmt, stringResource(btn.labelRes))
+        } else {
+            "${stringResource(btn.labelRes)} · ${stringResource(R.string.gamepad_short_press)}"
+        }
+        CompactDialog(
+            onDismissRequest = { editingButtonSlot = null },
+            maxWidth = 440.dp,
+            maxHeight = 520.dp,
+            title = {
+                Column {
+                    Text(
+                        text = stringResource(R.string.gamepad_choose_action),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = slotLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            content = {
+                val availableCommands = com.pocketlauncher.input.GamepadCommand.entries.filter {
+                    it.isUserAssignable && (!it.dualScreenOnly || isDualScreenActive)
+                }
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(availableCommands, key = { it.name }) { cmd ->
+                        val selected = cmd == currentCmd
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    val prev = com.pocketlauncher.data.LauncherSettings
+                                        .setGamepadBindingWithConflictCheck(
+                                            context = context,
+                                            button = btn,
+                                            isLongPress = isLong,
+                                            command = cmd
+                                        )
+                                    editingButtonSlot = null
+                                    if (prev != null) {
+                                        reassignedNotice = Triple(cmd, prev.first, prev.second)
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Text(
+                                text = stringResource(cmd.labelRes),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            },
+            footer = {
+                CompactDialogButton(onClick = { editingButtonSlot = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    reassignedNotice?.let { (cmd, prevBtn, prevIsLong) ->
+        val prevBtnLabel = stringResource(prevBtn.labelRes)
+        val prevSlotText = if (prevIsLong) {
+            stringResource(R.string.gamepad_hold_fmt, prevBtnLabel)
+        } else {
+            "$prevBtnLabel (${stringResource(R.string.gamepad_short_press)})"
+        }
+        CompactDialog(
+            onDismissRequest = { reassignedNotice = null },
+            maxWidth = 400.dp,
+            title = {
+                Text(
+                    text = stringResource(R.string.gamepad_reassigned_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            content = {
+                Text(
+                    text = stringResource(
+                        R.string.gamepad_reassigned_message,
+                        stringResource(cmd.labelRes),
+                        prevSlotText
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            footer = {
+                CompactDialogButton(onClick = { reassignedNotice = null }) {
+                    Text(stringResource(R.string.action_done))
+                }
+            }
+        )
+    }
+
+    if (showSwapComboDialog) {
+        var heldButtons by remember { mutableStateOf<List<com.pocketlauncher.input.GamepadButton>>(emptyList()) }
+        var holdProgress by remember { mutableStateOf(0f) }
+        val captureFocusRequester = remember { FocusRequester() }
+
+        LaunchedEffect(Unit) {
+            captureFocusRequester.requestFocus()
+        }
+
+        DisposableEffect(Unit) {
+            com.pocketlauncher.input.GamepadInputCapture.isCapturingSwapCombo = true
+            com.pocketlauncher.input.GamepadInputCapture.listener = { btn, pressed ->
+                heldButtons = if (pressed) {
+                    if (btn in heldButtons) heldButtons else heldButtons + btn
+                } else {
+                    heldButtons - btn
+                }
+            }
+            onDispose {
+                com.pocketlauncher.input.GamepadInputCapture.isCapturingSwapCombo = false
+                com.pocketlauncher.input.GamepadInputCapture.listener = null
+            }
+        }
+
+        val activePair = if (heldButtons.size == 2) heldButtons[0] to heldButtons[1] else null
+        LaunchedEffect(activePair) {
+            if (activePair == null) {
+                holdProgress = 0f
+            } else {
+                val totalMs = 2000L
+                val stepMs = 40L
+                var elapsed = 0L
+                while (elapsed < totalMs) {
+                    delay(stepMs)
+                    elapsed += stepMs
+                    holdProgress = (elapsed.toFloat() / totalMs).coerceIn(0f, 1f)
+                }
+                com.pocketlauncher.data.LauncherSettings.setSwapCombo(
+                    context = context,
+                    first = activePair.first,
+                    second = activePair.second
+                )
+                showSwapComboDialog = false
+            }
+        }
+
+        CompactDialog(
+            onDismissRequest = { showSwapComboDialog = false },
+            modifier = Modifier
+                .focusRequester(captureFocusRequester)
+                .focusable()
+                .onPreviewKeyEvent { keyEvent ->
+                    val native = keyEvent.nativeKeyEvent
+                    val btn = com.pocketlauncher.input.GamepadButton.fromKeyCode(native.keyCode)
+                    if (btn != null) {
+                        when (native.action) {
+                            android.view.KeyEvent.ACTION_DOWN -> {
+                                if (native.repeatCount == 0 && btn !in heldButtons) {
+                                    heldButtons = heldButtons + btn
+                                }
+                                true
+                            }
+                            android.view.KeyEvent.ACTION_UP -> {
+                                heldButtons = heldButtons - btn
+                                true
+                            }
+                            else -> true
+                        }
+                    } else {
+                        false
+                    }
+                },
+            maxWidth = 440.dp,
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_swap_combo),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            content = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_swap_combo_capture_msg),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = if (activePair != null) {
+                                    stringResource(
+                                        R.string.settings_swap_combo_holding,
+                                        stringResource(activePair.first.labelRes),
+                                        stringResource(activePair.second.labelRes)
+                                    )
+                                } else {
+                                    stringResource(R.string.settings_swap_combo_waiting)
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (activePair != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                            LinearProgressIndicator(
+                                progress = { holdProgress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            },
+            footer = {
+                CompactDialogButton(
+                    onClick = { confirmResetSwapCombo = true }
+                ) {
+                    Text(stringResource(R.string.gamepad_reset_defaults))
+                }
+                CompactDialogButton(
+                    onClick = {
+                        com.pocketlauncher.data.LauncherSettings.setSwapCombo(context, null, null)
+                        showSwapComboDialog = false
+                    }
+                ) {
+                    Text(stringResource(R.string.action_disable))
+                }
+                CompactDialogButton(onClick = { showSwapComboDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (confirmResetSwapCombo) {
+        CompactDialog(
+            onDismissRequest = { confirmResetSwapCombo = false },
+            maxWidth = 400.dp,
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_swap_combo_reset_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            content = {
+                Text(
+                    text = stringResource(R.string.settings_swap_combo_reset_msg),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            footer = {
+                CompactDialogButton(onClick = { confirmResetSwapCombo = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                CompactDialogButton(
+                    onClick = {
+                        com.pocketlauncher.data.LauncherSettings.setSwapCombo(
+                            context,
+                            com.pocketlauncher.input.GamepadButton.START,
+                            com.pocketlauncher.input.GamepadButton.SELECT
+                        )
+                        confirmResetSwapCombo = false
+                        showSwapComboDialog = false
+                    }
+                ) {
+                    Text(stringResource(R.string.gamepad_reset_defaults))
                 }
             }
         )
@@ -2719,18 +3571,20 @@ private fun SwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
             .settingsFocusable(
-                onActivate = { onCheckedChange(!checked) },
-                onLeft = { if (checked) onCheckedChange(false) },
-                onRight = { if (!checked) onCheckedChange(true) }
+                onActivate = { if (enabled) onCheckedChange(!checked) },
+                onLeft = { if (enabled && checked) onCheckedChange(false) },
+                onRight = { if (enabled && !checked) onCheckedChange(true) }
             )
             .clip(RoundedCornerShape(12.dp))
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -2754,6 +3608,6 @@ private fun SwitchRow(
         if (trailingAction != null) {
             trailingAction()
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
