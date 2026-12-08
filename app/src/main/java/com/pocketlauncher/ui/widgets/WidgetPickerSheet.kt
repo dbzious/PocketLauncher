@@ -335,13 +335,13 @@ fun WidgetPickerSheet(
                                                         val down = awaitFirstDown(requireUnconsumed = false)
                                                         val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                                                         val touchSlop = viewConfiguration.touchSlop
-                                                        val downTime = System.currentTimeMillis()
+                                                        val downTime = android.os.SystemClock.uptimeMillis()
                                                         var longPressTriggered = false
                                                         var preDrag = Offset.Zero
 
                                                         while (true) {
                                                             val event = if (!longPressTriggered) {
-                                                                val rem = (longPressTimeout - (System.currentTimeMillis() - downTime))
+                                                                val rem = (longPressTimeout - (android.os.SystemClock.uptimeMillis() - downTime))
                                                                     .coerceAtLeast(1L)
                                                                 val timed = withTimeoutOrNull(rem) {
                                                                     awaitPointerEvent(PointerEventPass.Main)

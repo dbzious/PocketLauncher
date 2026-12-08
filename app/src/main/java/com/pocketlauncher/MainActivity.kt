@@ -20,6 +20,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -61,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var pendingWidgetScreenKey: String = SCREEN_KEY
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var homePressTick by mutableIntStateOf(0)
+    private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
     private val gamepadInputHandler = GamepadInputHandler()
     private var isPackageReceiverRegistered = false
@@ -73,7 +77,11 @@ class MainActivity : ComponentActivity() {
                 return
             }
             val changedPkg = intent?.data?.schemeSpecificPart
-            if (action == Intent.ACTION_PACKAGE_REMOVED) {
+            val isReplacing = intent?.getBooleanExtra(Intent.EXTRA_REPLACING, false) == true
+            if (action == Intent.ACTION_PACKAGE_REMOVED && !isReplacing) {
+                if (!changedPkg.isNullOrBlank()) {
+                    HomeGridRepository.removeItemsForPackage(applicationContext, changedPkg)
+                }
                 HomeGridRepository.pruneInvalidWidgets(
                     context = applicationContext,
                     screenKey = SCREEN_KEY,
@@ -158,6 +166,7 @@ class MainActivity : ComponentActivity() {
         isPackageReceiverRegistered = true
         IconPackManager.initDiskCache(applicationContext)
         LauncherSettings.load(applicationContext)
+        externalOpenPanel = intent?.getStringExtra(EXTRA_OPEN_PANEL)
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
         if (dualDisplayManager.displayState.value.hasSecondaryDisplay) {
             HomeGridRepository.loadItems(applicationContext, "secondary")
@@ -176,6 +185,12 @@ class MainActivity : ComponentActivity() {
                 var showDefaultHomePrompt by remember(prefs.hasPromptedDefaultHome) {
                     mutableStateOf(!prefs.hasPromptedDefaultHome && !isDefaultHomeLauncher())
                 }
+                var showAccessibilityPrompt by remember(prefs.hasPromptedAccessibility) {
+                    mutableStateOf(
+                        !prefs.hasPromptedAccessibility &&
+                            !com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(applicationContext)
+                    )
+                }
 
                 LaunchedEffect(displayState.secondaryDisplayId, prefs.dualScreenModeEnabled) {
                     val secId = displayState.secondaryDisplayId
@@ -193,6 +208,17 @@ class MainActivity : ComponentActivity() {
                     activeScreenSettings.gridRows
                 )
 
+                LaunchedEffect(activeScreenSettings.immersiveMode) {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.systemBarsBehavior =
+                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    if (activeScreenSettings.immersiveMode) {
+                        controller.hide(WindowInsetsCompat.Type.systemBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
+
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (activeScreenSettings.wallpaperDim > 0.005f) {
                         Box(
@@ -205,7 +231,13 @@ class MainActivity : ComponentActivity() {
                                 )
                         )
                     }
-                Box(modifier = Modifier.safeDrawingPadding()) {
+                Box(
+                    modifier = if (activeScreenSettings.immersiveMode) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.safeDrawingPadding()
+                    }
+                ) {
                     LauncherScreen(
                         apps = apps,
                         homeItems = itemsByScreen[activeScreenKey] ?: emptyList(),
@@ -217,9 +249,58 @@ class MainActivity : ComponentActivity() {
                         isSecondaryScreen = isSecondaryActive,
                         isPreviewMode = isSecondaryActive,
                         homePressTick = homePressTick,
+                        externalOpenPanel = externalOpenPanel,
+                        onExternalOpenPanelConsumed = { externalOpenPanel = null },
+                        onOpenOppositePanel = { panel ->
+                            val secId = displayState.secondaryDisplayId
+                            if (secId != null && isDualScreenActive) {
+                                val panelIntent = Intent(this@MainActivity, SecondaryActivity::class.java).apply {
+                                    action = Intent.ACTION_MAIN
+                                    addCategory(Intent.CATEGORY_SECONDARY_HOME)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                    putExtra(EXTRA_OPEN_PANEL, panel)
+                                }
+                                val opts = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(secId).toBundle()
+                                runCatching { startActivity(panelIntent, opts) }
+                            }
+                        },
                         gamepadDispatcher = gamepadDispatcher,
                         onLaunchOnDisplay = { app, displayId ->
-                            AppRepository.launchApp(this@MainActivity, app, displayId)
+                            val effectiveDisplayId = displayId ?: when (prefs.preferredScreenByPackage[app.packageName]) {
+                                "primary" -> android.view.Display.DEFAULT_DISPLAY
+                                "secondary" -> displayState.secondaryDisplayId
+                                else -> null
+                            }
+                            AppRepository.launchApp(this@MainActivity, app, effectiveDisplayId)
+                        },
+                        onAddAppPair = { topApp, bottomApp, pairLabel, page, col, row ->
+                            val added = HomeGridRepository.addAppPairAt(
+                                context = applicationContext,
+                                screenKey = activeScreenKey,
+                                topApp = topApp,
+                                bottomApp = bottomApp,
+                                label = pairLabel,
+                                page = page,
+                                col = col,
+                                row = row,
+                                config = currentGridConfig
+                            )
+                            if (!added) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(R.string.error_no_space_here),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onLaunchAppPair = { topApp, bottomApp ->
+                            val secId = displayState.secondaryDisplayId
+                            AppRepository.launchApp(this@MainActivity, topApp, android.view.Display.DEFAULT_DISPLAY)
+                            if (secId != null && isDualScreenActive) {
+                                AppRepository.launchApp(this@MainActivity, bottomApp, secId)
+                            } else {
+                                AppRepository.launchApp(this@MainActivity, bottomApp, null)
+                            }
                         },
                         onCreateShortcut = { app, preferredPage ->
                             val added = HomeGridRepository.addShortcut(
@@ -254,6 +335,7 @@ class MainActivity : ComponentActivity() {
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
+                            added
                         },
                         onGroupIntoFolder = { itemIds ->
                             HomeGridRepository.groupItemsIntoFolder(
@@ -345,6 +427,27 @@ class MainActivity : ComponentActivity() {
                                 currentGridConfig
                             )
                         },
+                        onMoveItemToOppositeScreen = { itemId ->
+                            val targetSettings = prefs.forScreen(true)
+                            HomeGridRepository.moveItemToOppositeScreen(
+                                context = applicationContext,
+                                fromScreenKey = activeScreenKey,
+                                toScreenKey = "secondary",
+                                itemId = itemId,
+                                toConfig = GridConfig(targetSettings.gridColumns, targetSettings.gridRows)
+                            )
+                        },
+                        onMoveFolderItemToOppositeScreen = { folderId, itemIndex ->
+                            val targetSettings = prefs.forScreen(true)
+                            HomeGridRepository.moveExtractedFolderItemToOppositeScreen(
+                                context = applicationContext,
+                                fromScreenKey = activeScreenKey,
+                                folderId = folderId,
+                                itemIndex = itemIndex,
+                                toScreenKey = "secondary",
+                                toConfig = GridConfig(targetSettings.gridColumns, targetSettings.gridRows)
+                            )
+                        },
                         onCreateFolder = { targetId, draggedId ->
                             HomeGridRepository.createFolder(
                                 applicationContext,
@@ -371,6 +474,15 @@ class MainActivity : ComponentActivity() {
                                 newCol,
                                 newRow,
                                 currentGridConfig
+                            )
+                        },
+                        onReorderFolderItem = { folderId, fromIndex, toIndex ->
+                            HomeGridRepository.reorderFolderItem(
+                                applicationContext,
+                                activeScreenKey,
+                                folderId,
+                                fromIndex,
+                                toIndex
                             )
                         },
                         onRenameFolder = { folderId, newTitle ->
@@ -414,6 +526,15 @@ class MainActivity : ComponentActivity() {
                                 applicationContext,
                                 activeScreenKey,
                                 slot
+                            )
+                        },
+                        onReorderDockItems = { fromSlot, toSlot, slotCount ->
+                            HomeGridRepository.reorderDockItems(
+                                applicationContext,
+                                activeScreenKey,
+                                fromSlot,
+                                toSlot,
+                                slotCount
                             )
                         },
                         onSyncScreensChange = { sync ->
@@ -515,6 +636,52 @@ class MainActivity : ComponentActivity() {
                                     }
                                 ) {
                                     Text(stringResource(R.string.default_home_dialog_confirm))
+                                }
+                            }
+                        )
+                    } else if (showAccessibilityPrompt) {
+                        com.pocketlauncher.ui.components.CompactDialog(
+                            onDismissRequest = {
+                                showAccessibilityPrompt = false
+                                LauncherSettings.setHasPromptedAccessibility(applicationContext, true)
+                            },
+                            title = {
+                                Text(
+                                    text = stringResource(R.string.accessibility_dialog_title),
+                                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            content = {
+                                Text(
+                                    text = stringResource(R.string.accessibility_dialog_message),
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            footer = {
+                                com.pocketlauncher.ui.components.CompactDialogButton(
+                                    onClick = {
+                                        showAccessibilityPrompt = false
+                                        LauncherSettings.setHasPromptedAccessibility(applicationContext, true)
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.action_not_now))
+                                }
+                                com.pocketlauncher.ui.components.CompactDialogButton(
+                                    onClick = {
+                                        showAccessibilityPrompt = false
+                                        LauncherSettings.setHasPromptedAccessibility(applicationContext, true)
+                                        runCatching {
+                                            startActivity(
+                                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            )
+                                        }
+                                    }
+                                ) {
+                                    Text(stringResource(R.string.accessibility_dialog_confirm))
                                 }
                             }
                         )
@@ -681,7 +848,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         excludeTaskFromRecents()
-        homePressTick++
+        val panel = intent.getStringExtra(EXTRA_OPEN_PANEL)
+        if (panel != null) {
+            externalOpenPanel = panel
+        } else {
+            homePressTick++
+        }
         dualDisplayManager.refresh()
     }
 
@@ -689,19 +861,21 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         dualDisplayManager.startListening()
+        HomeGridRepository.pruneUninstalledPackages(applicationContext)
         HomeGridRepository.pruneInvalidWidgets(
             context = applicationContext,
             screenKey = SCREEN_KEY,
             isValidWidgetId = { id -> widgetHostManager.getWidgetInfo(id) != null },
             onPruned = { id -> widgetHostManager.deleteWidgetId(id) }
         )
-        widgetHostManager.refreshActiveWidgets(recreateViews = true)
+        widgetHostManager.onActivityStarted(this)
+        widgetHostManager.refreshActiveWidgets(recreateViews = false)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            WidgetHostManager.scheduleRefreshAllHosts(recreateViews = true, delayMs = 250L)
+            widgetHostManager.refreshActiveWidgets(recreateViews = false)
         }
     }
 
@@ -717,7 +891,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         gamepadInputHandler.cancelPending()
         dualDisplayManager.stopListening()
-        widgetHostManager.stopListening()
+        widgetHostManager.onActivityStopped(this)
     }
 
     override fun onDestroy() {
@@ -733,5 +907,6 @@ class MainActivity : ComponentActivity() {
         private const val SCREEN_KEY = "primary"
         private const val WIDGET_HOST_ID = 1024
         private const val REQUEST_CONFIGURE_WIDGET = 9001
+        const val EXTRA_OPEN_PANEL = "pocket_open_panel"
     }
 }
