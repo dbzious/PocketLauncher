@@ -859,7 +859,8 @@ fun EmptyCellPopupMenu(
 @Composable
 private fun rememberAnchoredPositionProvider(): PopupPositionProvider {
     val edgeMarginPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
-    return remember(edgeMarginPx) {
+    val iconInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
+    return remember(edgeMarginPx, iconInsetPx) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -886,7 +887,7 @@ private fun rememberAnchoredPositionProvider(): PopupPositionProvider {
                 }
 
                 // Keep the anchored item visible when there is no vertical slot for the menu.
-                val gap = edgeMarginPx
+                val gap = -iconInsetPx
                 val rightSpace = windowSize.width - anchorBounds.right - gap
                 val leftSpace = anchorBounds.left - gap
                 val placeRight = rightSpace >= popupContentSize.width || rightSpace >= leftSpace

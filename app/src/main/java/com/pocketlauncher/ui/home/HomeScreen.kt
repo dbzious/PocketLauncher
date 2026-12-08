@@ -1782,19 +1782,19 @@ fun HomeScreen(
 
                                     if (shortcutMenuTargetId == item.id) {
                                         var nativeShortcuts by remember(item.packageName) {
-                                            mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>>(emptyList())
+                                            mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>?>(null)
                                         }
                                         LaunchedEffect(item.packageName) {
                                             nativeShortcuts = com.pocketlauncher.data.AppShortcutsManager
                                                 .loadShortcutsForPackage(context, item.packageName)
                                         }
-                                        ShortcutPopupMenu(
+                                        if (nativeShortcuts != null) ShortcutPopupMenu(
                                             appLabel = item.displayLabel,
                                             isSecondaryScreen = isSecondaryScreen,
                                             hasSecondaryDisplay = isDualScreenActive,
                                             lockLayout = screenSettings.lockLayout,
                                             preferredScreen = preferredScreenByPackage[item.packageName],
-                                            nativeShortcuts = nativeShortcuts,
+                                            nativeShortcuts = nativeShortcuts.orEmpty(),
                                             onLaunchShortcut = { sc ->
                                                 onLaunchPinnedShortcut(sc.packageName, sc.id, false)
                                             },
@@ -3985,19 +3985,19 @@ private fun PixelDock(
 
                         if (dockMenuSlot == slot && app != null) {
                             var nativeShortcuts by remember(app.packageName) {
-                                mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>>(emptyList())
+                                mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>?>(null)
                             }
                             LaunchedEffect(app.packageName) {
                                 nativeShortcuts = com.pocketlauncher.data.AppShortcutsManager
                                     .loadShortcutsForPackage(context, app.packageName)
                             }
-                            ShortcutPopupMenu(
+                            if (nativeShortcuts != null) ShortcutPopupMenu(
                                 appLabel = app.label,
                                 isSecondaryScreen = isSecondaryScreen,
                                 hasSecondaryDisplay = hasSecondaryDisplay,
                                 lockLayout = lockLayout,
                                 preferredScreen = preferredScreenByPackage[app.packageName],
-                                nativeShortcuts = nativeShortcuts,
+                                nativeShortcuts = nativeShortcuts.orEmpty(),
                                 onLaunchShortcut = { sc ->
                                     onLaunchNativeShortcut(sc.packageName, sc.id)
                                 },
