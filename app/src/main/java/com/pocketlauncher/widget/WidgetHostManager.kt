@@ -5,20 +5,31 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.SizeF
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.widget.Advanceable
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.RemoteViews
+import android.widget.ViewFlipper
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -51,17 +62,223 @@ class WidgetHostManager(
     hostId: Int
 ) {
     val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(context)
-    val appWidgetHost: AppWidgetHost = AppWidgetHost(context.applicationContext, hostId)
+    val appWidgetHost: AppWidgetHost = PocketAppWidgetHost(context.applicationContext, hostId)
     private val activeHostViews = mutableListOf<WeakReference<AppWidgetHostView>>()
+    private val activeOwners = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Activity, Boolean>())
+    private var isHostListening = false
+
+    private class PocketAppWidgetHost(
+        context: Context,
+        hostId: Int
+    ) : AppWidgetHost(context, hostId) {
+        override fun onCreateView(
+            context: Context,
+            appWidgetId: Int,
+            appWidget: AppWidgetProviderInfo?
+        ): AppWidgetHostView {
+            return PocketAppWidgetHostView(context)
+        }
+    }
+
+    private class PocketAppWidgetHostView(
+        context: Context
+    ) : AppWidgetHostView(context) {
+        private var autoAdvancePosting = false
+        private var isApplyingForwarded = false
+        private val autoAdvanceRunnable = object : Runnable {
+            override fun run() {
+                autoAdvancePosting = false
+                if (!isAttachedToWindow || windowVisibility != View.VISIBLE) return
+                val id = appWidgetInfo?.autoAdvanceViewId ?: -1
+                if (id != -1) {
+                    val adv = findViewById<View>(id)
+                    if (adv is Advanceable) {
+                        runCatching { adv.advance() }
+                        scheduleAutoAdvanceIfNeeded()
+                    }
+                }
+            }
+        }
+
+        private fun scheduleAutoAdvanceIfNeeded() {
+            if (autoAdvancePosting || !isAttachedToWindow || windowVisibility != View.VISIBLE) return
+            val id = appWidgetInfo?.autoAdvanceViewId ?: -1
+            if (id != -1 && findViewById<View>(id) is Advanceable) {
+                autoAdvancePosting = true
+                postDelayed(autoAdvanceRunnable, 5000L)
+            }
+        }
+
+        fun applyForwardedRemoteViews(remoteViews: RemoteViews) {
+            if (isApplyingForwarded) return
+            isApplyingForwarded = true
+            try {
+                super.updateAppWidget(remoteViews)
+            } finally {
+                isApplyingForwarded = false
+            }
+            post {
+                startWidgetAnimations(this)
+                scheduleAutoAdvanceIfNeeded()
+                (parent as? WidgetTouchContainer)?.scheduleRelayout()
+            }
+        }
+
+        override fun updateAppWidget(remoteViews: RemoteViews?) {
+            super.updateAppWidget(remoteViews)
+            val id = appWidgetId
+            if (remoteViews != null && !isApplyingForwarded && id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                latestRemoteViews[id] = remoteViews
+                fanOutRemoteViews(id, this, remoteViews)
+            }
+            post {
+                startWidgetAnimations(this)
+                scheduleAutoAdvanceIfNeeded()
+                (parent as? WidgetTouchContainer)?.scheduleRelayout()
+            }
+        }
+
+        override fun requestLayout() {
+            super.requestLayout()
+            (parent as? WidgetTouchContainer)?.scheduleRelayout()
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            post {
+                startWidgetAnimations(this)
+                scheduleAutoAdvanceIfNeeded()
+                (parent as? WidgetTouchContainer)?.scheduleRelayout()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            removeCallbacks(autoAdvanceRunnable)
+            autoAdvancePosting = false
+            super.onDetachedFromWindow()
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            if (visibility == View.VISIBLE) {
+                post {
+                    startWidgetAnimations(this)
+                    scheduleAutoAdvanceIfNeeded()
+                    (parent as? WidgetTouchContainer)?.scheduleRelayout()
+                }
+            } else {
+                removeCallbacks(autoAdvanceRunnable)
+                autoAdvancePosting = false
+            }
+        }
+    }
 
     companion object {
         private val instances = java.util.concurrent.ConcurrentHashMap<Int, WidgetHostManager>()
+        private val allViewsByWidgetId = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.CopyOnWriteArrayList<WeakReference<PocketAppWidgetHostView>>>()
+        private val latestRemoteViews = java.util.concurrent.ConcurrentHashMap<Int, RemoteViews>()
         private val mainHandler = Handler(Looper.getMainLooper())
+
+        private fun fanOutRemoteViews(
+            appWidgetId: Int,
+            source: PocketAppWidgetHostView,
+            remoteViews: RemoteViews
+        ) {
+            val list = allViewsByWidgetId[appWidgetId] ?: return
+            val dead = mutableListOf<WeakReference<PocketAppWidgetHostView>>()
+            for (ref in list) {
+                val v = ref.get()
+                if (v == null) {
+                    dead.add(ref)
+                } else if (v !== source) {
+                    v.post { v.applyForwardedRemoteViews(remoteViews) }
+                }
+            }
+            if (dead.isNotEmpty()) {
+                list.removeAll(dead.toSet())
+            }
+        }
         private var pendingRefreshRunnable: Runnable? = null
+        private var screenReceiverRegistered = false
+
+        private fun ensureScreenReceiver(appContext: Context) {
+            if (screenReceiverRegistered) return
+            screenReceiverRegistered = true
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            runCatching {
+                appContext.registerReceiver(
+                    object : BroadcastReceiver() {
+                        override fun onReceive(ctx: Context?, intent: Intent?) {
+                            when (intent?.action) {
+                                Intent.ACTION_SCREEN_OFF -> {
+                                    instances.values.forEach { it.stopListeningInternal() }
+                                }
+                                Intent.ACTION_SCREEN_ON,
+                                Intent.ACTION_USER_PRESENT,
+                                Intent.ACTION_TIME_TICK,
+                                Intent.ACTION_TIME_CHANGED,
+                                Intent.ACTION_TIMEZONE_CHANGED -> {
+                                    val pm = appContext.getSystemService(PowerManager::class.java)
+                                    if (pm?.isInteractive != false) {
+                                        instances.values.forEach {
+                                            it.startListening()
+                                            it.refreshActiveWidgets(recreateViews = false)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    filter
+                )
+            }
+        }
 
         fun getOrCreate(context: Context, hostId: Int): WidgetHostManager {
+            val appCtx = context.applicationContext
+            ensureScreenReceiver(appCtx)
             return instances.getOrPut(hostId) {
-                WidgetHostManager(context.applicationContext, hostId)
+                WidgetHostManager(appCtx, hostId)
+            }
+        }
+
+        private fun startDrawableAnimations(drawable: Drawable?) {
+            if (drawable == null) return
+            if (drawable is Animatable) {
+                runCatching {
+                    drawable.setVisible(true, true)
+                    if (!drawable.isRunning) drawable.start()
+                }
+            }
+            if (drawable is android.graphics.drawable.DrawableWrapper) {
+                startDrawableAnimations(drawable.drawable)
+            } else if (drawable is android.graphics.drawable.LayerDrawable) {
+                for (i in 0 until drawable.numberOfLayers) {
+                    startDrawableAnimations(drawable.getDrawable(i))
+                }
+            }
+        }
+
+        fun startWidgetAnimations(view: View?) {
+            if (view == null) return
+            if (view is ImageView) {
+                startDrawableAnimations(view.drawable)
+            }
+            startDrawableAnimations(view.background)
+            if (view is ViewFlipper && view.isAutoStart && !view.isFlipping) {
+                runCatching { view.startFlipping() }
+            }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    startWidgetAnimations(view.getChildAt(i))
+                }
             }
         }
 
@@ -79,12 +296,39 @@ class WidgetHostManager(
     }
 
     fun startListening() {
-        runCatching { appWidgetHost.startListening() }
+        runCatching {
+            appWidgetHost.startListening()
+            isHostListening = true
+        }
+    }
+
+    fun onActivityStarted(activity: Activity) {
+        activeOwners.add(activity)
+        // Ensure sibling dual-screen host (1024 & 1025) is also listening so widgets moved across screens continue receiving live updates
+        getOrCreate(context, 1024).startListening()
+        getOrCreate(context, 1025).startListening()
+    }
+
+    fun onActivityStopped(activity: Activity) {
+        activeOwners.remove(activity)
+        val pm = context.getSystemService(PowerManager::class.java)
+        val isScreenOn = pm?.isInteractive ?: true
+        // Keep listening while the screen is interactive (like AOSP Launcher3) so live/clock
+        // widgets stay updated across dual displays and old-activity teardown never kills callbacks.
+        if (!isScreenOn && activeOwners.isEmpty()) {
+            stopListeningInternal()
+        }
+    }
+
+    private fun stopListeningInternal() {
+        runCatching {
+            appWidgetHost.stopListening()
+            isHostListening = false
+        }
     }
 
     fun refreshActiveWidgets(recreateViews: Boolean = false) {
-        runCatching { appWidgetHost.stopListening() }
-        runCatching { appWidgetHost.startListening() }
+        startListening()
         val containers = mutableListOf<WidgetTouchContainer>()
         val iterator = activeHostViews.iterator()
         while (iterator.hasNext()) {
@@ -114,6 +358,8 @@ class WidgetHostManager(
     fun allocateWidgetId(): Int = appWidgetHost.allocateAppWidgetId()
 
     fun deleteWidgetId(appWidgetId: Int) {
+        latestRemoteViews.remove(appWidgetId)
+        allViewsByWidgetId.remove(appWidgetId)
         runCatching { appWidgetHost.deleteAppWidgetId(appWidgetId) }
     }
 
@@ -154,10 +400,9 @@ class WidgetHostManager(
     fun getWidgetInfo(appWidgetId: Int): AppWidgetProviderInfo? =
         appWidgetManager.getAppWidgetInfo(appWidgetId)
 
-    fun createHostView(appWidgetId: Int): AppWidgetHostView? {
+    fun createHostView(appWidgetId: Int, viewContext: Context = context.applicationContext): AppWidgetHostView? {
         val info = getProviderInfo(appWidgetId) ?: return null
-        return appWidgetHost.createView(context.applicationContext, appWidgetId, info).apply {
-            setAppWidget(appWidgetId, info)
+        return appWidgetHost.createView(viewContext, appWidgetId, info).apply {
             setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
                 override fun onChildViewAdded(parent: android.view.View?, child: android.view.View?) {
                     (this@apply.parent as? WidgetTouchContainer)?.scheduleRelayout()
@@ -167,7 +412,18 @@ class WidgetHostManager(
                     (this@apply.parent as? WidgetTouchContainer)?.scheduleRelayout()
                 }
             })
-            activeHostViews.removeAll { it.get() == null || it.get()?.appWidgetId == appWidgetId }
+            if (this is PocketAppWidgetHostView) {
+                val list = allViewsByWidgetId.getOrPut(appWidgetId) {
+                    java.util.concurrent.CopyOnWriteArrayList()
+                }
+                list.removeAll { it.get() == null }
+                list.add(WeakReference(this))
+                val cached = latestRemoteViews[appWidgetId]
+                if (cached != null && findViewById<View>(android.R.id.background) != null) {
+                    applyForwardedRemoteViews(cached)
+                }
+            }
+            activeHostViews.removeAll { it.get() == null }
             activeHostViews.add(WeakReference(this))
         }
     }
@@ -267,9 +523,10 @@ class WidgetTouchContainer(
     var boundWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     var isInteractive: Boolean = true
     var onLongPress: () -> Unit = {}
-    var onDragStart: () -> Unit = {}
-    var onDragMove: (dx: Float, dy: Float) -> Unit = { _, _ -> }
+    var onDragStart: (rawX: Float, rawY: Float) -> Unit = { _, _ -> }
+    var onDragMove: (dx: Float, dy: Float, rawX: Float, rawY: Float) -> Unit = { _, _, _, _ -> }
     var onDragEnd: (didDrag: Boolean) -> Unit = {}
+    var onVisualUpdate: () -> Unit = {}
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
@@ -283,6 +540,35 @@ class WidgetTouchContainer(
     private var didDrag = false
     private var lastSizeDp: Pair<Int, Int>? = null
     private var pendingRelayout = false
+    private var redrawPosted = false
+
+    private var lastProviderRefreshMs = 0L
+
+    private fun requestProviderUpdate(host: AppWidgetHostView) {
+        val id = boundWidgetId
+        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastProviderRefreshMs < 1500L) return
+        lastProviderRefreshMs = now
+        runCatching {
+            val wm = AppWidgetManager.getInstance(context)
+            val currentOpts = Bundle(wm.getAppWidgetOptions(id))
+            currentOpts.putLong("pocket_refresh_ts", System.currentTimeMillis())
+            val size = lastSizeDp
+            if (size != null) {
+                val sizeF = SizeF(size.first.toFloat(), size.second.toFloat())
+                currentOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, size.first)
+                currentOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, size.first)
+                currentOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, size.second)
+                currentOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, size.second)
+                currentOpts.putParcelableArrayList(
+                    AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                    ArrayList(listOf(sizeF))
+                )
+            }
+            wm.updateAppWidgetOptions(id, currentOpts)
+        }
+    }
 
     fun updateWidgetSizeIfNeeded(widthDp: Int, heightDp: Int) {
         val next = widthDp to heightDp
@@ -299,7 +585,7 @@ class WidgetTouchContainer(
     fun recreateHostView(manager: WidgetHostManager) {
         val widgetId = boundWidgetId
         if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        val newHost = manager.createHostView(widgetId) ?: return
+        val newHost = manager.createHostView(widgetId, context) ?: return
         removeAllViews()
         addView(
             newHost,
@@ -325,18 +611,8 @@ class WidgetTouchContainer(
 
     fun refreshWidget() {
         val host = getChildAt(0) as? AppWidgetHostView ?: return
-        val size = lastSizeDp
-        if (size != null) {
-            runCatching {
-                val opts = Bundle().apply {
-                    putLong("pocket_refresh_ts", System.currentTimeMillis())
-                }
-                host.updateAppWidgetSize(
-                    opts,
-                    listOf(SizeF(size.first.toFloat(), size.second.toFloat()))
-                )
-            }
-        }
+        requestProviderUpdate(host)
+        WidgetHostManager.startWidgetAnimations(host)
         scheduleRelayout()
     }
 
@@ -352,27 +628,45 @@ class WidgetTouchContainer(
         }
     }
 
+    private fun notifyComposeRedraw() {
+        var p = parent
+        while (p != null) {
+            if (p is View) {
+                p.postInvalidateOnAnimation()
+            }
+            p = p.parent
+        }
+        if (!redrawPosted && isAttachedToWindow) {
+            redrawPosted = true
+            postOnAnimation {
+                redrawPosted = false
+                onVisualUpdate()
+            }
+        }
+    }
+
+    override fun onDescendantInvalidated(child: View, target: View) {
+        super.onDescendantInvalidated(child, target)
+        notifyComposeRedraw()
+    }
+
     fun scheduleRelayout() {
         if (pendingRelayout) return
         pendingRelayout = true
         post {
             pendingRelayout = false
             if (isAttachedToWindow && width > 0 && height > 0) {
-                measure(
-                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
-                )
-                layout(left, top, right, bottom)
+                val wSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
+                val hSpec = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY)
+                for (i in 0 until childCount) {
+                    val child = getChildAt(i)
+                    child.measure(wSpec, hSpec)
+                    child.layout(0, 0, width, height)
+                    child.invalidate()
+                }
                 invalidate()
-                getChildAt(0)?.invalidate()
+                notifyComposeRedraw()
             }
-        }
-    }
-
-    override fun requestLayout() {
-        super.requestLayout()
-        if (isAttachedToWindow && width > 0 && height > 0) {
-            scheduleRelayout()
         }
     }
 
@@ -380,10 +674,25 @@ class WidgetTouchContainer(
         longPressTriggered = true
         didDrag = false
         parent?.requestDisallowInterceptTouchEvent(true)
+        val now = SystemClock.uptimeMillis()
+        val cancelEv = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, downX, downY, 0)
+        for (i in 0 until childCount) {
+            getChildAt(i).dispatchTouchEvent(cancelEv)
+        }
+        cancelEv.recycle()
         onLongPress()
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (longPressTriggered) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                handler.removeCallbacks(longPressRunnable)
+                onDragEnd(didDrag)
+                longPressTriggered = false
+                didDrag = false
+            }
+            return true
+        }
         if (!isInteractive) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -429,10 +738,10 @@ class WidgetTouchContainer(
                 lastRawY = event.rawY
                 if (!didDrag && hypot(event.rawX - downX, event.rawY - downY) > touchSlop) {
                     didDrag = true
-                    onDragStart()
+                    onDragStart(event.rawX, event.rawY)
                 }
                 if (didDrag) {
-                    onDragMove(dx, dy)
+                    onDragMove(dx, dy, event.rawX, event.rawY)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {

@@ -6,15 +6,51 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.pocketlauncher.SecondaryActivity
 import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.display.DualDisplayManager
+import com.pocketlauncher.display.ScreenSwapHelper
 
 class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     private lateinit var dualDisplayManager: DualDisplayManager
     private lateinit var displayManager: DisplayManager
+    private val handler = Handler(Looper.getMainLooper())
+    private var comboFirstDown = false
+    private var comboSecondDown = false
+    private var comboTriggered = false
+    private val swapComboRunnable = Runnable {
+        if (comboFirstDown && comboSecondDown && !comboTriggered) {
+            comboTriggered = true
+            ScreenSwapHelper.swapScreens(applicationContext, windowsOnAllDisplays)
+        }
+    }
+
+    companion object {
+        private var activeInstance: java.lang.ref.WeakReference<SecondaryHomeAccessibilityService>? = null
+
+        fun swapFromService(): Boolean {
+            val svc = activeInstance?.get() ?: return false
+            ScreenSwapHelper.swapScreens(svc.applicationContext, svc.windowsOnAllDisplays)
+            return true
+        }
+
+        fun isEnabled(context: Context): Boolean {
+            val expected = android.content.ComponentName(
+                context,
+                SecondaryHomeAccessibilityService::class.java
+            ).flattenToString()
+            val enabled = android.provider.Settings.Secure.getString(
+                context.contentResolver,
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+        }
+    }
 
     @Volatile
     private var cachedSecondaryDisplayId: Int? = null
@@ -24,6 +60,8 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     private val cachedIntent: Intent by lazy {
         Intent(applicationContext, SecondaryActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_SECONDARY_HOME)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -47,13 +85,49 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
         displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         displayManager.registerDisplayListener(displayListener, null)
         updateCachedDisplay()
+        activeInstance = java.lang.ref.WeakReference(this)
     }
 
     override fun onDestroy() {
+        activeInstance = null
+        handler.removeCallbacks(swapComboRunnable)
         if (::displayManager.isInitialized) {
             runCatching { displayManager.unregisterDisplayListener(displayListener) }
         }
         super.onDestroy()
+    }
+
+    override fun onKeyEvent(event: KeyEvent?): Boolean {
+        if (event == null) return false
+        if (com.pocketlauncher.input.GamepadInputCapture.isCapturingSwapCombo) return false
+        val prefs = LauncherSettings.prefs.value
+        val firstBtn = prefs.swapComboFirst
+        val secondBtn = prefs.swapComboSecond
+        if (firstBtn != null && secondBtn != null && firstBtn != secondBtn) {
+            val matchesFirst = firstBtn.matchesKeyCode(event.keyCode)
+            val matchesSecond = secondBtn.matchesKeyCode(event.keyCode)
+            if (matchesFirst || matchesSecond) {
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> {
+                        if (matchesFirst) comboFirstDown = true
+                        if (matchesSecond) comboSecondDown = true
+                        if (comboFirstDown && comboSecondDown && !comboTriggered && event.repeatCount == 0) {
+                            handler.removeCallbacks(swapComboRunnable)
+                            handler.postDelayed(swapComboRunnable, 750L)
+                        }
+                    }
+                    KeyEvent.ACTION_UP -> {
+                        if (matchesFirst) comboFirstDown = false
+                        if (matchesSecond) comboSecondDown = false
+                        if (!comboFirstDown || !comboSecondDown) {
+                            handler.removeCallbacks(swapComboRunnable)
+                            comboTriggered = false
+                        }
+                    }
+                }
+            }
+        }
+        return false
     }
 
     private fun updateCachedDisplay() {
