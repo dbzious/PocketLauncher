@@ -165,6 +165,8 @@ fun HomeScreen(
     displayState: DisplayState,
     isDualScreenActive: Boolean = displayState.hasSecondaryDisplay,
     iconSwipeGesturesEnabled: Boolean = true,
+    swipeDownOneFinger: com.pocketlauncher.data.SwipeDownAction = com.pocketlauncher.data.SwipeDownAction.NONE,
+    swipeDownTwoFingers: com.pocketlauncher.data.SwipeDownAction = com.pocketlauncher.data.SwipeDownAction.NONE,
     widgetHostManager: WidgetHostManager,
     isSecondaryScreen: Boolean,
     isPreviewMode: Boolean = false,
@@ -181,6 +183,7 @@ fun HomeScreen(
     onLaunchPinnedShortcut: (packageName: String, shortcutId: String, oppositeScreen: Boolean) -> Unit = { _, _, _ -> },
     onAddAppPair: (topApp: AppInfo, bottomApp: AppInfo, label: String, page: Int, col: Int, row: Int) -> Unit = { _, _, _, _, _, _ -> },
     onLaunchAppPair: (topApp: AppInfo, bottomApp: AppInfo) -> Unit = { _, _ -> },
+    onLaunchPairApp: (AppInfo, Boolean) -> Unit = { _, _ -> },
     onChangePreferredScreen: (AppInfo) -> Unit = {},
     onUnlockLayout: () -> Unit = {},
     onRequestAddWidget: (page: Int, col: Int, row: Int) -> Unit,
@@ -963,6 +966,37 @@ fun HomeScreen(
                     }
                 }
             }
+            .pointerInput(screenSettings.dockEnabled, dockBounds, dockSlotBounds, isAnyDragging, openFolderId) {
+                if (!screenSettings.dockEnabled || isAnyDragging || openFolderId != null) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val rootPoint = down.position + Offset(rootOriginX, rootOriginY)
+                    val inDockBand = when (screenSettings.dockPosition) {
+                        DockPosition.BOTTOM -> rootPoint.y >= gridOriginInRoot.y + gridHeightPx
+                        DockPosition.TOP -> rootPoint.y < gridOriginInRoot.y
+                        DockPosition.LEFT -> rootPoint.x < gridOriginInRoot.x
+                        DockPosition.RIGHT -> rootPoint.x >= gridOriginInRoot.x + gridWidthPx
+                    }
+                    val onSlot = dockSlotBounds.values.any { it.contains(rootPoint) }
+                    if (!inDockBand || onSlot) return@awaitEachGesture
+                    var displacement = Offset.Zero
+                    var recognized = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (recognized && -displacement.y > swipeUpThresholdPx) {
+                                change.consume()
+                                onOpenDrawer()
+                            }
+                            break
+                        }
+                        displacement += change.positionChange()
+                        if (!recognized && -displacement.y > viewConfiguration.touchSlop && -displacement.y > abs(displacement.x) * 1.25f) recognized = true
+                        if (recognized) change.consume()
+                    }
+                }
+            }
             .onGloballyPositioned { coords ->
                 rootOriginX = coords.positionInRoot().x
                 rootOriginY = coords.positionInRoot().y
@@ -1106,6 +1140,52 @@ fun HomeScreen(
                     .onGloballyPositioned { coords ->
                         gridOriginInRoot = coords.positionInRoot()
                     }
+                    .pointerInput(swipeDownOneFinger, swipeDownTwoFingers, isAnyDragging, openFolderId, homeItems, pagerState.currentPage) {
+                        if (isAnyDragging || openFolderId != null ||
+                            (swipeDownOneFinger == com.pocketlauncher.data.SwipeDownAction.NONE && swipeDownTwoFingers == com.pocketlauncher.data.SwipeDownAction.NONE)
+                        ) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val col = (down.position.x / cellWidthPx.coerceAtLeast(1f)).toInt()
+                            val row = (down.position.y / cellHeightPx.coerceAtLeast(1f)).toInt()
+                            val occupied = homeItems.any { it.page == pagerState.currentPage && col in it.col until it.col + it.colSpan && row in it.row until it.row + it.rowSpan }
+                            var maxPointers = 1
+                            var deltaY = 0f
+                            var deltaX = 0f
+                            var recognized = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                maxPointers = maxOf(maxPointers, event.changes.count { it.pressed })
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change != null && change.pressed) {
+                                    val movement = change.positionChange()
+                                    deltaX += movement.x
+                                    deltaY += movement.y
+                                    val configuredAction = if (maxPointers == 2) swipeDownTwoFingers else swipeDownOneFinger
+                                    if (!occupied && configuredAction != com.pocketlauncher.data.SwipeDownAction.NONE && deltaY > swipeUpThresholdPx && deltaY > abs(deltaX) * 1.25f) recognized = true
+                                    if (recognized) event.changes.forEach { it.consume() }
+                                }
+                                if (event.changes.none { it.pressed }) {
+                                    if (recognized) event.changes.forEach { it.consume() }
+                                    if (recognized && maxPointers <= 2) {
+                                        when (if (maxPointers == 2) swipeDownTwoFingers else swipeDownOneFinger) {
+                                            com.pocketlauncher.data.SwipeDownAction.NOTIFICATIONS,
+                                            com.pocketlauncher.data.SwipeDownAction.QUICK_SETTINGS -> {
+                                                val quick = (if (maxPointers == 2) swipeDownTwoFingers else swipeDownOneFinger) == com.pocketlauncher.data.SwipeDownAction.QUICK_SETTINGS
+                                                if (!com.pocketlauncher.service.SecondaryHomeAccessibilityService.openSystemPanel(quick)) {
+                                                    Toast.makeText(context, context.getString(R.string.gesture_accessibility_required), Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                            com.pocketlauncher.data.SwipeDownAction.APP_DRAWER -> onOpenDrawer()
+                                            com.pocketlauncher.data.SwipeDownAction.LAUNCHER_SETTINGS -> onOpenSettings()
+                                            com.pocketlauncher.data.SwipeDownAction.NONE -> Unit
+                                        }
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
                     .pointerInput(!isAnyDragging && openFolderId == null) {
                         if (isAnyDragging || openFolderId != null) return@pointerInput
                         var totalUp = 0f
@@ -1116,13 +1196,14 @@ fun HomeScreen(
                                 triggered = false
                             },
                             onVerticalDrag = { _, dragAmount ->
-                                if (!triggered && dragAmount < 0f) {
-                                    totalUp += -dragAmount
-                                    if (totalUp > swipeUpThresholdPx) {
-                                        triggered = true
-                                        onOpenDrawer()
-                                    }
-                                }
+                                totalUp = (totalUp - dragAmount).coerceAtLeast(0f)
+                                triggered = totalUp > swipeUpThresholdPx
+                            },
+                            onDragEnd = {
+                                if (triggered) onOpenDrawer()
+                            },
+                            onDragCancel = {
+                                triggered = false
                             }
                         )
                     }
@@ -2463,6 +2544,10 @@ fun HomeScreen(
                                 label = "pairY_${item.id}"
                             )
 
+                            val pairSwipeOffsetY = remember(item.id) { Animatable(0f) }
+                            val pairMaxSwipePx = with(density) { 18.dp.toPx() }
+                            val pairTriggerPx = with(density) { 26.dp.toPx() }
+
                             Box(
                                 modifier = Modifier
                                     .offset(x = animOffsetX, y = animOffsetY)
@@ -2483,7 +2568,9 @@ fun HomeScreen(
                                         isEditingUi,
                                         screenSettings.lockLayout,
                                         topApp,
-                                        bottomApp
+                                        bottomApp,
+                                        isDualScreenActive,
+                                        screenSettings.pairSwipeGesturesEnabled
                                     ) {
                                         if (isEditingUi) return@pointerInput
                                         awaitEachGesture {
@@ -2495,12 +2582,16 @@ fun HomeScreen(
                                             var longPressTriggered = false
                                             var isDragging = false
                                             var cancelledBySwipe = false
+                                            var pairSwipe = false
+                                            var pairSwipeHapticFired = false
                                             var preLongPressDrag = Offset.Zero
                                             var totalDragAfterLongPress = Offset.Zero
                                             var lastSnappedCell: Pair<Int, Int>? = item.col to item.row
 
                                             while (true) {
-                                                val event = if (!longPressTriggered) {
+                                                val event = if (pairSwipe) {
+                                                    awaitPointerEvent(PointerEventPass.Main)
+                                                } else if (!longPressTriggered) {
                                                     val rem = (longPressTimeout - (android.os.SystemClock.uptimeMillis() - downTime))
                                                         .coerceAtLeast(1L)
                                                     val timed = withTimeoutOrNull(rem) {
@@ -2523,7 +2614,13 @@ fun HomeScreen(
 
                                                 val change = event.changes.firstOrNull { it.id == down.id }
                                                 if (change == null || !change.pressed) {
-                                                    if (!longPressTriggered && !cancelledBySwipe) {
+                                                    if (pairSwipe) {
+                                                        coroutineScope.launch { pairSwipeOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) }
+                                                        if (abs(preLongPressDrag.y) >= pairTriggerPx) {
+                                                            val top = preLongPressDrag.y < 0f
+                                                            (if (top) topApp else bottomApp)?.let { onLaunchPairApp(it, top) }
+                                                        }
+                                                    } else if (!longPressTriggered && !cancelledBySwipe) {
                                                         if (topApp != null && bottomApp != null) {
                                                             onLaunchAppPair(topApp, bottomApp)
                                                         }
@@ -2564,11 +2661,31 @@ fun HomeScreen(
                                                 }
 
                                                 val delta = change.positionChange()
-                                                if (!longPressTriggered) {
+                                                if (pairSwipe) {
+                                                    preLongPressDrag += delta
+                                                    val distance = abs(preLongPressDrag.y)
+                                                    val sign = if (preLongPressDrag.y < 0f) -1f else 1f
+                                                    val damped = sign * pairMaxSwipePx * (1f - kotlin.math.exp(-distance / (pairMaxSwipePx * 1.8f)))
+                                                    coroutineScope.launch { pairSwipeOffsetY.snapTo(damped) }
+                                                    if (!pairSwipeHapticFired && distance >= pairTriggerPx) {
+                                                        pairSwipeHapticFired = true
+                                                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+                                                    }
+                                                    change.consume()
+                                                } else if (!longPressTriggered) {
                                                     preLongPressDrag += delta
                                                     if (hypot(preLongPressDrag.x, preLongPressDrag.y) > touchSlop) {
-                                                        cancelledBySwipe = true
-                                                        break
+                                                        if (isDualScreenActive && screenSettings.pairSwipeGesturesEnabled && abs(preLongPressDrag.y) > abs(preLongPressDrag.x) * 1.25f) {
+                                                            pairSwipe = true
+                                                            val distance = abs(preLongPressDrag.y)
+                                                            val sign = if (preLongPressDrag.y < 0f) -1f else 1f
+                                                            val damped = sign * pairMaxSwipePx * (1f - kotlin.math.exp(-distance / (pairMaxSwipePx * 1.8f)))
+                                                            coroutineScope.launch { pairSwipeOffsetY.snapTo(damped) }
+                                                            change.consume()
+                                                        } else {
+                                                            cancelledBySwipe = true
+                                                            break
+                                                        }
                                                     }
                                                 } else if (delta != Offset.Zero) {
                                                     change.consume()
@@ -2637,6 +2754,7 @@ fun HomeScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!isBeingDragged) {
+                                    Box(modifier = Modifier.graphicsLayer { translationY = pairSwipeOffsetY.value }) {
                                     AppPairGridIcon(
                                         pair = item,
                                         appsByComponent = appsByComponent,
@@ -2646,6 +2764,7 @@ fun HomeScreen(
                                         iconSize = screenSettings.iconSizeDp.dp,
                                         showLabel = screenSettings.showIconLabels
                                     )
+                                    }
                                 }
 
                                 if (isEditingUi) {

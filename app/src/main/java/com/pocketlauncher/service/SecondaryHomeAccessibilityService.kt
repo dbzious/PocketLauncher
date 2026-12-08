@@ -33,6 +33,15 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
     companion object {
         private var activeInstance: java.lang.ref.WeakReference<SecondaryHomeAccessibilityService>? = null
 
+        fun openSystemPanel(quickSettings: Boolean): Boolean {
+            val service = activeInstance?.get() ?: return false
+            val dismissAvailable = service.systemActions.any { it.id == GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE }
+            if (dismissAvailable) {
+                return service.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            }
+            return service.performGlobalAction(if (quickSettings) GLOBAL_ACTION_QUICK_SETTINGS else GLOBAL_ACTION_NOTIFICATIONS)
+        }
+
         fun swapFromService(): Boolean {
             val svc = activeInstance?.get() ?: return false
             ScreenSwapHelper.swapScreens(svc.applicationContext, svc.windowsOnAllDisplays)
