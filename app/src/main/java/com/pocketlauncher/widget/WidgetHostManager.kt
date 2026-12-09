@@ -403,6 +403,12 @@ class WidgetHostManager(
     fun createHostView(appWidgetId: Int, viewContext: Context = context.applicationContext): AppWidgetHostView? {
         val info = getProviderInfo(appWidgetId) ?: return null
         return appWidgetHost.createView(viewContext, appWidgetId, info).apply {
+            // Controller navigation is handled by the launcher grid. Prevent the provider
+            // view from entering its own focused state and tinting its background.
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            defaultFocusHighlightEnabled = false
             setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
                 override fun onChildViewAdded(parent: android.view.View?, child: android.view.View?) {
                     (this@apply.parent as? WidgetTouchContainer)?.scheduleRelayout()

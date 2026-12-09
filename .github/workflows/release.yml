@@ -93,7 +93,30 @@ jobs:
             cp app/build/outputs/apk/release/app-release-unsigned.apk "PocketLauncher-${RELEASE_TAG}-unsigned.apk"
           fi
 
+      - name: Check release notes
+        id: notes
+        run: |
+          NOTES_FILE="release-notes/${RELEASE_TAG}.md"
+          if [ -s "$NOTES_FILE" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            echo "path=$NOTES_FILE" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No curated notes found at $NOTES_FILE; using GitHub-generated notes."
+          fi
+
       - name: Publish GitHub Release
+        if: steps.notes.outputs.available == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          name: ${{ env.RELEASE_TAG }}
+          body_path: ${{ steps.notes.outputs.path }}
+          files: PocketLauncher-*.apk
+
+      - name: Publish GitHub Release with generated notes
+        if: steps.notes.outputs.available != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}

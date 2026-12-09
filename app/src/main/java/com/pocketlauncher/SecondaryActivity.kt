@@ -13,7 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -155,7 +156,7 @@ class SecondaryActivity : ComponentActivity() {
                     modifier = if (screenSettings.immersiveMode) {
                         Modifier.fillMaxSize()
                     } else {
-                        Modifier.safeDrawingPadding()
+                        Modifier.systemBarsPadding().displayCutoutPadding()
                     }
                 ) {
                     LauncherScreen(
@@ -581,7 +582,8 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val handled = gamepadInputHandler.handleKeyEvent(event) { action ->
-            gamepadDispatcher.handler?.invoke(action) ?: false
+            gamepadDispatcher.usingGamepad = true
+            dispatchMappedGamepadAction(action)
         }
         if (handled) return true
         if (LauncherSettings.prefs.value.gamepadNavigationEnabled &&
@@ -603,6 +605,7 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        val hintHandled = gamepadDispatcher.handleHintStick(ev)
         val handled = gamepadInputHandler.handleGenericMotionEvent(
             event = ev,
             injectDpadKey = { keyCode ->
@@ -610,11 +613,25 @@ class SecondaryActivity : ComponentActivity() {
                 super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
             },
             onAction = { action ->
-                gamepadDispatcher.handler?.invoke(action) ?: false
+                gamepadDispatcher.usingGamepad = true
+                dispatchMappedGamepadAction(action)
             }
         )
-        if (handled) return true
+        if (handled || hintHandled) return true
         return super.dispatchGenericMotionEvent(ev)
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && !gamepadDispatcher.hintBounds.contains(androidx.compose.ui.geometry.Offset(event.x, event.y))) gamepadDispatcher.usingGamepad = false
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun dispatchMappedGamepadAction(action: com.pocketlauncher.input.GamepadAction): Boolean {
+        if (gamepadDispatcher.handler?.invoke(action) == true) return true
+        if (action != com.pocketlauncher.input.GamepadAction.ACTIVATE_PRIMARY) return false
+        super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
+        super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
+        return true
     }
 
     private fun excludeTaskFromRecents() {

@@ -1,5 +1,7 @@
 package com.pocketlauncher.ui.settings
 
+import com.pocketlauncher.ui.components.fadingVerticalScroll
+import com.pocketlauncher.ui.components.verticalFade
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -36,7 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import com.pocketlauncher.ui.components.FadingLazyColumn as LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -172,6 +174,9 @@ private class SettingsFocusController {
     var focusedKey by mutableStateOf<Any?>(null)
     var interactionTick by mutableIntStateOf(0)
     private val entries = mutableMapOf<Any, SettingsControlEntry>()
+
+    fun canActivate(): Boolean = focusedKey == null || entries[focusedKey]?.callbacks?.onActivate != null
+    fun canAdjust(): Boolean = entries[focusedKey]?.callbacks?.let { it.onLeft != null || it.onRight != null } == true
 
     fun updateCallbacks(key: Any, callbacks: SettingsControlCallbacks) {
         val entry = entries.getOrPut(key) { SettingsControlEntry() }
@@ -314,6 +319,7 @@ private enum class SettingsPage(@StringRes val titleRes: Int) {
     DRAWER(R.string.settings_drawer_title),
     APPEARANCE(R.string.settings_appearance_title),
     GESTURES(R.string.settings_gestures_title),
+    CONTROLLER(R.string.settings_controller_navigation_title),
     SYSTEM(R.string.settings_system_title)
 }
 
@@ -331,6 +337,7 @@ fun SettingsScreen(
     onDynamicColorsToggle: (Boolean) -> Unit,
     onSecondaryActionClick: (() -> Unit)?,
     gamepadDispatcher: GamepadDispatcher? = null,
+    gamepadHintBottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     onPullFractionChange: (Float) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -360,7 +367,7 @@ fun SettingsScreen(
     var pendingSyncEdit by remember { mutableStateOf<Pair<Boolean, (ScreenSettings) -> ScreenSettings>?>(null) }
 
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 72.dp.toPx() }
+    val dismissThresholdPx = with(density) { 160.dp.toPx() }
     val maxBlurFadePx = with(density) { 260.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()
     val pullAnim = remember { Animatable(0f) }
@@ -380,6 +387,21 @@ fun SettingsScreen(
         }
     }
 
+    val settingsHintFocus = focusController.focusedKey
+    val settingsHintTick = focusController.interactionTick
+    val settingsDialogOpen = shortcutPickerTarget != null || showGamepadLegendDialog || showButtonMappingDialog || editingButtonSlot != null || confirmClearMappings || confirmResetMappings || confirmResetSwapCombo || reassignedNotice != null || showSwapComboDialog || showIconPackDialog || showHiddenAppsDialog || showEditCategoriesDialog || pendingSyncEdit != null
+    androidx.compose.runtime.SideEffect {
+        gamepadDispatcher?.hints = buildList {
+            add(com.pocketlauncher.input.GamepadHint(GamepadAction.DPAD_UP, if (settingsHintFocus != null && settingsHintTick >= 0 && focusController.canAdjust()) R.string.gamepad_hint_adjust else R.string.gamepad_hint_navigate))
+            if (settingsDialogOpen || popupGamepadHandler != null || showCustomColor || focusController.canActivate())
+                add(com.pocketlauncher.input.GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select))
+            add(com.pocketlauncher.input.GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back))
+            if (popupGamepadHandler == null && !showCustomColor && !settingsDialogOpen) {
+                add(com.pocketlauncher.input.GamepadHint(GamepadAction.FIRST_PAGE, R.string.gamepad_hint_first_item))
+                add(com.pocketlauncher.input.GamepadHint(GamepadAction.LAST_PAGE, R.string.gamepad_hint_last_item))
+            }
+        }
+    }
     gamepadDispatcher?.handler = { action ->
         val popupHandler = popupGamepadHandler
         if (popupHandler != null) {
@@ -500,7 +522,7 @@ fun SettingsScreen(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (pullAnim.value > 0f) {
-                    if (pullAnim.value > dismissThresholdPx || available.y > 1200f) {
+                    if (pullAnim.value > dismissThresholdPx) {
                         onBack()
                     } else {
                         pullAnim.animateTo(0f)
@@ -668,7 +690,7 @@ fun SettingsScreen(
                 }
 
                 CompositionLocalProvider(LocalSettingsFocus provides focusController) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(bottom = gamepadHintBottomInset)) {
                 val trackHeightPx = with(density) { maxHeight.toPx() }
                 val thumbHeightDp = 46.dp
                 val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
@@ -676,7 +698,7 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(scrollState)
+                        .verticalFade(scrollState).verticalScroll(scrollState)
                         .padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -728,6 +750,14 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_gestures_title),
                         subtitle = stringResource(R.string.settings_gestures_subtitle),
                         onClick = { currentPage = SettingsPage.GESTURES }
+                    )
+                    if (prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE) SettingsCategoryRow(
+                        icon = Icons.Rounded.TabletAndroid,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = stringResource(R.string.settings_controller_navigation_title),
+                        subtitle = stringResource(R.string.settings_controller_navigation_subtitle),
+                        onClick = { currentPage = SettingsPage.CONTROLLER }
                     )
                     SettingsCategoryRow(
                         icon = Icons.Rounded.TabletAndroid,
@@ -995,12 +1025,12 @@ fun SettingsScreen(
                                         .settingsFocusable(
                                             onLeft = {
                                                 applySetting(isDiffering = dockAlphaDiff) {
-                                                    it.copy(dockBackgroundAlpha = (it.dockBackgroundAlpha - 0.05f).coerceIn(0f, 1f))
+                                                    it.copy(dockBackgroundAlpha = (it.dockBackgroundAlpha + 0.05f).coerceIn(0f, 1f))
                                                 }
                                             },
                                             onRight = {
                                                 applySetting(isDiffering = dockAlphaDiff) {
-                                                    it.copy(dockBackgroundAlpha = (it.dockBackgroundAlpha + 0.05f).coerceIn(0f, 1f))
+                                                    it.copy(dockBackgroundAlpha = (it.dockBackgroundAlpha - 0.05f).coerceIn(0f, 1f))
                                                 }
                                             }
                                         )
@@ -1018,16 +1048,16 @@ fun SettingsScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "${(screenSettings.dockBackgroundAlpha * 100).roundToInt()}%",
+                                            text = "${((1f - screenSettings.dockBackgroundAlpha) * 100).roundToInt()}%",
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                     Slider(
-                                        value = screenSettings.dockBackgroundAlpha,
+                                        value = 1f - screenSettings.dockBackgroundAlpha,
                                         onValueChange = { alphaVal ->
                                             applySetting(isDiffering = dockAlphaDiff) {
-                                                it.copy(dockBackgroundAlpha = alphaVal.coerceIn(0f, 1f))
+                                                it.copy(dockBackgroundAlpha = (1f - alphaVal).coerceIn(0f, 1f))
                                             }
                                         },
                                         valueRange = 0f..1f
@@ -1037,12 +1067,12 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = stringResource(R.string.settings_dock_invisible),
+                                            text = stringResource(R.string.settings_dock_opaque),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
-                                            text = stringResource(R.string.settings_dock_opaque),
+                                            text = stringResource(R.string.settings_dock_invisible),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1061,56 +1091,15 @@ fun SettingsScreen(
                               }
                             }
                             AnimatedVisibility(visible = screenSettings.dockStyle != com.pocketlauncher.data.DockStyle.PHONE || !screenSettings.dockIconSizeMatchesHome) {
-                            Column {
-                            SectionDivider()
-                            DifferingSettingWrapper(isDiffering = dockSizeDiff) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsFocusable(
-                                            onLeft = {
-                                                applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
-                                                    it.copy(dockIconSizeDp = (it.dockIconSizeDp - 2).coerceIn(34, 76))
-                                                }
-                                            },
-                                            onRight = {
-                                                applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
-                                                    it.copy(dockIconSizeDp = (it.dockIconSizeDp + 2).coerceIn(34, 76))
-                                                }
-                                            }
-                                        )
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.settings_dock_icon_size),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "${screenSettings.dockIconSizeDp} dp",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                Column {
+                                    SectionDivider()
+                                    DifferingSettingWrapper(isDiffering = dockSizeDiff) {
+                                        val step = IconSizePreset.entries.indices.minByOrNull { kotlin.math.abs(IconSizePreset.entries[it].dp - screenSettings.dockIconSizeDp) } ?: 0
+                                        IconSizeSliderRow(selectedStep = step, onStepChange = { selected ->
+                                            applySetting(isDiffering = dockSizeDiff, affectsLayout = true) { it.copy(dockIconSizeDp = IconSizePreset.fromStep(selected).dp) }
+                                        })
                                     }
-                                    Slider(
-                                        value = screenSettings.dockIconSizeDp.toFloat(),
-                                        onValueChange = { sizeVal ->
-                                            applySetting(isDiffering = dockSizeDiff, affectsLayout = true) {
-                                                it.copy(dockIconSizeDp = sizeVal.roundToInt().coerceIn(34, 76))
-                                            }
-                                        },
-                                        valueRange = 34f..76f,
-                                        steps = 20
-                                    )
                                 }
-                            }
-                            }
                             }
                           }
                         }
@@ -1348,6 +1337,18 @@ fun SettingsScreen(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                        SectionDivider()
+                        val tintDiff = syncActive && prefs.primary.tintAdaptiveIcons != prefs.secondary.tintAdaptiveIcons
+                        DifferingSettingWrapper(isDiffering = tintDiff) {
+                            SwitchRow(
+                                title = stringResource(R.string.settings_tint_adaptive_icons),
+                                subtitle = stringResource(R.string.settings_tint_adaptive_icons_sub),
+                                checked = screenSettings.tintAdaptiveIcons,
+                                onCheckedChange = { enabled ->
+                                    applySetting(isDiffering = tintDiff) { it.copy(tintAdaptiveIcons = enabled) }
+                                }
+                            )
                         }
                         SectionDivider()
                         DifferingSettingWrapper(isDiffering = shapeDiff) {
@@ -1670,153 +1671,7 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsPage.SYSTEM -> {
-                    var isCheckingUpdates by remember { mutableStateOf(false) }
-
-                    SettingsCard {
-                        Text(stringResource(R.string.settings_section_device), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        var languageMenuExpanded by remember { mutableStateOf(false) }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { languageMenuExpanded = true })
-                                .clickable { languageMenuExpanded = true }.padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(stringResource(R.string.settings_language), modifier = Modifier.weight(1f))
-                            Box {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(prefs.appLanguage.labelRes), color = MaterialTheme.colorScheme.primary)
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                                }
-                                DropdownMenu(expanded = languageMenuExpanded, onDismissRequest = { languageMenuExpanded = false }) {
-                                    com.pocketlauncher.data.AppLanguage.entries.forEach { language ->
-                                        DropdownMenuItem(text = { Text(stringResource(language.labelRes)) }, onClick = {
-                                            languageMenuExpanded = false
-                                            com.pocketlauncher.data.LauncherSettings.setAppLanguage(context, language)
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                        SectionDivider()
-                        var deviceTypeMenuExpanded by remember { mutableStateOf(false) }
-                        Row(modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { deviceTypeMenuExpanded = true })
-                            .clickable { deviceTypeMenuExpanded = true }.padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(stringResource(R.string.settings_device_type), modifier = Modifier.weight(1f))
-                            Box {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(prefs.deviceType.labelRes), color = MaterialTheme.colorScheme.primary)
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                                }
-                                DropdownMenu(expanded = deviceTypeMenuExpanded, onDismissRequest = { deviceTypeMenuExpanded = false }) {
-                                    com.pocketlauncher.data.DeviceType.entries.forEach { type ->
-                                        DropdownMenuItem(text = { Text(stringResource(type.labelRes)) }, onClick = {
-                                            deviceTypeMenuExpanded = false
-                                            com.pocketlauncher.data.LauncherSettings.setDeviceType(context, type)
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                        SectionDivider()
-
-                        Button(
-                            onClick = {
-                                val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                runCatching { context.startActivity(intent) }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsFocusable(
-                                    onActivate = {
-                                        val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        runCatching { context.startActivity(intent) }
-                                    }
-                                )
-                        ) {
-                            Icon(Icons.Rounded.Home, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.settings_choose_default_launcher))
-                        }
-
-                        SectionDivider()
-
-                        var isAccessibilityEnabled by remember {
-                            mutableStateOf(
-                                com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
-                            )
-                        }
-                        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-                        DisposableEffect(lifecycleOwner) {
-                            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                                    isAccessibilityEnabled =
-                                        com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
-                                }
-                            }
-                            lifecycleOwner.lifecycle.addObserver(observer)
-                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsFocusable(
-                                    onActivate = {
-                                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        runCatching { context.startActivity(intent) }
-                                    }
-                                )
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    runCatching { context.startActivity(intent) }
-                                }
-                                .padding(horizontal = 4.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 12.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_accessibility_service),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(if (isDualScreenActive) R.string.settings_accessibility_service_sub else R.string.settings_accessibility_service_sub_single),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = stringResource(
-                                    if (isAccessibilityEnabled) R.string.status_enabled else R.string.status_disabled
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isAccessibilityEnabled) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                }
-                            )
-                        }
-
-                        SectionDivider()
-
-                    }
+                SettingsPage.CONTROLLER -> {
                     if (prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE) SettingsCard {
                         Text(stringResource(R.string.settings_section_controller), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         SwitchRow(
@@ -1842,6 +1697,14 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                DifferingSettingWrapper(isDiffering = syncActive && prefs.primary.contextualGamepadHintsEnabled != prefs.secondary.contextualGamepadHintsEnabled) {
+                                    SwitchRow(
+                                        title = stringResource(R.string.settings_gamepad_hints),
+                                        subtitle = stringResource(R.string.settings_gamepad_hints_sub),
+                                        checked = screenSettings.contextualGamepadHintsEnabled,
+                                        onCheckedChange = { show -> onUpdateScreenSettings(editingSecondary) { it.copy(contextualGamepadHintsEnabled = show) } }
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2093,6 +1956,155 @@ fun SettingsScreen(
                         }
 
                     }
+                }
+
+                SettingsPage.SYSTEM -> {
+                    var isCheckingUpdates by remember { mutableStateOf(false) }
+
+                    SettingsCard {
+                        Text(stringResource(R.string.settings_section_device), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        var languageMenuExpanded by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { languageMenuExpanded = true })
+                                .clickable { languageMenuExpanded = true }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.settings_language), modifier = Modifier.weight(1f))
+                            Box {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(prefs.appLanguage.labelRes), color = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                                }
+                                DropdownMenu(expanded = languageMenuExpanded, onDismissRequest = { languageMenuExpanded = false }) {
+                                    com.pocketlauncher.data.AppLanguage.entries.forEach { language ->
+                                        DropdownMenuItem(text = { Text(stringResource(language.labelRes)) }, onClick = {
+                                            languageMenuExpanded = false
+                                            com.pocketlauncher.data.LauncherSettings.setAppLanguage(context, language)
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                        SectionDivider()
+                        var deviceTypeMenuExpanded by remember { mutableStateOf(false) }
+                        Row(modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { deviceTypeMenuExpanded = true })
+                            .clickable { deviceTypeMenuExpanded = true }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.settings_device_type), modifier = Modifier.weight(1f))
+                            Box {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(prefs.deviceType.labelRes), color = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                                }
+                                DropdownMenu(expanded = deviceTypeMenuExpanded, onDismissRequest = { deviceTypeMenuExpanded = false }) {
+                                    com.pocketlauncher.data.DeviceType.entries.forEach { type ->
+                                        DropdownMenuItem(text = { Text(stringResource(type.labelRes)) }, onClick = {
+                                            deviceTypeMenuExpanded = false
+                                            com.pocketlauncher.data.LauncherSettings.setDeviceType(context, type)
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                        SectionDivider()
+
+                        Button(
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .settingsFocusable(
+                                    onActivate = {
+                                        val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    }
+                                )
+                        ) {
+                            Icon(Icons.Rounded.Home, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_choose_default_launcher))
+                        }
+
+                        SectionDivider()
+
+                        var isAccessibilityEnabled by remember {
+                            mutableStateOf(
+                                com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
+                            )
+                        }
+                        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                        DisposableEffect(lifecycleOwner) {
+                            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                    isAccessibilityEnabled =
+                                        com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
+                                }
+                            }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .settingsFocusable(
+                                    onActivate = {
+                                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    }
+                                )
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_accessibility_service),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(if (isDualScreenActive) R.string.settings_accessibility_service_sub else R.string.settings_accessibility_service_sub_single),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (isAccessibilityEnabled) R.string.status_enabled else R.string.status_disabled
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isAccessibilityEnabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        }
+
+                        SectionDivider()
+
+                    }
                     SettingsCard {
                         Text(stringResource(R.string.settings_section_updates), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         SwitchRow(
@@ -2313,10 +2325,7 @@ fun SettingsScreen(
             content = {
                 Column(
                     modifier = Modifier
-                        .verticalScroll(
-                            rememberScrollState(),
-                            enabled = draggingCategory == null
-                        ),
+                        .fadingVerticalScroll(enabled = draggingCategory == null),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                         localOrder.forEach { category ->
@@ -2595,7 +2604,7 @@ fun SettingsScreen(
             },
             content = {
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fadingVerticalScroll(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     legendPairs.forEach { (keyText, descText) ->

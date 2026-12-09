@@ -1,5 +1,7 @@
 package com.pocketlauncher.ui.components
 
+import com.pocketlauncher.ui.components.fadingVerticalScroll
+import com.pocketlauncher.ui.components.verticalFade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,7 +103,7 @@ fun ShortcutPopupMenu(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .fadingVerticalScroll()
             ) {
                 // Header: App Name + Info (i) icon
                 Row(
@@ -379,7 +381,7 @@ fun DrawerAppPopupMenu(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .fadingVerticalScroll()
             ) {
                 Row(
                     modifier = Modifier
@@ -605,7 +607,7 @@ fun WidgetPopupMenu(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .fadingVerticalScroll()
             ) {
                 Row(
                     modifier = Modifier
@@ -660,6 +662,7 @@ fun WidgetPopupMenu(
 fun AppPairPopupMenu(
     pairLabel: String,
     lockLayout: Boolean = false,
+    onEditPair: (() -> Unit)? = null,
     onRemovePair: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -694,6 +697,11 @@ fun AppPairPopupMenu(
                 if (!lockLayout) {
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                    if (onEditPair != null) MenuActionRow(
+                        icon = Icons.Rounded.Edit, label = stringResource(R.string.app_pair_edit_title),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = { onDismiss(); onEditPair() }
                     )
                     MenuActionRow(
                         icon = Icons.Rounded.DeleteOutline,

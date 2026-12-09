@@ -1,4 +1,31 @@
 <resources>
+    <string name="edit_move_begin">Mover selección</string>
+    <string name="edit_move_confirm">Colocar selección</string>
+    <string name="edit_move_cancel">Cancelar movimiento</string>
+    <string name="edit_move_opposite">Mover a la otra pantalla</string>
+    <string name="settings_gamepad_hints">Indicaciones contextuales del mando</string>
+    <string name="settings_gamepad_hints_sub">Mostrar las acciones disponibles al usar el mando</string>
+    <string name="gamepad_hint_navigate">Navegar</string>
+    <string name="gamepad_hint_adjust">Navegar / ajustar</string>
+    <string name="gamepad_hint_open">Abrir</string>
+    <string name="gamepad_hint_select">Seleccionar</string>
+    <string name="gamepad_hint_back">Atrás</string>
+    <string name="gamepad_hint_menu">Opciones</string>
+    <string name="gamepad_hint_edit">Editar</string>
+    <string name="gamepad_hint_settings">Ajustes</string>
+    <string name="gamepad_hint_drawer">Apps</string>
+    <string name="gamepad_hint_opposite">Otra pantalla</string>
+    <string name="gamepad_hint_previous_page">Página anterior</string>
+    <string name="gamepad_hint_next_page">Página siguiente</string>
+    <string name="gamepad_hint_first_page">Primera página</string>
+    <string name="gamepad_hint_last_page">Última página</string>
+    <string name="gamepad_hint_previous_category">Categoría anterior</string>
+    <string name="gamepad_hint_next_category">Categoría siguiente</string>
+    <string name="gamepad_hint_first_item">Primer elemento</string>
+    <string name="gamepad_hint_last_item">Último elemento</string>
+    <string name="gamepad_hint_opposite_settings">Ajustes en otra pantalla</string>
+    <string name="gamepad_hint_opposite_apps">Apps en otra pantalla</string>
+    <string name="gamepad_hint_quick_launch">Inicio rápido</string>
     <string name="settings_language">Idioma</string>
     <string name="language_system">Predeterminado del sistema</string>
     <string name="language_english">Inglés</string>
@@ -83,9 +110,7 @@
     <string name="dock_add_title">Añadir al Dock</string>
 
     <!-- Cajón y selector de widgets -->
-    <string name="search_apps_placeholder">Buscar apps</string>
     <string name="drawer_empty_category">Sin aplicaciones en esta categoría</string>
-    <string name="search_widgets_placeholder">Buscar widgets</string>
 
     <!-- Menús contextuales y diálogos -->
     <string name="menu_open_top_screen">Abrir arriba</string>
@@ -144,7 +169,6 @@
     <string name="settings_show_labels_sub">Etiquetas debajo de cada acceso directo</string>
     <string name="settings_show_dock">Mostrar Dock</string>
     <string name="settings_show_dock_sub">Barra rápida persistente estilo Pixel</string>
-    <string name="settings_search_position">Posición de la barra de búsqueda</string>
     <string name="settings_icon_same_home">Igual que en la pantalla de inicio</string>
     <string name="settings_icon_same_home_sub">Usar el tamaño de iconos configurado en la pantalla de inicio</string>
     <string name="settings_dock_style">Estilo del dock</string>
@@ -205,6 +229,8 @@
     <string name="settings_section_visibility">Aplicaciones</string>
     <string name="settings_section_device">Dispositivo</string>
     <string name="settings_section_controller">Mando</string>
+    <string name="settings_controller_navigation_title">Navegación con mando</string>
+    <string name="settings_controller_navigation_subtitle">Configura la navegación y las indicaciones del mando</string>
     <string name="settings_section_updates">Actualizaciones y copia de seguridad</string>
     <string name="settings_max_blur">Desenfoque máximo del fondo</string>
     <string name="settings_drawer_transparency">Transparencia del fondo de los paneles</string>
@@ -380,4 +406,15 @@
     <string name="drop_zone_move_to_bottom">Mover a pantalla inferior</string>
     <string name="drop_zone_move_to_top">Mover a pantalla superior</string>
     <string name="screens_full_message">Pantallas completas</string>
+    <string name="settings_tint_adaptive_icons">Aplicar color a iconos adaptativos</string>
+    <string name="settings_tint_adaptive_icons_sub">Aplicar los colores del tema a los iconos adaptativos de las aplicaciones</string>
+    <string name="search_apps_placeholder">Buscar apps</string>
+    <string name="search_widgets_placeholder">Buscar widgets</string>
+    <string name="settings_search_position">Posición de la barra de búsqueda</string>
+    <string name="app_pair_edit_title">Editar pareja de aplicaciones</string>
+    <string name="app_pair_swap">Intercambiar pantallas</string>
+    <string name="app_pair_missing_app">Aplicación no disponible: elige otra</string>
+    <string name="app_pair_missing_message">Una aplicación de esta pareja no está disponible. Edita la pareja para sustituirla.</string>
+    <string name="smart_folder_add">Carpeta inteligente</string>
+    <string name="smart_folder_choose_category">Elige una categoría</string>
 </resources>

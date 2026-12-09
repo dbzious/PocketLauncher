@@ -7,6 +7,8 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.pocketlauncher.R
 import com.pocketlauncher.data.LauncherSettings
 import kotlin.math.abs
@@ -113,7 +115,25 @@ fun defaultGamepadLongBindings(): Map<GamepadButton, GamepadCommand> = mapOf(
 
 class GamepadDispatcher {
     var handler: ((GamepadAction) -> Boolean)? = null
+    var usingGamepad by androidx.compose.runtime.mutableStateOf(false)
+    var hints by androidx.compose.runtime.mutableStateOf<List<GamepadHint>>(emptyList())
+    var hintBounds by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+    var hintScrollable by androidx.compose.runtime.mutableStateOf(false)
+    var hintStickX by androidx.compose.runtime.mutableFloatStateOf(0f)
+
+    fun handleHintStick(event: MotionEvent): Boolean {
+        if (event.action != MotionEvent.ACTION_MOVE ||
+            event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) return false
+        if (!usingGamepad || !hintScrollable) { hintStickX = 0f; return false }
+        val z = event.getAxisValue(MotionEvent.AXIS_Z)
+        val rx = event.getAxisValue(MotionEvent.AXIS_RX)
+        val x = if (kotlin.math.abs(z) >= kotlin.math.abs(rx)) z else rx
+        hintStickX = if (kotlin.math.abs(x) > .22f) x.coerceIn(-1f, 1f) else 0f
+        return hintStickX != 0f
+    }
 }
+
+data class GamepadHint(val action: GamepadAction, @StringRes val labelRes: Int)
 
 object GamepadInputCapture {
     @Volatile

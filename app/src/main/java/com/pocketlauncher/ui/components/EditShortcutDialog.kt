@@ -1,5 +1,6 @@
 package com.pocketlauncher.ui.components
 
+import com.pocketlauncher.ui.components.verticalFade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -500,6 +501,7 @@ fun EditShortcutDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier
+                                .verticalFade(gridState)
                                 .fillMaxWidth()
                                 .weight(1f)
                                 .clip(RoundedCornerShape(16.dp))

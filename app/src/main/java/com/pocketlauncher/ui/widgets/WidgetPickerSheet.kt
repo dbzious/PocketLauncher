@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import com.pocketlauncher.ui.components.FadingLazyColumn as LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -97,7 +97,7 @@ fun WidgetPickerSheet(
     val view = LocalView.current
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
-    val dismissThresholdPx = with(density) { 72.dp.toPx() }
+    val dismissThresholdPx = with(density) { 160.dp.toPx() }
     val maxBlurFadePx = with(density) { 260.dp.toPx() }
     val pullAnim = remember { Animatable(0f) }
 
@@ -160,7 +160,7 @@ fun WidgetPickerSheet(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (pullAnim.value > 0f) {
-                    if (pullAnim.value > dismissThresholdPx || available.y > 1200f) {
+                    if (pullAnim.value > dismissThresholdPx) {
                         onDismiss()
                     } else {
                         pullAnim.animateTo(0f)

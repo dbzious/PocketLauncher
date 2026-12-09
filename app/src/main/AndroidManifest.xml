@@ -20,6 +20,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:windowSoftInputMode="adjustNothing"
             android:autoRemoveFromRecents="true"
             android:clearTaskOnLaunch="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
@@ -38,6 +39,7 @@
 
         <activity
             android:name=".SecondaryActivity"
+            android:windowSoftInputMode="adjustNothing"
             android:autoRemoveFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:excludeFromRecents="true"
