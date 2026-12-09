@@ -16,6 +16,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -34,6 +35,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -214,7 +219,10 @@ fun LauncherScreen(
         }
     }
 
-    val screenSettings = prefs.forScreen(isSecondaryScreen)
+    val storedScreenSettings = prefs.forScreen(isSecondaryScreen)
+    val screenSettings = if (storedScreenSettings.tintAdaptiveIcons) {
+        storedScreenSettings.copy(iconPackPackage = IconPackManager.tintKey(storedScreenSettings.iconPackPackage))
+    } else storedScreenSettings
     val materialBgColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
     val materialTintColor = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
 
@@ -226,6 +234,16 @@ fun LauncherScreen(
             materialBgColor = materialBgColor,
             materialTintColor = materialTintColor
         )
+    }
+
+    val resolvedHomeItems = remember(homeItems, apps) {
+        homeItems.map { item ->
+            if (item is HomeItem.Folder && item.smartCategory != null) {
+                val category = com.pocketlauncher.data.AppCategory.entries.firstOrNull { it.name == item.smartCategory }
+                val members = if (category == null) emptyList() else com.pocketlauncher.data.SmartFolderContents.resolve(apps, category, item.smartOrder)
+                item.copy(items = members.map { com.pocketlauncher.data.FolderItemRef(it.packageName, it.activityName, it.label) })
+            } else item
+        }
     }
 
     val drawerApps = remember(apps, screenSettings.showSystemApps) {
@@ -460,10 +478,46 @@ fun LauncherScreen(
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "home_blur"
     )
+    val showGamepadHints = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
+        prefs.gamepadNavigationEnabled && prefs.contextualGamepadHintsEnabled && gamepadDispatcher?.usingGamepad == true && !isPreviewMode
+    val reserveGamepadHints = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
+        prefs.contextualGamepadHintsEnabled && !isPreviewMode
+    val legendBottomInset = if (reserveGamepadHints) 40.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    val homeLegendBottomInset = if (reserveGamepadHints) 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    val dialogHints = listOf(
+        com.pocketlauncher.input.GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
+        com.pocketlauncher.input.GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
+        com.pocketlauncher.input.GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back)
+    )
+    val contextualHints = when {
+        (!isSecondaryScreen && pendingUpdate != null) || showWidgetPicker || drawerMenuTarget != null -> dialogHints
+        showSettings -> settingsGamepadDispatcher.hints
+        showDrawer -> drawerGamepadDispatcher.hints
+        else -> homeGamepadDispatcher.hints
+    }
+    val activeHints = buildList {
+        addAll(contextualHints)
+        if (!showSettings && !showDrawer && !showWidgetPicker && contextualHints.any { it.action == GamepadAction.TOGGLE_DRAWER }) {
+            if (horizontalPagerState.currentPage > 0) {
+                add(com.pocketlauncher.input.GamepadHint(GamepadAction.PREV_PAGE, R.string.gamepad_hint_previous_page))
+                if (horizontalPagerState.currentPage > 1) add(com.pocketlauncher.input.GamepadHint(GamepadAction.FIRST_PAGE, R.string.gamepad_hint_first_page))
+            }
+            if (horizontalPagerState.currentPage < pageCount - 1) {
+                add(com.pocketlauncher.input.GamepadHint(GamepadAction.NEXT_PAGE, R.string.gamepad_hint_next_page))
+                if (horizontalPagerState.currentPage < pageCount - 2) add(com.pocketlauncher.input.GamepadHint(GamepadAction.LAST_PAGE, R.string.gamepad_hint_last_page))
+            }
+        }
+        if (isDualScreenActive) {
+            add(com.pocketlauncher.input.GamepadHint(GamepadAction.OPPOSITE_SETTINGS, R.string.gamepad_hint_opposite_settings))
+            add(com.pocketlauncher.input.GamepadHint(GamepadAction.OPPOSITE_DRAWER, R.string.gamepad_hint_opposite_apps))
+        }
+    }
     Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
 
         HomeScreen(
             modifier = Modifier
+                .padding(bottom = homeLegendBottomInset)
                 .then(
                     if (homeAlpha < 1f) {
                         Modifier.graphicsLayer { alpha = homeAlpha }
@@ -479,7 +533,7 @@ fun LauncherScreen(
                     }
                 ),
             apps = apps,
-            homeItems = homeItems,
+            homeItems = resolvedHomeItems,
             dockItems = dockItems,
             pageCount = pageCount,
             pagerState = horizontalPagerState,
@@ -556,8 +610,20 @@ fun LauncherScreen(
             onResizeWidgetBounds = onResizeWidgetBounds,
             onCreateFolder = onCreateFolder,
             onAddToFolder = onAddToFolder,
-            onExtractFromFolder = onExtractFromFolder,
-            onReorderFolderItem = onReorderFolderItem,
+            onExtractFromFolder = { folderId, index, page, col, row ->
+                val folder = resolvedHomeItems.filterIsInstance<HomeItem.Folder>().firstOrNull { it.id == folderId }
+                if (folder?.smartCategory != null) {
+                    folder.items.getOrNull(index)?.let { ref -> apps.firstOrNull { it.componentKey == ref.componentKey }?.let { onDropAppAt(it, page, col, row) } }
+                } else onExtractFromFolder(folderId, index, page, col, row)
+            },
+            onReorderFolderItem = { folderId, from, to ->
+                val folder = resolvedHomeItems.filterIsInstance<HomeItem.Folder>().firstOrNull { it.id == folderId }
+                if (folder?.smartCategory != null && from in folder.items.indices && to in folder.items.indices && from != to) {
+                    val order = folder.items.map { it.componentKey }.toMutableList()
+                    order.add(to, order.removeAt(from))
+                    HomeGridRepository.setSmartFolderOrder(context, homeScreenKey, folderId, order)
+                } else onReorderFolderItem(folderId, from, to)
+            },
             onRenameFolder = onRenameFolder,
             onUpdateShortcutCustomization = onUpdateShortcutCustomization,
             onRemoveItem = onRemoveItem,
@@ -588,12 +654,13 @@ fun LauncherScreen(
                 ExitTransition.None
             } else {
                 slideOutVertically(
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    animationSpec = tween(260, easing = FastOutLinearInEasing),
                     targetOffsetY = { it }
-                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+                )
             }
         ) {
             AppDrawerScreen(
+                gamepadHintBottomInset = legendBottomInset,
                 apps = drawerApps,
                 isPhone = prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE,
                 drawerTransparency = screenSettings.drawerTransparency,
@@ -602,6 +669,7 @@ fun LauncherScreen(
                 recentComponents = prefs.recentComponents,
                 isDualScreenActive = isDualScreenActive,
                 isDraggingAppOut = externalDraggedApp != null || drawerClosedByDrag,
+                isClosing = !showDrawer || showSettings,
                 onLaunchApp = { app ->
                     com.pocketlauncher.audio.SoundEffectManager.playConfirm()
                     onLaunchOnDisplay(app, null)
@@ -666,9 +734,9 @@ fun LauncherScreen(
                 ExitTransition.None
             } else {
                 slideOutVertically(
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    animationSpec = tween(260, easing = FastOutLinearInEasing),
                     targetOffsetY = { it }
-                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+                )
             }
         ) {
             WidgetPickerSheet(
@@ -716,11 +784,12 @@ fun LauncherScreen(
                 initialOffsetY = { it }
             ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
             exit = slideOutVertically(
-                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                animationSpec = tween(260, easing = FastOutLinearInEasing),
                 targetOffsetY = { it }
-            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+            )
         ) {
             SettingsScreen(
+                gamepadHintBottomInset = legendBottomInset,
                 apps = apps,
                 prefs = prefs,
                 displayState = displayState,
@@ -1004,6 +1073,11 @@ fun LauncherScreen(
                     }
                 }
             )
+        }
+    }
+        AnimatedVisibility(visible = showGamepadHints, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            enter = fadeIn(), exit = fadeOut()) {
+            com.pocketlauncher.ui.components.GamepadHints(activeHints, prefs, gamepadDispatcher, screenSettings.drawerTransparency)
         }
     }
 }

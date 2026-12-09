@@ -83,6 +83,8 @@ private data class AppFilterData(
 
 object IconPackManager {
     const val STOCK_PACK_SENTINEL = "__stock__"
+    private const val TINT_PREFIX = "__adaptive_tint__:"
+    fun tintKey(iconPackPackage: String?): String = TINT_PREFIX + (iconPackPackage ?: "")
     private const val ICON_SIZE_PX = 112
 
     private val iconPackIntentActions = listOf(
@@ -143,7 +145,7 @@ object IconPackManager {
     }
 
     private fun cacheKey(iconPackPackage: String, materialBgColor: Int): String =
-        "$iconPackPackage#$materialBgColor"
+        "$iconPackPackage#v4#$materialBgColor"
 
     private fun putCachedPack(key: String, icons: Map<String, ImageBitmap>) {
         loadedPackIcons[key] = icons
@@ -199,18 +201,22 @@ object IconPackManager {
 
             withContext(Dispatchers.IO) {
                 val pm = context.packageManager
-                val res = runCatching { pm.getResourcesForApplication(iconPackPackage) }.getOrNull()
-                    ?: return@withContext
-
-                val filterData = parseAppFilter(res, iconPackPackage)
+                val tintAdaptive = iconPackPackage.startsWith(TINT_PREFIX)
+                val actualPack = if (tintAdaptive) iconPackPackage.removePrefix(TINT_PREFIX) else iconPackPackage
+                val res = actualPack.takeIf { it.isNotBlank() }?.let {
+                    runCatching { pm.getResourcesForApplication(it) }.getOrNull()
+                }
+                if (res == null && actualPack.isNotBlank()) return@withContext
+                val filterData = if (res != null) parseAppFilter(res, actualPack)
+                    else AppFilterData(emptyMap(), emptyMap(), emptyList(), emptyList(), emptyList(), 1f)
                 val backBitmaps = filterData.iconBacks.mapNotNull {
-                    loadBitmapFromPack(res, iconPackPackage, it)
+                    res?.let { resources -> loadBitmapFromPack(resources, actualPack, it) }
                 }
                 val maskBitmap = filterData.iconMasks.firstNotNullOfOrNull {
-                    loadBitmapFromPack(res, iconPackPackage, it)
+                    res?.let { resources -> loadBitmapFromPack(resources, actualPack, it) }
                 }
                 val uponBitmap = filterData.iconUpons.firstNotNullOfOrNull {
-                    loadBitmapFromPack(res, iconPackPackage, it)
+                    res?.let { resources -> loadBitmapFromPack(resources, actualPack, it) }
                 }
                 val hasMasking = backBitmaps.isNotEmpty() || maskBitmap != null || uponBitmap != null
 
@@ -232,8 +238,8 @@ object IconPackManager {
                         ?: filterData.packages[app.packageName]
                         ?: filterData.packages[app.packageName.lowercase()]
 
-                    val themed = if (drawableName != null) {
-                        loadBitmapFromPack(res, iconPackPackage, drawableName)
+                    val themed = if (drawableName != null && res != null) {
+                        loadBitmapFromPack(res, actualPack, drawableName)
                     } else {
                         null
                     }
@@ -254,26 +260,22 @@ object IconPackManager {
                     val baseBitmap = app.icon?.asAndroidBitmap() ?: continue
                     val adapted = if (hasMasking) {
                         val back = if (backBitmaps.isNotEmpty()) {
-                            backBitmaps[abs(app.packageName.hashCode()) % backBitmaps.size]
-                        } else {
-                            null
-                        }
+                            backBitmaps[(app.packageName.hashCode() and Int.MAX_VALUE) % backBitmaps.size]
+                        } else null
                         composePackMaskedIcon(
                             base = baseBitmap,
                             back = back,
                             mask = maskBitmap,
                             upon = uponBitmap,
                             scaleFactor = filterData.scaleFactor,
-                            tintColor = materialTintColor
+                            tintColor = if (tintAdaptive) materialTintColor else null
                         )
                     } else {
                         composeAdaptiveFallback(
-                            pm = pm,
-                            app = app,
-                            base = baseBitmap,
-                            style = detectedStyle,
-                            materialBgColor = materialBgColor,
-                            materialTintColor = materialTintColor
+                            pm, app, baseBitmap,
+                            if (actualPack.isBlank()) PackStyle(PackShape.CIRCLE, null, null) else detectedStyle,
+                            materialBgColor, materialTintColor,
+                            applyTint = tintAdaptive
                         )
                     }
                     resolved[app.componentKey] = adapted.asImageBitmap()
@@ -573,7 +575,8 @@ object IconPackManager {
         base: Bitmap,
         style: PackStyle,
         materialBgColor: Int,
-        materialTintColor: Int
+        materialTintColor: Int,
+        applyTint: Boolean = true
     ): Bitmap {
         val result = Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
@@ -585,10 +588,12 @@ object IconPackManager {
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
         canvas.drawRect(0f, 0f, ICON_SIZE_PX.toFloat(), ICON_SIZE_PX.toFloat(), bgPaint)
 
-        val appDrawable = runCatching { pm.getApplicationIcon(app.packageName) }.getOrNull()
+        val appDrawable = runCatching {
+            pm.getActivityIcon(android.content.ComponentName(app.packageName, app.activityName))
+        }.getOrElse { runCatching { pm.getApplicationIcon(app.packageName) }.getOrNull() }
 
         // 1. Android 13+ native monochrome adaptive layer
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        if (applyTint && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             appDrawable is AdaptiveIconDrawable &&
             appDrawable.monochrome != null
         ) {
@@ -605,7 +610,7 @@ object IconPackManager {
             val fg = appDrawable.foreground!!
             val fgBitmap = drawableToBitmap(fg)
             val tintedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = createMonochromeTintFilter(tintColor)
+                if (applyTint) colorFilter = createMonochromeTintFilter(tintColor)
             }
             val inset = -ICON_SIZE_PX * 0.10f
             canvas.drawBitmap(
@@ -619,7 +624,7 @@ object IconPackManager {
 
         // 3. Legacy icon fallback: grayscale + Material/Pack tint inside the themed plate
         val tintedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = createMonochromeTintFilter(tintColor)
+            if (applyTint) colorFilter = createMonochromeTintFilter(tintColor)
         }
         val inset = ICON_SIZE_PX * 0.16f
         canvas.drawBitmap(
@@ -673,14 +678,14 @@ object IconPackManager {
         mask: Bitmap?,
         upon: Bitmap?,
         scaleFactor: Float,
-        tintColor: Int
+        tintColor: Int?
     ): Bitmap {
         val result = Bitmap.createBitmap(ICON_SIZE_PX, ICON_SIZE_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         val fullRect = Rect(0, 0, ICON_SIZE_PX, ICON_SIZE_PX)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val tintedIconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = createMonochromeTintFilter(tintColor)
+            colorFilter = tintColor?.let { createMonochromeTintFilter(it) }
         }
 
         if (back != null) {

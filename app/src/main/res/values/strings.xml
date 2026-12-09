@@ -1,4 +1,27 @@
 <resources>
+    <string name="settings_gamepad_hints">Contextual button hints</string>
+    <string name="settings_gamepad_hints_sub">Show available controller actions while using a gamepad</string>
+    <string name="gamepad_hint_navigate">Navigate</string>
+    <string name="gamepad_hint_adjust">Navigate / adjust</string>
+    <string name="gamepad_hint_open">Open</string>
+    <string name="gamepad_hint_select">Select</string>
+    <string name="gamepad_hint_back">Back</string>
+    <string name="gamepad_hint_menu">Options</string>
+    <string name="gamepad_hint_edit">Edit</string>
+    <string name="gamepad_hint_settings">Settings</string>
+    <string name="gamepad_hint_drawer">Apps</string>
+    <string name="gamepad_hint_opposite">Other screen</string>
+    <string name="gamepad_hint_previous_page">Previous page</string>
+    <string name="gamepad_hint_next_page">Next page</string>
+    <string name="gamepad_hint_first_page">First page</string>
+    <string name="gamepad_hint_last_page">Last page</string>
+    <string name="gamepad_hint_previous_category">Previous category</string>
+    <string name="gamepad_hint_next_category">Next category</string>
+    <string name="gamepad_hint_first_item">First item</string>
+    <string name="gamepad_hint_last_item">Last item</string>
+    <string name="gamepad_hint_opposite_settings">Other screen settings</string>
+    <string name="gamepad_hint_opposite_apps">Other screen apps</string>
+    <string name="gamepad_hint_quick_launch">Quick launch</string>
     <string name="settings_language">Language</string>
     <string name="language_system">System default</string>
     <string name="language_english">English</string>
@@ -83,9 +106,7 @@
     <string name="dock_add_title">Add to Dock</string>
 
     <!-- Drawer & Widget picker -->
-    <string name="search_apps_placeholder">Search apps</string>
     <string name="drawer_empty_category">No apps in this category</string>
-    <string name="search_widgets_placeholder">Search widgets</string>
 
     <!-- Context menus & dialogs -->
     <string name="menu_open_top_screen">Open on top screen</string>
@@ -144,7 +165,6 @@
     <string name="settings_show_labels_sub">Labels below each shortcut</string>
     <string name="settings_show_dock">Show Dock</string>
     <string name="settings_show_dock_sub">Persistent Pixel-style quick bar</string>
-    <string name="settings_search_position">Search bar position</string>
     <string name="settings_icon_same_home">Same as Home screen</string>
     <string name="settings_icon_same_home_sub">Use the icon size configured for the Home screen</string>
     <string name="settings_dock_style">Dock style</string>
@@ -380,4 +400,15 @@
     <string name="drop_zone_move_to_bottom">Move to bottom screen</string>
     <string name="drop_zone_move_to_top">Move to top screen</string>
     <string name="screens_full_message">All screens are full</string>
+    <string name="settings_tint_adaptive_icons">Tint adaptive icons</string>
+    <string name="settings_tint_adaptive_icons_sub">Apply theme colors to adaptive app icons</string>
+    <string name="search_apps_placeholder">Search apps</string>
+    <string name="search_widgets_placeholder">Search widgets</string>
+    <string name="settings_search_position">Search bar position</string>
+    <string name="app_pair_edit_title">Edit app pair</string>
+    <string name="app_pair_swap">Swap screens</string>
+    <string name="app_pair_missing_app">App unavailable — choose a replacement</string>
+    <string name="app_pair_missing_message">An app in this pair is unavailable. Edit the pair to replace it.</string>
+    <string name="smart_folder_add">Smart folder</string>
+    <string name="smart_folder_choose_category">Choose a category</string>
 </resources>

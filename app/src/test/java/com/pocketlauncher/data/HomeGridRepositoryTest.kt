@@ -86,4 +86,40 @@ class HomeGridRepositoryTest {
         assertEquals("folder", HomeGridRepository.findMergeTargetAt(items, "moving", 0, 2, 2)?.id)
         assertNull(HomeGridRepository.findMergeTargetAt(items, "folder", 0, 2, 2))
     }
+
+    @Test fun destinationColumnsStayNearPreferredColumn() {
+        assertEquals(listOf(4, 3, 5, 2, 1, 0), HomeGridRepository.orderedDestinationColumns(5, 4))
+        assertEquals(listOf(0, 1, 2), HomeGridRepository.orderedDestinationColumns(2, null))
+    }
+
+    @Test fun firstPageCannotBeRemoved() {
+        assertFalse(HomeGridRepository.canRemovePage(0, 3))
+        assertTrue(HomeGridRepository.canRemovePage(1, 3))
+        assertTrue(HomeGridRepository.canRemovePage(2, 3))
+        assertFalse(HomeGridRepository.canRemovePage(3, 3))
+        assertFalse(HomeGridRepository.canRemovePage(-1, 3))
+    }
+
+    @Test fun folderDisplacesShortcutIntoVacatedCell() {
+        val folder = HomeItem.Folder(id = "folder", title = "Folder", items = emptyList(), col = 0, row = 0)
+        val app = shortcut("app", 1, 0)
+        assertEquals("app" to (0 to 0), HomeGridRepository.displacedItemForItem(listOf(folder, app), folder.id, 0, 1, 0, GridConfig(2, 1)))
+    }
+
+    @Test fun shortcutMergesWithNormalFolderButDisplacesSmartFolder() {
+        val moving = shortcut("moving", 0, 0)
+        val folder = HomeItem.Folder(id = "folder", title = "Folder", items = emptyList(), col = 1, row = 0)
+        val smartFolder = folder.copy(id = "smart", smartCategory = "GAMES")
+        assertNull(HomeGridRepository.displacedItemForItem(listOf(moving, folder), moving.id, 0, 1, 0, GridConfig(2, 1)))
+        assertEquals(folder.id, HomeGridRepository.findMergeTargetAt(listOf(moving, folder), moving.id, 0, 1, 0)?.id)
+        assertEquals("smart" to (0 to 0), HomeGridRepository.displacedItemForItem(listOf(moving, smartFolder), moving.id, 0, 1, 0, GridConfig(2, 1)))
+        assertNull(HomeGridRepository.findMergeTargetAt(listOf(moving, smartFolder), moving.id, 0, 1, 0))
+        assertNull(HomeGridRepository.displacedItemForItem(listOf(moving, shortcut("other", 1, 0)), moving.id, 0, 1, 0, GridConfig(2, 1)))
+    }
+
+    @Test fun pairCannotDisplaceWidgetWhenNoRectangleFits() {
+        val pair = HomeItem.AppPair(id = "pair", topPackageName = "a", topActivityName = "A", bottomPackageName = "b", bottomActivityName = "B", label = "Pair", col = 0, row = 0)
+        val target = widget(col = 1, row = 0, width = 2, height = 2)
+        assertNull(HomeGridRepository.displacedItemForItem(listOf(pair, target), pair.id, 0, 1, 0, GridConfig(3, 2)))
+    }
 }

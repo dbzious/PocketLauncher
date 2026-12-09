@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import com.pocketlauncher.ui.components.FadingLazyColumn as LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material3.IconButton
+import com.pocketlauncher.data.HomeItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -241,13 +244,16 @@ fun CreateAppPairDialog(
     iconPackPackage: String?,
     materialBgColor: Int,
     packVersion: Int,
+    initialPair: HomeItem.AppPair? = null,
     onConfirm: (topApp: AppInfo, bottomApp: AppInfo, label: String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var topApp by remember { mutableStateOf<AppInfo?>(null) }
-    var bottomApp by remember { mutableStateOf<AppInfo?>(null) }
-    var pickingSlot by remember { mutableIntStateOf(0) } // 0=top, 1=bottom, -1=none
-    var pairName by remember { mutableStateOf("") }
+    var topKey by remember(initialPair?.id) { mutableStateOf(initialPair?.topComponentKey) }
+    var bottomKey by remember(initialPair?.id) { mutableStateOf(initialPair?.bottomComponentKey) }
+    val topApp = apps.firstOrNull { it.componentKey == topKey }
+    val bottomApp = apps.firstOrNull { it.componentKey == bottomKey }
+    var pickingSlot by remember(initialPair?.id) { mutableIntStateOf(if (topKey != null && topApp != null) 1 else 0) }
+    var pairName by remember(initialPair?.id) { mutableStateOf(initialPair?.label.orEmpty()) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(Unit) {
@@ -260,7 +266,7 @@ fun CreateAppPairDialog(
         maxHeight = 560.dp,
         title = {
             Text(
-                text = stringResource(R.string.app_pair_create_title),
+                text = stringResource(if (initialPair == null) R.string.app_pair_create_title else R.string.app_pair_edit_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -292,16 +298,21 @@ fun CreateAppPairDialog(
                         title = stringResource(R.string.settings_top_screen),
                         app = topApp,
                         selected = pickingSlot == 0,
+                        missing = topKey != null && topApp == null,
                         iconPackPackage = iconPackPackage,
                         materialBgColor = materialBgColor,
                         packVersion = packVersion,
                         onClick = { pickingSlot = 0 },
                         modifier = Modifier.weight(1f)
                     )
+                    IconButton(onClick = { val previous = topKey; topKey = bottomKey; bottomKey = previous; pickingSlot = 1 - pickingSlot }) {
+                        Icon(Icons.Rounded.SwapVert, contentDescription = stringResource(R.string.app_pair_swap))
+                    }
                     AppPairSlotChip(
                         title = stringResource(R.string.settings_bottom_screen),
                         app = bottomApp,
                         selected = pickingSlot == 1,
+                        missing = bottomKey != null && bottomApp == null,
                         iconPackPackage = iconPackPackage,
                         materialBgColor = materialBgColor,
                         packVersion = packVersion,
@@ -329,10 +340,10 @@ fun CreateAppPairDialog(
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     if (pickingSlot == 0) {
-                                        topApp = app
+                                        topKey = app.componentKey
                                         if (bottomApp == null) pickingSlot = 1
                                     } else {
-                                        bottomApp = app
+                                        bottomKey = app.componentKey
                                     }
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -370,7 +381,7 @@ fun CreateAppPairDialog(
                     onDismiss()
                 }
             ) {
-                Text(stringResource(R.string.action_add))
+                Text(stringResource(if (initialPair == null) R.string.action_add else R.string.action_save))
             }
         }
     )
@@ -381,6 +392,7 @@ private fun AppPairSlotChip(
     title: String,
     app: AppInfo?,
     selected: Boolean,
+    missing: Boolean = false,
     iconPackPackage: String?,
     materialBgColor: Int,
     packVersion: Int,
@@ -417,7 +429,8 @@ private fun AppPairSlotChip(
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    text = app?.label ?: stringResource(R.string.app_pair_pick_app),
+                    text = app?.label ?: stringResource(if (missing) R.string.app_pair_missing_app else R.string.app_pair_pick_app),
+                    color = if (missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

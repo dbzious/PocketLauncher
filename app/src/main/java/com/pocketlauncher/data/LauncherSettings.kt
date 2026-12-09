@@ -68,6 +68,8 @@ data class ScreenSettings(
     val categoryBarPosition: CategoryBarPosition = CategoryBarPosition.LEFT,
     val showSystemApps: Boolean = true,
     val iconPackPackage: String? = null,
+    val tintAdaptiveIcons: Boolean = false,
+
     val folderShape: FolderShape = FolderShape.CIRCLE,
     val dockEnabled: Boolean = false,
     val dockPosition: DockPosition = DockPosition.BOTTOM,
@@ -130,6 +132,7 @@ data class LauncherPrefs(
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val autoCheckUpdates: Boolean = true,
     val gamepadNavigationEnabled: Boolean = true,
+    val contextualGamepadHintsEnabled: Boolean = true,
     val gamepadShortBindings: Map<GamepadButton, GamepadCommand> = defaultGamepadShortBindings(),
     val gamepadLongBindings: Map<GamepadButton, GamepadCommand> = defaultGamepadLongBindings(),
     val swapComboFirst: GamepadButton? = GamepadButton.START,
@@ -174,6 +177,7 @@ object LauncherSettings {
     private const val KEY_DRAWER_TRANSPARENCY = "drawer_transparency"
     private const val KEY_AUTO_UPDATES = "auto_check_updates"
     private const val KEY_GAMEPAD_NAV = "gamepad_nav_enabled"
+    private const val KEY_GAMEPAD_HINTS = "contextual_gamepad_hints"
     private const val KEY_GAMEPAD_SHORT_BINDINGS = "gamepad_short_bindings"
     private const val KEY_GAMEPAD_LONG_BINDINGS = "gamepad_long_bindings"
     private const val KEY_SWAP_COMBO_FIRST = "swap_combo_first"
@@ -256,6 +260,7 @@ object LauncherSettings {
             customThemeColor = sp.getInt(KEY_CUSTOM_THEME_COLOR, 0xFF6750A4.toInt()),
             autoCheckUpdates = autoUpdates,
             gamepadNavigationEnabled = gamepadNav,
+            contextualGamepadHintsEnabled = sp.getBoolean(KEY_GAMEPAD_HINTS, true),
             gamepadShortBindings = shortBindings,
             gamepadLongBindings = longBindings,
             swapComboFirst = swapFirst,
@@ -306,6 +311,8 @@ object LauncherSettings {
             }.getOrDefault(CategoryBarPosition.LEFT),
             showSystemApps = sp.getBoolean("${prefix}_show_system", true),
             iconPackPackage = sp.getString("${prefix}_icon_pack", null),
+            tintAdaptiveIcons = sp.getBoolean("${prefix}_tint_adaptive_icons", false),
+
             folderShape = runCatching {
                 FolderShape.valueOf(sp.getString("${prefix}_folder_shape", FolderShape.CIRCLE.name)!!)
             }.getOrDefault(FolderShape.CIRCLE),
@@ -370,6 +377,7 @@ object LauncherSettings {
             .putString("${prefix}_category_bar_pos", settings.categoryBarPosition.name)
             .putBoolean("${prefix}_show_system", settings.showSystemApps)
             .putString("${prefix}_icon_pack", settings.iconPackPackage)
+            .putBoolean("${prefix}_tint_adaptive_icons", settings.tintAdaptiveIcons)
             .putString("${prefix}_folder_shape", settings.folderShape.name)
             .putBoolean("${prefix}_dock_enabled", settings.dockEnabled)
             .putString("${prefix}_dock_style", settings.dockStyle.name)
@@ -546,6 +554,11 @@ object LauncherSettings {
             .edit()
             .putBoolean(KEY_GAMEPAD_NAV, enabled)
             .apply()
+    }
+
+    fun setContextualGamepadHintsEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(contextualGamepadHintsEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_GAMEPAD_HINTS, enabled).apply()
     }
 
     fun getLastUpdateCheckMs(context: Context): Long {

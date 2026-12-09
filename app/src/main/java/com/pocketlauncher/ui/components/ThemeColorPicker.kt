@@ -1,5 +1,7 @@
 package com.pocketlauncher.ui.components
 
+import com.pocketlauncher.ui.components.fadingVerticalScroll
+import com.pocketlauncher.ui.components.verticalFade
 import android.app.WallpaperManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.rememberScrollState
@@ -61,7 +63,7 @@ fun CustomThemeColorDialog(initialColor: Int, onDismiss: () -> Unit, onApply: (I
     fun setHsv(h: Float = hsv[0], s: Float = hsv[1], v: Float = hsv[2]) = setColor(android.graphics.Color.HSVToColor(floatArrayOf(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))))
     val wallpaper = remember(context) { runCatching { WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull() }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.theme_color_custom_title)) }, text = {
-        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).fadingVerticalScroll(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             var wheelSize by remember { mutableFloatStateOf(1f) }
             fun updateWheel(pos: Offset) {
                 val center = wheelSize / 2f

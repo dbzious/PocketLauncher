@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import com.pocketlauncher.ui.components.FadingLazyColumn as LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -115,6 +116,7 @@ fun AppDrawerScreen(
     recentComponents: List<String> = emptyList(),
     isDualScreenActive: Boolean = false,
     isDraggingAppOut: Boolean = false,
+    isClosing: Boolean = false,
     onLaunchApp: (AppInfo) -> Unit,
     onLaunchOppositeScreen: (AppInfo) -> Unit = {},
     onAppLongClick: (AppInfo, IntRect) -> Unit,
@@ -125,6 +127,7 @@ fun AppDrawerScreen(
     onReorderCategories: (List<AppCategory>) -> Unit = {},
     onOpenDrawerSettings: () -> Unit = {},
     gamepadDispatcher: GamepadDispatcher? = null,
+    gamepadHintBottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     onPullFractionChange: (Float) -> Unit = {},
     onBackToHome: () -> Unit,
     modifier: Modifier = Modifier
@@ -134,14 +137,14 @@ fun AppDrawerScreen(
     val packVersion by IconPackManager.packVersion.collectAsState()
 
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 72.dp.toPx() }
+    val dismissThresholdPx = with(density) { 160.dp.toPx() }
     val maxBlurFadePx = with(density) { 260.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()
     val pullAnim = remember { Animatable(0f) }
     var sheetTouchActive by remember { mutableStateOf(false) }
 
-    LaunchedEffect(sheetTouchActive) {
-        if (!sheetTouchActive) {
+    LaunchedEffect(sheetTouchActive, isClosing) {
+        if (!sheetTouchActive && !isClosing) {
             kotlinx.coroutines.delay(80)
             if (pullAnim.value > 0f) pullAnim.animateTo(0f)
         }
@@ -251,7 +254,7 @@ fun AppDrawerScreen(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (pullAnim.value > 0f) {
-                    if (pullAnim.value > dismissThresholdPx || available.y > 1200f) {
+                    if (pullAnim.value > dismissThresholdPx) {
                         onBackToHome()
                     } else {
                         pullAnim.animateTo(0f)
@@ -268,6 +271,24 @@ fun AppDrawerScreen(
         }
     }
 
+    androidx.compose.runtime.SideEffect {
+        gamepadDispatcher?.hints = buildList {
+            add(com.pocketlauncher.input.GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate))
+            if (filteredApps.isNotEmpty()) {
+                add(com.pocketlauncher.input.GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_open))
+                add(com.pocketlauncher.input.GamepadHint(GamepadAction.CONTEXT_MENU, R.string.gamepad_hint_menu))
+                if (isDualScreenActive) add(com.pocketlauncher.input.GamepadHint(GamepadAction.ACTIVATE_OPPOSITE, R.string.gamepad_hint_opposite))
+                if (focusedIndex > 0) add(com.pocketlauncher.input.GamepadHint(GamepadAction.FIRST_PAGE, R.string.gamepad_hint_first_item))
+                if (focusedIndex < filteredApps.lastIndex) add(com.pocketlauncher.input.GamepadHint(GamepadAction.LAST_PAGE, R.string.gamepad_hint_last_item))
+            }
+            if (screenSettings.showCategories && visibleCategories.isNotEmpty()) {
+                val categoryIndex = visibleCategories.indexOf(selectedCategory).coerceAtLeast(0)
+                if (categoryIndex > 0) add(com.pocketlauncher.input.GamepadHint(GamepadAction.PREV_PAGE, R.string.gamepad_hint_previous_category))
+                if (categoryIndex < visibleCategories.lastIndex) add(com.pocketlauncher.input.GamepadHint(GamepadAction.NEXT_PAGE, R.string.gamepad_hint_next_category))
+            }
+            add(com.pocketlauncher.input.GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back))
+        }
+    }
     gamepadDispatcher?.handler = { action ->
         when (action) {
             GamepadAction.DPAD_LEFT,
@@ -746,6 +767,7 @@ fun AppDrawerScreen(
                         }
 
                         NativeAppGrid(
+                            bottomInset = gamepadHintBottomInset,
                             apps = filteredApps,
                             columns = screenSettings.drawerColumns,
                             edgeScrollbar = isPhone,
@@ -784,6 +806,7 @@ fun AppDrawerScreen(
                     if (!screenSettings.drawerSearchAtBottom) horizontalCategories()
 
                     NativeAppGrid(
+                        bottomInset = gamepadHintBottomInset,
                         apps = filteredApps,
                         columns = screenSettings.drawerColumns,
                         edgeScrollbar = isPhone,
@@ -866,6 +889,7 @@ private fun CategoryItem(
 @Composable
 private fun NativeAppGrid(
     apps: List<AppInfo>,
+    bottomInset: androidx.compose.ui.unit.Dp,
     columns: Int,
     iconSizeDp: Int,
     edgeScrollbar: Boolean,
@@ -891,6 +915,7 @@ private fun NativeAppGrid(
     var lastHandledScrollTick by remember { mutableStateOf(0) }
     var scrollFraction by remember { mutableFloatStateOf(0f) }
     var isScrollable by remember { mutableStateOf(false) }
+    val bottomInsetDecoration = remember { DrawerBottomInsetDecoration() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -911,7 +936,25 @@ private fun NativeAppGrid(
             AndroidView(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clipToBounds(),
+                    .clipToBounds()
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val insetPx = bottomInset.toPx()
+                        if (insetPx > 0f && isScrollable && scrollFraction < .999f) {
+                            val fadeEnd = (size.height - insetPx + 8.dp.toPx()).coerceIn(0f, size.height)
+                            val fadeStart = (fadeEnd - 24.dp.toPx()).coerceAtLeast(0f)
+                            drawRect(
+                                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    0f to androidx.compose.ui.graphics.Color.Black,
+                                    (fadeStart / size.height) to androidx.compose.ui.graphics.Color.Black,
+                                    (fadeEnd / size.height) to androidx.compose.ui.graphics.Color.Transparent,
+                                    1f to androidx.compose.ui.graphics.Color.Transparent
+                                ),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+                            )
+                        }
+                    },
                 factory = { context ->
                     val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
                     val viewDensity = context.resources.displayMetrics.density
@@ -919,6 +962,8 @@ private fun NativeAppGrid(
                         layoutManager = GridLayoutManager(context, columns)
                         setHasFixedSize(true)
                         setItemViewCacheSize(36)
+                        itemAnimator = null
+                        addItemDecoration(bottomInsetDecoration)
                         overScrollMode = RecyclerView.OVER_SCROLL_IF_CONTENT_SCROLLS
                         isVerticalFadingEdgeEnabled = true
                         setFadingEdgeLength((24 * viewDensity).toInt())
@@ -1057,6 +1102,11 @@ private fun NativeAppGrid(
                     if (lm != null && lm.spanCount != columns) {
                         lm.spanCount = columns
                     }
+                    val bottomPadding = with(density) { bottomInset.roundToPx() }
+                    if (bottomInsetDecoration.inset != bottomPadding) {
+                        bottomInsetDecoration.inset = bottomPadding
+                        recyclerView.invalidateItemDecorations()
+                    }
                     (recyclerView.adapter as? AppGridAdapter)?.submitList(
                         apps,
                         labelColor,
@@ -1069,7 +1119,21 @@ private fun NativeAppGrid(
                     )
                     if (scrollRequestTick != lastHandledScrollTick && focusedIndex in apps.indices) {
                         lastHandledScrollTick = scrollRequestTick
-                        recyclerView.smoothScrollToPosition(focusedIndex)
+                        val target = lm?.findViewByPosition(focusedIndex)
+                        recyclerView.stopScroll()
+                        if (target == null) {
+                            recyclerView.smoothScrollToPosition(focusedIndex)
+                        } else {
+                            val fadeMargin = with(density) { 24.dp.roundToPx() }
+                            val top = recyclerView.paddingTop + if (recyclerView.canScrollVertically(-1)) fadeMargin else 0
+                            val bottom = recyclerView.height - bottomPadding - if (recyclerView.canScrollVertically(1)) fadeMargin else 0
+                            val delta = when {
+                                target.top < top -> target.top - top
+                                target.bottom > bottom -> target.bottom - bottom
+                                else -> 0
+                            }
+                            if (delta != 0) recyclerView.smoothScrollBy(0, delta, null, 140)
+                        }
                     }
                     recyclerView.post {
                         val range = recyclerView.computeVerticalScrollRange()
@@ -1105,6 +1169,19 @@ private fun NativeAppGrid(
     }
 }
 
+private class DrawerBottomInsetDecoration : RecyclerView.ItemDecoration() {
+    var inset: Int = 0
+
+    override fun getItemOffsets(outRect: android.graphics.Rect, view: android.view.View, parent: RecyclerView, state: RecyclerView.State) {
+        val count = state.itemCount
+        val columns = (parent.layoutManager as? GridLayoutManager)?.spanCount ?: 1
+        val position = parent.getChildAdapterPosition(view)
+        if (count > 0 && position != RecyclerView.NO_POSITION && position >= ((count - 1) / columns) * columns) {
+            outRect.bottom = inset
+        }
+    }
+}
+
 private class AppGridAdapter(
     private var labelColor: Int,
     private var iconSizeDp: Int,
@@ -1114,6 +1191,7 @@ private class AppGridAdapter(
     private val onClick: (AppInfo) -> Unit,
     private val onLongClick: (AppInfo, IntRect) -> Unit
 ) : RecyclerView.Adapter<AppGridAdapter.AppViewHolder>() {
+    private val focusPayload = Any()
 
     private var items: List<AppInfo> = emptyList()
     private var focusedIndex: Int = -1
@@ -1147,8 +1225,8 @@ private class AppGridAdapter(
             if (focusedIndex == newFocusedIndex) return
             val oldFocused = focusedIndex
             focusedIndex = newFocusedIndex
-            if (oldFocused in items.indices) notifyItemChanged(oldFocused)
-            if (newFocusedIndex in items.indices) notifyItemChanged(newFocusedIndex)
+            if (oldFocused in items.indices) notifyItemChanged(oldFocused, focusPayload)
+            if (newFocusedIndex in items.indices) notifyItemChanged(newFocusedIndex, focusPayload)
             return
         }
 
@@ -1214,6 +1292,14 @@ private class AppGridAdapter(
         return AppViewHolder(container, iconView, labelView)
     }
 
+    override fun onBindViewHolder(holder: AppViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === focusPayload }) {
+            bindFocus(holder, position)
+        } else {
+            onBindViewHolder(holder, position)
+        }
+    }
+
     override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
         val app = items[position]
         val iconPx = (iconSizeDp * holder.itemView.resources.displayMetrics.density).toInt()
@@ -1228,6 +1314,18 @@ private class AppGridAdapter(
         } else {
             holder.iconView.setImageResource(android.R.drawable.sym_def_app_icon)
         }
+        bindFocus(holder, position)
+        holder.itemView.setOnClickListener { onClick(app) }
+        holder.itemView.setOnLongClickListener { v ->
+            val loc = IntArray(2)
+            v.getLocationInWindow(loc)
+            val rect = IntRect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+            onLongClick(app, rect)
+            true
+        }
+    }
+
+    private fun bindFocus(holder: AppViewHolder, position: Int) {
         val density = holder.itemView.resources.displayMetrics.density
         if (position == focusedIndex) {
             holder.itemView.background = GradientDrawable().apply {
@@ -1237,14 +1335,6 @@ private class AppGridAdapter(
             }
         } else {
             holder.itemView.setBackgroundResource(selectableBgResId)
-        }
-        holder.itemView.setOnClickListener { onClick(app) }
-        holder.itemView.setOnLongClickListener { v ->
-            val loc = IntArray(2)
-            v.getLocationInWindow(loc)
-            val rect = IntRect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
-            onLongClick(app, rect)
-            true
         }
     }
 
