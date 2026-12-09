@@ -1050,6 +1050,63 @@ object HomeGridRepository {
         return best?.let { target.id to it }
     }
 
+    fun moveItemsTogether(
+        context: Context,
+        screenKey: String,
+        itemIds: Set<String>,
+        targetPage: Int,
+        deltaCol: Int,
+        deltaRow: Int,
+        config: GridConfig
+    ): Boolean {
+        val current = _itemsByScreen.value[screenKey] ?: return false
+        val updated = planGroupMove(current, itemIds, targetPage, deltaCol, deltaRow, config) ?: return false
+        saveItems(context, screenKey, updated)
+        return true
+    }
+
+    /** Builds a complete placement before publishing any changes to the grid. */
+    internal fun planGroupMove(
+        current: List<HomeItem>,
+        itemIds: Set<String>,
+        targetPage: Int,
+        deltaCol: Int,
+        deltaRow: Int,
+        config: GridConfig
+    ): List<HomeItem>? {
+        val moving = current.filter { it.id in itemIds }
+        if (moving.isEmpty() || moving.size != itemIds.size || targetPage !in 0 until MAX_PAGES ||
+            moving.map { it.page }.distinct().size != 1) return null
+        val moved = moving.map { item ->
+            when (item) {
+                is HomeItem.Shortcut -> item.copy(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
+                is HomeItem.Folder -> item.copy(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
+                is HomeItem.Widget -> item.copy(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
+                is HomeItem.AppPair -> item.copy(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
+            }
+        }
+        if (moved.any { !canPlaceItem(moved, it.id, targetPage, it.col, it.row, config, it.colSpan, it.rowSpan) }) return null
+        val stationary = current.filterNot { it.id in itemIds }
+        val collided = stationary.filter { other -> other.page == targetPage && moved.any { item ->
+            item.col < other.col + other.colSpan && item.col + item.colSpan > other.col &&
+                item.row < other.row + other.rowSpan && item.row + item.rowSpan > other.row
+        } }
+        val placed = (stationary - collided.toSet() + moved).toMutableList()
+        for (item in collided.sortedByDescending { it.colSpan * it.rowSpan }) {
+            val candidates = (0 until config.rows).flatMap { row -> (0 until config.columns).map { col -> col to row } }
+                .sortedBy { kotlin.math.abs(it.first - item.col) + kotlin.math.abs(it.second - item.row) }
+            val cell = candidates.firstOrNull { (col, row) -> canPlaceItem(placed, item.id, targetPage, col, row, config, item.colSpan, item.rowSpan) } ?: return null
+            placed += when (item) {
+                is HomeItem.Shortcut -> item.copy(col = cell.first, row = cell.second)
+                is HomeItem.Folder -> item.copy(col = cell.first, row = cell.second)
+                is HomeItem.Widget -> item.copy(col = cell.first, row = cell.second)
+                is HomeItem.AppPair -> item.copy(col = cell.first, row = cell.second)
+            }
+        }
+        val byId = placed.associateBy { it.id }
+        return current.map { byId.getValue(it.id) }
+    }
+
     fun moveItem(
         context: Context,
         screenKey: String,
@@ -1219,6 +1276,39 @@ object HomeGridRepository {
         if (destPage != targetVisibleBefore) {
             requestScrollToPage(toScreenKey, destPage)
         }
+        return true
+    }
+
+    fun moveGroupToOppositeScreen(
+        context: Context,
+        fromScreenKey: String,
+        toScreenKey: String,
+        itemIds: Set<String>,
+        toConfig: GridConfig
+    ): Boolean {
+        if (fromScreenKey == toScreenKey || itemIds.isEmpty()) return false
+        if (_itemsByScreen.value[toScreenKey] == null) loadItems(context, toScreenKey)
+        val source = _itemsByScreen.value[fromScreenKey] ?: return false
+        val moving = source.filter { it.id in itemIds }
+        if (moving.size != itemIds.size || moving.map { it.page }.distinct().size != 1) return false
+        val left = moving.minOf { it.col }
+        val top = moving.minOf { it.row }
+        val width = moving.maxOf { it.col + it.colSpan } - left
+        val height = moving.maxOf { it.row + it.rowSpan } - top
+        if (width > toConfig.columns || height > toConfig.rows) return false
+        val destination = findOrCreateDestinationSlot(context, toScreenKey, width, height, toConfig,
+            preferBottom = toScreenKey == "primary", preferredCol = left) ?: return false
+        val moved = planGroupMove(moving, itemIds, destination.first,
+            destination.second - left, destination.third - top, toConfig) ?: return false
+        val target = _itemsByScreen.value[toScreenKey].orEmpty()
+        val sourceAfter = source.filterNot { it.id in itemIds }
+        val targetAfter = target + moved
+        // Publish both screens together so neither observes a partial transfer.
+        _itemsByScreen.value = _itemsByScreen.value + mapOf(fromScreenKey to sourceAfter, toScreenKey to targetAfter)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString("$KEY_ITEMS_PREFIX$fromScreenKey", encodeItems(sourceAfter))
+            .putString("$KEY_ITEMS_PREFIX$toScreenKey", encodeItems(targetAfter)).apply()
+        requestScrollToPage(toScreenKey, destination.first)
         return true
     }
 
