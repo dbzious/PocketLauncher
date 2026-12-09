@@ -319,6 +319,7 @@ private enum class SettingsPage(@StringRes val titleRes: Int) {
     DRAWER(R.string.settings_drawer_title),
     APPEARANCE(R.string.settings_appearance_title),
     GESTURES(R.string.settings_gestures_title),
+    CONTROLLER(R.string.settings_controller_navigation_title),
     SYSTEM(R.string.settings_system_title)
 }
 
@@ -749,6 +750,14 @@ fun SettingsScreen(
                         title = stringResource(R.string.settings_gestures_title),
                         subtitle = stringResource(R.string.settings_gestures_subtitle),
                         onClick = { currentPage = SettingsPage.GESTURES }
+                    )
+                    if (prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE) SettingsCategoryRow(
+                        icon = Icons.Rounded.TabletAndroid,
+                        iconBg = MaterialTheme.colorScheme.primaryContainer,
+                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        title = stringResource(R.string.settings_controller_navigation_title),
+                        subtitle = stringResource(R.string.settings_controller_navigation_subtitle),
+                        onClick = { currentPage = SettingsPage.CONTROLLER }
                     )
                     SettingsCategoryRow(
                         icon = Icons.Rounded.TabletAndroid,
@@ -1662,153 +1671,7 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsPage.SYSTEM -> {
-                    var isCheckingUpdates by remember { mutableStateOf(false) }
-
-                    SettingsCard {
-                        Text(stringResource(R.string.settings_section_device), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        var languageMenuExpanded by remember { mutableStateOf(false) }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { languageMenuExpanded = true })
-                                .clickable { languageMenuExpanded = true }.padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(stringResource(R.string.settings_language), modifier = Modifier.weight(1f))
-                            Box {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(prefs.appLanguage.labelRes), color = MaterialTheme.colorScheme.primary)
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                                }
-                                DropdownMenu(expanded = languageMenuExpanded, onDismissRequest = { languageMenuExpanded = false }) {
-                                    com.pocketlauncher.data.AppLanguage.entries.forEach { language ->
-                                        DropdownMenuItem(text = { Text(stringResource(language.labelRes)) }, onClick = {
-                                            languageMenuExpanded = false
-                                            com.pocketlauncher.data.LauncherSettings.setAppLanguage(context, language)
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                        SectionDivider()
-                        var deviceTypeMenuExpanded by remember { mutableStateOf(false) }
-                        Row(modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { deviceTypeMenuExpanded = true })
-                            .clickable { deviceTypeMenuExpanded = true }.padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(stringResource(R.string.settings_device_type), modifier = Modifier.weight(1f))
-                            Box {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(prefs.deviceType.labelRes), color = MaterialTheme.colorScheme.primary)
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
-                                }
-                                DropdownMenu(expanded = deviceTypeMenuExpanded, onDismissRequest = { deviceTypeMenuExpanded = false }) {
-                                    com.pocketlauncher.data.DeviceType.entries.forEach { type ->
-                                        DropdownMenuItem(text = { Text(stringResource(type.labelRes)) }, onClick = {
-                                            deviceTypeMenuExpanded = false
-                                            com.pocketlauncher.data.LauncherSettings.setDeviceType(context, type)
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                        SectionDivider()
-
-                        Button(
-                            onClick = {
-                                val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                runCatching { context.startActivity(intent) }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsFocusable(
-                                    onActivate = {
-                                        val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        runCatching { context.startActivity(intent) }
-                                    }
-                                )
-                        ) {
-                            Icon(Icons.Rounded.Home, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.settings_choose_default_launcher))
-                        }
-
-                        SectionDivider()
-
-                        var isAccessibilityEnabled by remember {
-                            mutableStateOf(
-                                com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
-                            )
-                        }
-                        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-                        DisposableEffect(lifecycleOwner) {
-                            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                                    isAccessibilityEnabled =
-                                        com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
-                                }
-                            }
-                            lifecycleOwner.lifecycle.addObserver(observer)
-                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .settingsFocusable(
-                                    onActivate = {
-                                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                        runCatching { context.startActivity(intent) }
-                                    }
-                                )
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    runCatching { context.startActivity(intent) }
-                                }
-                                .padding(horizontal = 4.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 12.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_accessibility_service),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(if (isDualScreenActive) R.string.settings_accessibility_service_sub else R.string.settings_accessibility_service_sub_single),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = stringResource(
-                                    if (isAccessibilityEnabled) R.string.status_enabled else R.string.status_disabled
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (isAccessibilityEnabled) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                }
-                            )
-                        }
-
-                        SectionDivider()
-
-                    }
+                SettingsPage.CONTROLLER -> {
                     if (prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE) SettingsCard {
                         Text(stringResource(R.string.settings_section_controller), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         SwitchRow(
@@ -1834,12 +1697,14 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                SwitchRow(
-                                    title = stringResource(R.string.settings_gamepad_hints),
-                                    subtitle = stringResource(R.string.settings_gamepad_hints_sub),
-                                    checked = prefs.contextualGamepadHintsEnabled,
-                                    onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setContextualGamepadHintsEnabled(context, it) }
-                                )
+                                DifferingSettingWrapper(isDiffering = syncActive && prefs.primary.contextualGamepadHintsEnabled != prefs.secondary.contextualGamepadHintsEnabled) {
+                                    SwitchRow(
+                                        title = stringResource(R.string.settings_gamepad_hints),
+                                        subtitle = stringResource(R.string.settings_gamepad_hints_sub),
+                                        checked = screenSettings.contextualGamepadHintsEnabled,
+                                        onCheckedChange = { show -> onUpdateScreenSettings(editingSecondary) { it.copy(contextualGamepadHintsEnabled = show) } }
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2089,6 +1954,155 @@ fun SettingsScreen(
                                 }
                             }
                         }
+
+                    }
+                }
+
+                SettingsPage.SYSTEM -> {
+                    var isCheckingUpdates by remember { mutableStateOf(false) }
+
+                    SettingsCard {
+                        Text(stringResource(R.string.settings_section_device), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        var languageMenuExpanded by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { languageMenuExpanded = true })
+                                .clickable { languageMenuExpanded = true }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(stringResource(R.string.settings_language), modifier = Modifier.weight(1f))
+                            Box {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(prefs.appLanguage.labelRes), color = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                                }
+                                DropdownMenu(expanded = languageMenuExpanded, onDismissRequest = { languageMenuExpanded = false }) {
+                                    com.pocketlauncher.data.AppLanguage.entries.forEach { language ->
+                                        DropdownMenuItem(text = { Text(stringResource(language.labelRes)) }, onClick = {
+                                            languageMenuExpanded = false
+                                            com.pocketlauncher.data.LauncherSettings.setAppLanguage(context, language)
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                        SectionDivider()
+                        var deviceTypeMenuExpanded by remember { mutableStateOf(false) }
+                        Row(modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = { deviceTypeMenuExpanded = true })
+                            .clickable { deviceTypeMenuExpanded = true }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.settings_device_type), modifier = Modifier.weight(1f))
+                            Box {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(prefs.deviceType.labelRes), color = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                                }
+                                DropdownMenu(expanded = deviceTypeMenuExpanded, onDismissRequest = { deviceTypeMenuExpanded = false }) {
+                                    com.pocketlauncher.data.DeviceType.entries.forEach { type ->
+                                        DropdownMenuItem(text = { Text(stringResource(type.labelRes)) }, onClick = {
+                                            deviceTypeMenuExpanded = false
+                                            com.pocketlauncher.data.LauncherSettings.setDeviceType(context, type)
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                        SectionDivider()
+
+                        Button(
+                            onClick = {
+                                val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .settingsFocusable(
+                                    onActivate = {
+                                        val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    }
+                                )
+                        ) {
+                            Icon(Icons.Rounded.Home, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_choose_default_launcher))
+                        }
+
+                        SectionDivider()
+
+                        var isAccessibilityEnabled by remember {
+                            mutableStateOf(
+                                com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
+                            )
+                        }
+                        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                        DisposableEffect(lifecycleOwner) {
+                            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                    isAccessibilityEnabled =
+                                        com.pocketlauncher.service.SecondaryHomeAccessibilityService.isEnabled(context)
+                                }
+                            }
+                            lifecycleOwner.lifecycle.addObserver(observer)
+                            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .settingsFocusable(
+                                    onActivate = {
+                                        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        runCatching { context.startActivity(intent) }
+                                    }
+                                )
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                }
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_accessibility_service),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(if (isDualScreenActive) R.string.settings_accessibility_service_sub else R.string.settings_accessibility_service_sub_single),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    if (isAccessibilityEnabled) R.string.status_enabled else R.string.status_disabled
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (isAccessibilityEnabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        }
+
+                        SectionDivider()
 
                     }
                     SettingsCard {

@@ -56,6 +56,7 @@ enum class StatusBarMode(@StringRes val labelRes: Int) {
 
 @Immutable
 data class ScreenSettings(
+    val contextualGamepadHintsEnabled: Boolean = true,
     val gridColumns: Int = 6,
     val gridRows: Int = 4,
     val showIconLabels: Boolean = true,
@@ -296,6 +297,7 @@ object LauncherSettings {
     private fun loadScreen(sp: android.content.SharedPreferences, prefix: String, portrait: Boolean): ScreenSettings {
         return ScreenSettings(
             gridColumns = sp.getInt("${prefix}_grid_cols", if (portrait) 4 else 6).coerceIn(3, 12),
+            contextualGamepadHintsEnabled = sp.getBoolean("${prefix}_contextual_gamepad_hints", sp.getBoolean(KEY_GAMEPAD_HINTS, true)),
             gridRows = sp.getInt("${prefix}_grid_rows", if (portrait) 6 else 4).coerceIn(3, 12),
             showIconLabels = sp.getBoolean("${prefix}_show_labels", true),
             iconSizeStep = sp.getInt("${prefix}_icon_size_step", 2).coerceIn(0, 4),
@@ -365,6 +367,7 @@ object LauncherSettings {
         settings: ScreenSettings
     ) {
         sp.edit()
+            .putBoolean("${prefix}_contextual_gamepad_hints", settings.contextualGamepadHintsEnabled)
             .putInt("${prefix}_grid_cols", settings.gridColumns)
             .putInt("${prefix}_grid_rows", settings.gridRows)
             .putBoolean("${prefix}_show_labels", settings.showIconLabels)

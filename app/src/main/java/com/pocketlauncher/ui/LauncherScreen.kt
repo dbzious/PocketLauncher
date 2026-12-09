@@ -479,9 +479,9 @@ fun LauncherScreen(
         label = "home_blur"
     )
     val showGamepadHints = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
-        prefs.gamepadNavigationEnabled && prefs.contextualGamepadHintsEnabled && gamepadDispatcher?.usingGamepad == true && !isPreviewMode
+        prefs.gamepadNavigationEnabled && screenSettings.contextualGamepadHintsEnabled && gamepadDispatcher?.usingGamepad == true && !isPreviewMode
     val reserveGamepadHints = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
-        prefs.contextualGamepadHintsEnabled && !isPreviewMode
+        screenSettings.contextualGamepadHintsEnabled && !isPreviewMode
     val legendBottomInset = if (reserveGamepadHints) 40.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     val homeLegendBottomInset = if (reserveGamepadHints) 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
     val dialogHints = listOf(

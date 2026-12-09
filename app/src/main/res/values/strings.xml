@@ -1,4 +1,8 @@
 <resources>
+    <string name="edit_move_begin">Move selection</string>
+    <string name="edit_move_confirm">Place selection</string>
+    <string name="edit_move_cancel">Cancel move</string>
+    <string name="edit_move_opposite">Move to other screen</string>
     <string name="settings_gamepad_hints">Contextual button hints</string>
     <string name="settings_gamepad_hints_sub">Show available controller actions while using a gamepad</string>
     <string name="gamepad_hint_navigate">Navigate</string>
@@ -225,6 +229,8 @@
     <string name="settings_section_visibility">Apps</string>
     <string name="settings_section_device">Device</string>
     <string name="settings_section_controller">Controller</string>
+    <string name="settings_controller_navigation_title">Controller navigation</string>
+    <string name="settings_controller_navigation_subtitle">Configure controller navigation and button hints</string>
     <string name="settings_section_updates">Updates and backup</string>
     <string name="settings_max_blur">Maximum background blur</string>
     <string name="settings_drawer_transparency">Drawer background transparency</string>

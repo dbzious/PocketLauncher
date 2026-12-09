@@ -1,4 +1,8 @@
 <resources>
+    <string name="edit_move_begin">Mover selección</string>
+    <string name="edit_move_confirm">Colocar selección</string>
+    <string name="edit_move_cancel">Cancelar movimiento</string>
+    <string name="edit_move_opposite">Mover a la otra pantalla</string>
     <string name="settings_gamepad_hints">Indicaciones contextuales del mando</string>
     <string name="settings_gamepad_hints_sub">Mostrar las acciones disponibles al usar el mando</string>
     <string name="gamepad_hint_navigate">Navegar</string>
@@ -225,6 +229,8 @@
     <string name="settings_section_visibility">Aplicaciones</string>
     <string name="settings_section_device">Dispositivo</string>
     <string name="settings_section_controller">Mando</string>
+    <string name="settings_controller_navigation_title">Navegación con mando</string>
+    <string name="settings_controller_navigation_subtitle">Configura la navegación y las indicaciones del mando</string>
     <string name="settings_section_updates">Actualizaciones y copia de seguridad</string>
     <string name="settings_max_blur">Desenfoque máximo del fondo</string>
     <string name="settings_drawer_transparency">Transparencia del fondo de los paneles</string>
