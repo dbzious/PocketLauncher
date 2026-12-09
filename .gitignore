@@ -20,6 +20,7 @@ local.properties
 /build
 **/build/
 /captures
+/output/
 .externalNativeBuild
 .cxx
 *.apk
