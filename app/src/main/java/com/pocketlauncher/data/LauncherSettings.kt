@@ -56,9 +56,12 @@ enum class StatusBarMode(@StringRes val labelRes: Int) {
 
 @Immutable
 data class ScreenSettings(
+    val useDynamicColors: Boolean = true,
+    val themeColor: Int = 0,
+    val customThemeColor: Int = 0xFF6750A4.toInt(),
     val contextualGamepadHintsEnabled: Boolean = true,
     val gridColumns: Int = 6,
-    val gridRows: Int = 4,
+    val gridRows: Int = 5,
     val showIconLabels: Boolean = true,
     val iconSizeStep: Int = 2, // 0=XS, 1=S, 2=M, 3=L, 4=XL
     val drawerColumns: Int = 6,
@@ -69,19 +72,19 @@ data class ScreenSettings(
     val categoryBarPosition: CategoryBarPosition = CategoryBarPosition.LEFT,
     val showSystemApps: Boolean = true,
     val iconPackPackage: String? = null,
-    val tintAdaptiveIcons: Boolean = false,
+    val tintAdaptiveIcons: Boolean = true,
 
     val folderShape: FolderShape = FolderShape.CIRCLE,
-    val dockEnabled: Boolean = false,
-    val dockPosition: DockPosition = DockPosition.BOTTOM,
+    val dockEnabled: Boolean = true,
+    val dockPosition: DockPosition = DockPosition.RIGHT,
     val dockStyle: DockStyle = DockStyle.CONSOLE,
     val dockIconCount: Int = 5,
-    val dockIconSizeDp: Int = 42,
-    val dockIconSizeMatchesHome: Boolean = true,
-    val dockBackgroundAlpha: Float = 0.56f,
+    val dockIconSizeDp: Int = 54,
+    val dockIconSizeMatchesHome: Boolean = false,
+    val dockBackgroundAlpha: Float = 0.75f,
     val wallpaperDim: Float = 0f,
-    val drawerTransparency: Float = 0.22f,
-    val maxBlurRadius: Float = 72f,
+    val drawerTransparency: Float = 0.20f,
+    val maxBlurRadius: Float = 75f,
     val iconSwipeGesturesEnabled: Boolean = true,
     val pairSwipeGesturesEnabled: Boolean = true,
     val swipeDownOneFinger: SwipeDownAction = SwipeDownAction.NONE,
@@ -136,6 +139,7 @@ data class LauncherPrefs(
     val contextualGamepadHintsEnabled: Boolean = true,
     val gamepadShortBindings: Map<GamepadButton, GamepadCommand> = defaultGamepadShortBindings(),
     val gamepadLongBindings: Map<GamepadButton, GamepadCommand> = defaultGamepadLongBindings(),
+    val screenSwapEnabled: Boolean = true,
     val swapComboFirst: GamepadButton? = GamepadButton.START,
     val swapComboSecond: GamepadButton? = GamepadButton.SELECT,
     val hasPromptedDefaultHome: Boolean = false,
@@ -181,6 +185,7 @@ object LauncherSettings {
     private const val KEY_GAMEPAD_HINTS = "contextual_gamepad_hints"
     private const val KEY_GAMEPAD_SHORT_BINDINGS = "gamepad_short_bindings"
     private const val KEY_GAMEPAD_LONG_BINDINGS = "gamepad_long_bindings"
+    private const val KEY_SCREEN_SWAP_ENABLED = "screen_swap_enabled"
     private const val KEY_SWAP_COMBO_FIRST = "swap_combo_first"
     private const val KEY_SWAP_COMBO_SECOND = "swap_combo_second"
     private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
@@ -197,6 +202,14 @@ object LauncherSettings {
 
     fun load(context: Context) {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!sp.contains("defaults_version")) {
+            if (!sp.getBoolean("new_install_defaults", false) && sp.all.isNotEmpty()) {
+                val legacyPortrait = sp.getString(KEY_DEVICE_TYPE, null) == DeviceType.PHONE.name
+                saveScreen(sp, "primary", loadScreen(sp, "primary", legacyPortrait, legacy = true))
+                saveScreen(sp, "secondary", loadScreen(sp, "secondary", false, legacy = true))
+            }
+            sp.edit().putInt("defaults_version", 2).remove("new_install_defaults").apply()
+        }
         val sync = sp.getBoolean(KEY_SYNC_SCREENS, true)
         val hasSecondDisplay = (context.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager)
             .displays.any { it.displayId != android.view.Display.DEFAULT_DISPLAY }
@@ -264,6 +277,7 @@ object LauncherSettings {
             contextualGamepadHintsEnabled = sp.getBoolean(KEY_GAMEPAD_HINTS, true),
             gamepadShortBindings = shortBindings,
             gamepadLongBindings = longBindings,
+            screenSwapEnabled = sp.getBoolean(KEY_SCREEN_SWAP_ENABLED, true),
             swapComboFirst = swapFirst,
             swapComboSecond = swapSecond,
             hasPromptedDefaultHome = promptedDefaultHome,
@@ -294,13 +308,25 @@ object LauncherSettings {
         return obj.toString()
     }
 
-    private fun loadScreen(sp: android.content.SharedPreferences, prefix: String, portrait: Boolean): ScreenSettings {
+    private fun defaultScreen(prefix: String, portrait: Boolean): ScreenSettings = ScreenSettings().let { d ->
+        when {
+            portrait -> d.copy(gridColumns = 4, gridRows = 6, dockStyle = DockStyle.PHONE, dockPosition = DockPosition.BOTTOM)
+            prefix == "secondary" -> d.copy(gridColumns = 5, gridRows = 4, iconSizeStep = 1, dockPosition = DockPosition.BOTTOM)
+            else -> d
+        }
+    }
+
+    private fun loadScreen(sp: android.content.SharedPreferences, prefix: String, portrait: Boolean, legacy: Boolean = false): ScreenSettings {
+        val d = if (legacy) ScreenSettings().copy(gridColumns = if (portrait) 4 else 6, gridRows = if (portrait) 6 else 4, tintAdaptiveIcons = false, dockEnabled = portrait, dockPosition = DockPosition.BOTTOM, dockIconSizeDp = 42, dockIconSizeMatchesHome = true, dockBackgroundAlpha = .56f, drawerTransparency = .22f, maxBlurRadius = 72f) else defaultScreen(prefix, portrait)
         return ScreenSettings(
-            gridColumns = sp.getInt("${prefix}_grid_cols", if (portrait) 4 else 6).coerceIn(3, 12),
+            useDynamicColors = sp.getBoolean("${prefix}_dynamic_colors", sp.getBoolean(KEY_DYNAMIC_COLORS, true)),
+            themeColor = sp.getInt("${prefix}_theme_color", sp.getInt(KEY_THEME_COLOR, 0)).coerceIn(0, 12),
+            customThemeColor = sp.getInt("${prefix}_custom_theme_color", sp.getInt(KEY_CUSTOM_THEME_COLOR, 0xFF6750A4.toInt())),
+            gridColumns = sp.getInt("${prefix}_grid_cols", d.gridColumns).coerceIn(3, 12),
             contextualGamepadHintsEnabled = sp.getBoolean("${prefix}_contextual_gamepad_hints", sp.getBoolean(KEY_GAMEPAD_HINTS, true)),
-            gridRows = sp.getInt("${prefix}_grid_rows", if (portrait) 6 else 4).coerceIn(3, 12),
+            gridRows = sp.getInt("${prefix}_grid_rows", d.gridRows).coerceIn(3, 12),
             showIconLabels = sp.getBoolean("${prefix}_show_labels", true),
-            iconSizeStep = sp.getInt("${prefix}_icon_size_step", 2).coerceIn(0, 4),
+            iconSizeStep = sp.getInt("${prefix}_icon_size_step", d.iconSizeStep).coerceIn(0, 4),
             drawerColumns = sp.getInt("${prefix}_drawer_cols", 6).coerceIn(3, 8),
             drawerIconSizeMatchesHome = sp.getBoolean("${prefix}_drawer_icon_same", true),
             drawerIconSizeStep = sp.getInt("${prefix}_drawer_icon_step", 2).coerceIn(0, 4),
@@ -313,23 +339,23 @@ object LauncherSettings {
             }.getOrDefault(CategoryBarPosition.LEFT),
             showSystemApps = sp.getBoolean("${prefix}_show_system", true),
             iconPackPackage = sp.getString("${prefix}_icon_pack", null),
-            tintAdaptiveIcons = sp.getBoolean("${prefix}_tint_adaptive_icons", false),
+            tintAdaptiveIcons = sp.getBoolean("${prefix}_tint_adaptive_icons", d.tintAdaptiveIcons),
 
             folderShape = runCatching {
                 FolderShape.valueOf(sp.getString("${prefix}_folder_shape", FolderShape.CIRCLE.name)!!)
             }.getOrDefault(FolderShape.CIRCLE),
-            dockEnabled = sp.getBoolean("${prefix}_dock_enabled", portrait),
+            dockEnabled = sp.getBoolean("${prefix}_dock_enabled", d.dockEnabled),
             dockStyle = runCatching { DockStyle.valueOf(sp.getString("${prefix}_dock_style", if (portrait) "PHONE" else "CONSOLE")!!) }.getOrDefault(DockStyle.CONSOLE),
             dockPosition = runCatching {
-                DockPosition.valueOf(sp.getString("${prefix}_dock_pos", DockPosition.BOTTOM.name)!!)
+                DockPosition.valueOf(sp.getString("${prefix}_dock_pos", d.dockPosition.name)!!)
             }.getOrDefault(DockPosition.BOTTOM),
             dockIconCount = sp.getInt("${prefix}_dock_count", 5).coerceIn(3, 7),
-            dockIconSizeDp = sp.getInt("${prefix}_dock_icon_size_dp", 42).coerceIn(34, 76),
-            dockIconSizeMatchesHome = sp.getBoolean("${prefix}_dock_icon_same", true),
-            dockBackgroundAlpha = sp.getFloat("${prefix}_dock_bg_alpha", 0.56f).coerceIn(0f, 1f),
+            dockIconSizeDp = sp.getInt("${prefix}_dock_icon_size_dp", d.dockIconSizeDp).coerceIn(34, 76),
+            dockIconSizeMatchesHome = sp.getBoolean("${prefix}_dock_icon_same", d.dockIconSizeMatchesHome),
+            dockBackgroundAlpha = sp.getFloat("${prefix}_dock_bg_alpha", d.dockBackgroundAlpha).coerceIn(0f, 1f),
             wallpaperDim = sp.getFloat("${prefix}_wallpaper_dim", 0f).coerceIn(0f, 0.7f),
-            drawerTransparency = sp.getFloat("${prefix}_drawer_transparency", sp.getFloat(KEY_DRAWER_TRANSPARENCY, 0.22f)).coerceIn(0f, 1f),
-            maxBlurRadius = sp.getFloat("${prefix}_max_blur_radius", 72f).coerceIn(0f, 150f),
+            drawerTransparency = sp.getFloat("${prefix}_drawer_transparency", sp.getFloat(KEY_DRAWER_TRANSPARENCY, d.drawerTransparency)).coerceIn(0f, 1f),
+            maxBlurRadius = sp.getFloat("${prefix}_max_blur_radius", d.maxBlurRadius).coerceIn(0f, 150f),
             iconSwipeGesturesEnabled = sp.getBoolean("${prefix}_icon_swipe", sp.getBoolean(KEY_ICON_SWIPE_GESTURES, true)),
             pairSwipeGesturesEnabled = sp.getBoolean("${prefix}_pair_swipe", true),
             swipeDownOneFinger = runCatching { SwipeDownAction.valueOf(sp.getString("${prefix}_swipe_one", sp.getString(KEY_SWIPE_DOWN_ONE, "NONE")) ?: "NONE") }.getOrDefault(SwipeDownAction.NONE),
@@ -367,6 +393,9 @@ object LauncherSettings {
         settings: ScreenSettings
     ) {
         sp.edit()
+            .putBoolean("${prefix}_dynamic_colors", settings.useDynamicColors)
+            .putInt("${prefix}_theme_color", settings.themeColor)
+            .putInt("${prefix}_custom_theme_color", settings.customThemeColor)
             .putBoolean("${prefix}_contextual_gamepad_hints", settings.contextualGamepadHintsEnabled)
             .putInt("${prefix}_grid_cols", settings.gridColumns)
             .putInt("${prefix}_grid_rows", settings.gridRows)
@@ -406,6 +435,49 @@ object LauncherSettings {
             .apply()
     }
 
+    /** Reset a settings section without affecting preferences belonging to other sections. */
+    fun resetSection(context: Context, section: String, isSecondary: Boolean) {
+        fun resetScreen(s: ScreenSettings, secondary: Boolean): ScreenSettings {
+            val d = defaultScreen(if (secondary) "secondary" else "primary", _prefs.value.deviceType == DeviceType.PHONE && !secondary)
+            when (section) {
+                "HOME" -> s.copy(gridColumns = d.gridColumns, gridRows = d.gridRows, showIconLabels = d.showIconLabels, iconSizeStep = d.iconSizeStep, lockLayout = d.lockLayout, dockEnabled = d.dockEnabled, dockPosition = d.dockPosition, dockStyle = d.dockStyle, dockIconCount = d.dockIconCount, dockIconSizeDp = d.dockIconSizeDp, dockIconSizeMatchesHome = d.dockIconSizeMatchesHome, dockBackgroundAlpha = d.dockBackgroundAlpha)
+                "DRAWER" -> s.copy(drawerColumns = d.drawerColumns, drawerIconSizeMatchesHome = d.drawerIconSizeMatchesHome, drawerIconSizeStep = d.drawerIconSizeStep, drawerSearchAtBottom = d.drawerSearchAtBottom, showCategories = d.showCategories, categoryBarPosition = d.categoryBarPosition, showSystemApps = d.showSystemApps, hiddenPackages = d.hiddenPackages, categoryOrder = d.categoryOrder, hiddenCategories = d.hiddenCategories)
+                "APPEARANCE" -> s.copy(useDynamicColors = d.useDynamicColors, themeColor = d.themeColor, customThemeColor = d.customThemeColor, iconPackPackage = d.iconPackPackage, tintAdaptiveIcons = d.tintAdaptiveIcons, folderShape = d.folderShape, wallpaperDim = d.wallpaperDim, drawerTransparency = d.drawerTransparency, maxBlurRadius = d.maxBlurRadius, statusBarMode = d.statusBarMode)
+                "GESTURES" -> s.copy(iconSwipeGesturesEnabled = d.iconSwipeGesturesEnabled, pairSwipeGesturesEnabled = d.pairSwipeGesturesEnabled, swipeDownOneFinger = d.swipeDownOneFinger, swipeDownTwoFingers = d.swipeDownTwoFingers)
+                "CONTROLLER" -> s.copy(contextualGamepadHintsEnabled = d.contextualGamepadHintsEnabled)
+                else -> s
+            }.also { return it }
+        }
+        val current = _prefs.value
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (current.syncScreens && current.isDualScreenActive()) {
+            val primary = resetScreen(current.primary, false); val secondary = resetScreen(current.secondary, true)
+            _prefs.value = current.copy(primary = primary, secondary = secondary)
+            saveScreen(sp, "primary", primary); saveScreen(sp, "secondary", secondary)
+        } else {
+            updateScreenSettings(context, isSecondary) { resetScreen(it, isSecondary) }
+        }
+        if (section == "APPEARANCE") { setHapticEnabled(context, true); setUiSoundsEnabled(context, false) }
+        if (section == "CONTROLLER") {
+            setGamepadNavigationEnabled(context, true)
+            resetGamepadBindings(context)
+            setScreenSwapEnabled(context, true)
+            setR3ShortcutComponent(context, null); setR3ShortcutSecondary(context, false)
+            setL3ShortcutComponent(context, null); setL3ShortcutSecondary(context, true)
+        }
+    }
+
+    /** Keep device identification and one-time onboarding state when restoring user settings. */
+    fun resetAll(context: Context) {
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val keep = setOf(KEY_DEVICE_TYPE, KEY_DUAL_SCREEN_MODE, KEY_PROMPTED_DEFAULT_HOME, KEY_PROMPTED_CATEGORIES, KEY_PROMPTED_ACCESSIBILITY)
+        val editor = sp.edit()
+        sp.all.keys.filterNot { it in keep || it.contains("tour", ignoreCase = true) }.forEach(editor::remove)
+        editor.putInt("defaults_version", 2).putBoolean("default_home_pending", true).apply()
+        HomeGridRepository.resetAll(context)
+        load(context)
+    }
+
     fun setSyncScreens(context: Context, sync: Boolean) {
         val current = _prefs.value
         _prefs.value = current.copy(syncScreens = sync)
@@ -413,9 +485,13 @@ object LauncherSettings {
         sp.edit().putBoolean(KEY_SYNC_SCREENS, sync).apply()
     }
 
-    fun setDeviceType(context: Context, type: DeviceType) {
+    fun setUseSecondaryScreen(context: Context, enabled: Boolean) {
+        val type = if (enabled) DeviceType.DUAL_SCREEN_CONSOLE else DeviceType.CONSOLE
         _prefs.value = _prefs.value.copy(deviceType = type)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_DEVICE_TYPE, type.name).apply()
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_DUAL_SCREEN_MODE, enabled)
+            .putString(KEY_DEVICE_TYPE, type.name)
+            .apply()
     }
 
     fun readAppLanguage(context: Context): AppLanguage {
@@ -685,6 +761,12 @@ object LauncherSettings {
             .apply()
     }
 
+    fun setScreenSwapEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(screenSwapEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SCREEN_SWAP_ENABLED, enabled).apply()
+    }
+
     fun setSwapCombo(
         context: Context,
         first: GamepadButton?,
@@ -729,7 +811,7 @@ object LauncherSettings {
     ) {
         val current = _prefs.value
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (current.syncScreens) {
+        if (current.syncScreens && current.isDualScreenActive()) {
             val nextPrimary = transform(current.primary)
             val nextSecondary = transform(current.secondary)
             _prefs.value = current.copy(primary = nextPrimary, secondary = nextSecondary)

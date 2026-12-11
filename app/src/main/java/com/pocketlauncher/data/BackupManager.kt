@@ -1,110 +1,234 @@
 package com.pocketlauncher.data
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 object BackupManager {
-
-    private const val BACKUP_SCHEMA_VERSION = 1
+    data class ImportResult(val skippedItems: Int)
+    private const val BACKUP_SCHEMA_VERSION = 2
     private const val SETTINGS_PREFS_NAME = "pocket_launcher_settings"
     private const val GRID_PREFS_NAME = "pocket_launcher_grid_prefs"
 
-    fun exportJson(context: Context): String {
-        val root = JSONObject().apply {
-            put("app", "PocketLauncher")
-            put("schemaVersion", BACKUP_SCHEMA_VERSION)
-            put("exportedAt", System.currentTimeMillis())
-            put("settings", encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)))
-            put("grid", encodePrefs(context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE)))
-        }
-        return root.toString(2)
+    private fun identity(context: Context): String {
+        // Android excludes this directory from device-to-device and cloud backups.
+        val file = java.io.File(context.noBackupFilesDir, "backup-installation-id")
+        return file.takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString().also { file.writeText(it) }
     }
 
-    fun importJson(context: Context, rawJson: String): Boolean {
-        return runCatching {
-            val root = JSONObject(rawJson)
-            if (root.optString("app") != "PocketLauncher") return false
-            val settingsObj = root.optJSONObject("settings") ?: return false
-            val gridObj = root.optJSONObject("grid") ?: return false
+    fun exportJson(context: Context): String = JSONObject().apply {
+        put("app", "PocketLauncher")
+        put("schemaVersion", BACKUP_SCHEMA_VERSION)
+        put("exportedAt", System.currentTimeMillis())
+        put("sourceInstallation", identity(context))
+        put("settings", encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)))
+        put("grid", encodePrefs(context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE)))
+    }.toString(2)
 
-            restorePrefs(
-                context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE),
-                settingsObj
-            )
-            restorePrefs(
-                context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE),
-                gridObj
-            )
-
+    /** Values omitted from a partial backup keep the destination's existing value. */
+    fun importJson(context: Context, rawJson: String): ImportResult? = runCatching {
+        val root = JSONObject(rawJson)
+        require(root.optString("app") == "PocketLauncher")
+        require(root.optInt("schemaVersion", 1) in 1..BACKUP_SCHEMA_VERSION)
+        val settings = decodePrefs(root.getJSONObject("settings"))
+        // Backups predating per-screen themes stored only global values.
+        for (key in listOf("dynamic_colors", "theme_color", "custom_theme_color")) {
+            val legacyValue = settings[key] ?: continue
+            for (prefix in listOf("primary", "secondary")) {
+                settings.putIfAbsent("${prefix}_$key", legacyValue)
+            }
+        }
+        val grid = decodePrefs(root.getJSONObject("grid"))
+        val settingsPrefs = context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)
+        val gridPrefs = context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE)
+        val oldSettings = settingsPrefs.all.toMap()
+        val oldGrid = gridPrefs.all.toMap()
+        val targetType = LauncherSettings.prefs.value.deviceType
+        val dual = targetType == DeviceType.DUAL_SCREEN_CONSOLE && com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
+        // The device type describes the destination hardware, not the source backup.
+        settings["device_type"] = (if (!dual && targetType == DeviceType.DUAL_SCREEN_CONSOLE) DeviceType.CONSOLE else targetType).name
+        if (!dual) {
+            settings.keys.removeAll { it.startsWith("secondary_") }
+            settings["preferred_screen_map"] = "{}"
+            grid.keys.removeAll { it.endsWith("_secondary") }
+            settings["sync_screens"] = false
+            settings["r3_shortcut_secondary"] = false
+            settings["l3_shortcut_secondary"] = false
+        }
+        val sameInstallation = root.optString("sourceInstallation").takeIf { it.isNotBlank() } == identity(context)
+        val skipped = sanitize(context, settings, grid, dual, sameInstallation)
+        try {
+            check(writePrefs(settingsPrefs, oldSettings + settings))
+            check(writePrefs(gridPrefs, oldGrid + grid))
             LauncherSettings.load(context)
             HomeGridRepository.loadItems(context, "primary")
             HomeGridRepository.loadItems(context, "secondary")
-            true
-        }.getOrDefault(false)
+        } catch (e: Exception) {
+            writePrefs(settingsPrefs, oldSettings)
+            writePrefs(gridPrefs, oldGrid)
+            LauncherSettings.load(context)
+            HomeGridRepository.loadItems(context, "primary")
+            HomeGridRepository.loadItems(context, "secondary")
+            throw e
+        }
+        ImportResult(skipped)
+    }.getOrNull()
+
+    private fun sanitize(context: Context, settings: MutableMap<String, Any>, grid: MutableMap<String, Any>, dual: Boolean, sameInstallation: Boolean): Int {
+        var skipped = 0
+        val pm = context.packageManager
+        val installed = HashMap<String, Boolean>()
+        fun packageExists(pkg: String): Boolean = pkg.isNotBlank() && installed.getOrPut(pkg) {
+            runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess
+        }
+        fun componentExists(obj: JSONObject): Boolean {
+            val pkg = obj.optString("packageName")
+            val activity = obj.optString("activityName")
+            if (!packageExists(pkg) || activity.isBlank()) return false
+            return runCatching { pm.getActivityInfo(ComponentName(pkg, activity), 0) }.isSuccess
+        }
+        for (prefix in listOf("primary", "secondary")) {
+            val iconKey = "${prefix}_icon_pack"
+            (settings[iconKey] as? String)?.let { if (it.isNotBlank() && !packageExists(it)) { settings[iconKey] = ""; skipped++ } }
+            val key = "grid_items_$prefix"
+            val raw = grid[key] as? String ?: continue
+            val original = JSONArray(raw)
+            val result = JSONArray()
+            val columns = (settings["${prefix}_grid_cols"] as? Int ?: LauncherSettings.prefs.value.forScreen(prefix == "secondary").gridColumns).coerceIn(3, 12)
+            val rows = (settings["${prefix}_grid_rows"] as? Int ?: LauncherSettings.prefs.value.forScreen(prefix == "secondary").gridRows).coerceIn(3, 12)
+            val occupied = mutableSetOf<Triple<Int, Int, Int>>()
+            val ids = mutableSetOf<String>()
+            for (i in 0 until original.length()) {
+                val item = original.optJSONObject(i)
+                if (item == null) { skipped++; continue }
+                val id = item.optString("id")
+                if (id.isBlank() || !ids.add(id) || item.optInt("page", -1) !in 0 until HomeGridRepository.MAX_PAGES || item.optInt("col", -1) < 0 || item.optInt("row", -1) < 0) { skipped++; continue }
+                if (!dual && item.optString("type") == "app_pair") {
+                    item.put("type", "shortcut")
+                    item.put("packageName", item.optString("topPackageName"))
+                    item.put("activityName", item.optString("topActivityName"))
+                    skipped++
+                }
+                val keep = when (item.optString("type")) {
+                    "shortcut" -> {
+                        val pack = item.optString("customIconPack")
+                        if (pack.isNotBlank() && pack != IconPackManager.STOCK_PACK_SENTINEL && !packageExists(pack)) { item.remove("customIconPack"); item.remove("customIconDrawable"); skipped++ }
+                        componentExists(item)
+                    }
+                    "folder" -> {
+                        val refs = item.optJSONArray("items") ?: JSONArray()
+                        val valid = JSONArray()
+                        for (j in 0 until refs.length()) {
+                            val ref = refs.optJSONObject(j)
+                            if (ref != null && componentExists(ref)) {
+                                if (ref.optString("label").isBlank()) ref.put("label", ref.optString("packageName"))
+                                val pack = ref.optString("customIconPack")
+                                if (pack.isNotBlank() && pack != IconPackManager.STOCK_PACK_SENTINEL && !packageExists(pack)) {
+                                    ref.remove("customIconPack"); ref.remove("customIconDrawable"); skipped++
+                                }
+                                valid.put(ref)
+                            } else skipped++
+                        }
+                        item.put("items", valid)
+                        valid.length() > 0 || item.optString("smartCategory").isNotBlank()
+                    }
+                    "widget" -> sameInstallation && AppWidgetManager.getInstance(context).getAppWidgetInfo(item.optInt("appWidgetId", -1)) != null
+                    // Pairs with missing apps remain repairable on dual-screen devices.
+                    "app_pair" -> dual && item.optString("topPackageName").isNotBlank() && item.optString("topActivityName").isNotBlank() && item.optString("bottomPackageName").isNotBlank() && item.optString("bottomActivityName").isNotBlank()
+                    else -> false
+                }
+                if (keep) {
+                    if (item.optString("label").isBlank()) item.put("label", item.optString("packageName"))
+                    val width = if (item.optString("type") == "widget") item.optInt("colSpan", 2).coerceIn(1, columns) else 1
+                    val height = if (item.optString("type") == "widget") item.optInt("rowSpan", 2).coerceIn(1, rows) else 1
+                    if (item.optString("type") == "widget") { item.put("colSpan", width); item.put("rowSpan", height) }
+                    val startPage = item.optInt("page", 0)
+                    val positions = sequence {
+                        yield(Triple(startPage, item.optInt("col"), item.optInt("row")))
+                        for (page in 0 until HomeGridRepository.MAX_PAGES) for (row in 0..rows - height) for (col in 0..columns - width) yield(Triple(page, col, row))
+                    }
+                    val position = positions.firstOrNull { (page, col, row) ->
+                        col >= 0 && row >= 0 && col + width <= columns && row + height <= rows &&
+                            (row until row + height).all { y -> (col until col + width).all { x -> Triple(page, x, y) !in occupied } }
+                    }
+                    if (position == null) { skipped++; continue }
+                    item.put("page", position.first); item.put("col", position.second); item.put("row", position.third)
+                    for (y in position.third until position.third + height) for (x in position.second until position.second + width) occupied.add(Triple(position.first, x, y))
+                    result.put(item)
+                } else skipped++
+            }
+            grid[key] = result.toString()
+        }
+        for (prefix in listOf("primary", "secondary")) {
+            val key = "grid_dock_$prefix"
+            val raw = grid[key] as? String ?: continue
+            val original = JSONArray(raw)
+            val valid = JSONArray()
+            for (i in 0 until original.length()) {
+                val item = original.optJSONObject(i)
+                if (item != null && componentExists(item) && item.optInt("slot", -1) in 0..6) {
+                    if (item.optString("label").isBlank()) item.put("label", item.optString("packageName"))
+                    valid.put(item)
+                } else skipped++
+            }
+            grid[key] = valid.toString()
+        }
+        for (key in listOf("r3_shortcut_component", "l3_shortcut_component")) {
+            val value = settings[key] as? String ?: continue
+            if (!packageExists(value.substringBefore('/'))) { settings[key] = ""; skipped++ }
+        }
+        return skipped
     }
 
-    private fun encodePrefs(sp: SharedPreferences): JSONObject {
-        val out = JSONObject()
+    private fun encodePrefs(sp: SharedPreferences): JSONObject = JSONObject().apply {
         sp.all.forEach { (key, value) ->
             val entry = JSONObject()
             when (value) {
-                is Boolean -> {
-                    entry.put("type", "boolean")
-                    entry.put("value", value)
-                }
-                is Int -> {
-                    entry.put("type", "int")
-                    entry.put("value", value)
-                }
-                is Long -> {
-                    entry.put("type", "long")
-                    entry.put("value", value)
-                }
-                is Float -> {
-                    entry.put("type", "float")
-                    entry.put("value", value.toDouble())
-                }
-                is String -> {
-                    entry.put("type", "string")
-                    entry.put("value", value)
-                }
-                is Set<*> -> {
-                    entry.put("type", "stringSet")
-                    val arr = JSONArray()
-                    value.filterIsInstance<String>().forEach { arr.put(it) }
-                    entry.put("value", arr)
-                }
+                is Boolean -> { entry.put("type", "boolean"); entry.put("value", value) }
+                is Int -> { entry.put("type", "int"); entry.put("value", value) }
+                is Long -> { entry.put("type", "long"); entry.put("value", value) }
+                is Float -> { entry.put("type", "float"); entry.put("value", value.toDouble()) }
+                is String -> { entry.put("type", "string"); entry.put("value", value) }
+                is Set<*> -> { entry.put("type", "stringSet"); entry.put("value", JSONArray(value.filterIsInstance<String>())) }
                 else -> return@forEach
             }
-            out.put(key, entry)
+            put(key, entry)
         }
-        return out
     }
 
-    private fun restorePrefs(sp: SharedPreferences, data: JSONObject) {
-        val editor = sp.edit().clear()
+    private fun decodePrefs(data: JSONObject): MutableMap<String, Any> = mutableMapOf<String, Any>().apply {
         val keys = data.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            val entry = data.optJSONObject(key) ?: continue
-            when (entry.optString("type")) {
-                "boolean" -> editor.putBoolean(key, entry.optBoolean("value"))
-                "int" -> editor.putInt(key, entry.optInt("value"))
-                "long" -> editor.putLong(key, entry.optLong("value"))
-                "float" -> editor.putFloat(key, entry.optDouble("value", 0.0).toFloat())
-                "string" -> editor.putString(key, entry.optString("value"))
-                "stringSet" -> {
-                    val arr = entry.optJSONArray("value") ?: JSONArray()
-                    val set = LinkedHashSet<String>(arr.length())
-                    for (i in 0 until arr.length()) {
-                        set.add(arr.getString(i))
-                    }
-                    editor.putStringSet(key, set)
-                }
+            val entry = data.getJSONObject(key)
+            val value: Any = when (entry.getString("type")) {
+                "boolean" -> entry.getBoolean("value")
+                "int" -> entry.getInt("value")
+                "long" -> entry.getLong("value")
+                "float" -> entry.getDouble("value").toFloat().also { require(it.isFinite()) }
+                "string" -> entry.getString("value")
+                "stringSet" -> entry.getJSONArray("value").let { arr -> (0 until arr.length()).map { arr.getString(it) }.toSet() }
+                else -> continue
             }
+            put(key, value)
         }
-        editor.commit()
+    }
+
+    private fun writePrefs(sp: SharedPreferences, values: Map<String, Any?>): Boolean {
+        val editor = sp.edit().clear()
+        values.forEach { (key, value) -> when (value) {
+            is Boolean -> editor.putBoolean(key, value)
+            is Int -> editor.putInt(key, value)
+            is Long -> editor.putLong(key, value)
+            is Float -> editor.putFloat(key, value)
+            is String -> editor.putString(key, value)
+            is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+        } }
+        return editor.commit()
     }
 }

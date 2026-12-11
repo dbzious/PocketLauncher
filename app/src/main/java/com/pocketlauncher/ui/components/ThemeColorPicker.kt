@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -56,11 +57,23 @@ fun CustomThemeColorDialog(initialColor: Int, onDismiss: () -> Unit, onApply: (I
     val context = LocalContext.current
     val initialFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { initialFocus.requestFocus() }
-    var color by remember { mutableIntStateOf(initialColor) }
-    var hex by remember { mutableStateOf(String.format(java.util.Locale.ROOT, "%06X", initialColor and 0xFFFFFF)) }
-    val hsv = remember(color) { FloatArray(3).also { android.graphics.Color.colorToHSV(color, it) } }
-    fun setColor(value: Int) { color = value or 0xFF000000.toInt(); hex = String.format(java.util.Locale.ROOT, "%06X", color and 0xFFFFFF) }
-    fun setHsv(h: Float = hsv[0], s: Float = hsv[1], v: Float = hsv[2]) = setColor(android.graphics.Color.HSVToColor(floatArrayOf(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))))
+    val initialHsv = remember(initialColor) { FloatArray(3).also { android.graphics.Color.colorToHSV(initialColor, it) } }
+    var hue by remember(initialColor) { mutableFloatStateOf(initialHsv[0]) }
+    var saturation by remember(initialColor) { mutableFloatStateOf(initialHsv[1]) }
+    var brightness by remember(initialColor) { mutableFloatStateOf(initialHsv[2]) }
+    var color by remember(initialColor) { mutableIntStateOf(initialColor) }
+    var hex by remember(initialColor) { mutableStateOf(String.format(java.util.Locale.ROOT, "%06X", initialColor and 0xFFFFFF)) }
+    fun setColor(value: Int) {
+        color = value or 0xFF000000.toInt()
+        hex = String.format(java.util.Locale.ROOT, "%06X", color and 0xFFFFFF)
+        val components = FloatArray(3).also { android.graphics.Color.colorToHSV(color, it) }
+        hue = components[0]; saturation = components[1]; brightness = components[2]
+    }
+    fun setHsv(h: Float = hue, s: Float = saturation, v: Float = brightness) {
+        hue = h.coerceIn(0f, 360f); saturation = s.coerceIn(0f, 1f); brightness = v.coerceIn(0f, 1f)
+        color = android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, brightness))
+        hex = String.format(java.util.Locale.ROOT, "%06X", color and 0xFFFFFF)
+    }
     val wallpaper = remember(context) { runCatching { WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull() }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.theme_color_custom_title)) }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).fadingVerticalScroll(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -77,14 +90,19 @@ fun CustomThemeColorDialog(initialColor: Int, onDismiss: () -> Unit, onApply: (I
                 drawCircle(brush = Brush.sweepGradient(hues))
                 drawCircle(brush = Brush.radialGradient(listOf(Color.White, Color.Transparent), radius = size.minDimension / 2f))
             }
-            Text(stringResource(R.string.theme_color_hue)); Slider(value = hsv[0], onValueChange = { setHsv(h = it) }, valueRange = 0f..360f, modifier = Modifier.focusRequester(initialFocus))
-            Text(stringResource(R.string.theme_color_saturation)); Slider(value = hsv[1], onValueChange = { setHsv(s = it) })
-            Text(stringResource(R.string.theme_color_brightness)); Slider(value = hsv[2], onValueChange = { setHsv(v = it) })
+            Text(stringResource(R.string.theme_color_hue)); Slider(value = hue, onValueChange = { setHsv(h = it) }, valueRange = 0f..360f, modifier = Modifier.focusRequester(initialFocus))
+            Text(stringResource(R.string.theme_color_saturation)); Slider(value = saturation, onValueChange = { setHsv(s = it) })
+            Text(stringResource(R.string.theme_color_brightness)); Slider(value = brightness, onValueChange = { setHsv(v = it) })
             OutlinedTextField(value = hex, onValueChange = { raw -> hex = raw.removePrefix("#").take(6); if (hex.length == 6) hex.toLongOrNull(16)?.let { setColor(it.toInt()) } }, label = { Text(stringResource(R.string.theme_color_hex)) }, prefix = { Text("#") }, singleLine = true)
             val wallpaperColors = listOfNotNull(wallpaper?.primaryColor, wallpaper?.secondaryColor, wallpaper?.tertiaryColor)
             if (wallpaperColors.isNotEmpty()) {
                 Text(stringResource(R.string.theme_color_wallpaper))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { wallpaperColors.forEach { sample -> Box(Modifier.size(36.dp).clip(CircleShape).background(Color(sample.toArgb())).clickable { setColor(sample.toArgb()) }) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { wallpaperColors.forEach { sample ->
+                    val sampleColor = sample.toArgb() or 0xFF000000.toInt()
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color(sampleColor)).clickable { setColor(sampleColor) }, contentAlignment = Alignment.Center) {
+                        if (color == sampleColor) Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.settings_theme_color_selected), tint = if (Color(sampleColor).luminance() > .5f) Color.Black else Color.White)
+                    }
+                } }
             }
         }
     }, confirmButton = { TextButton(onClick = { onApply(color) }) { Text(stringResource(R.string.theme_color_apply)) } }, dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.theme_color_cancel)) } })

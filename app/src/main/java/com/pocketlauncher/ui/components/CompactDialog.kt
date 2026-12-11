@@ -31,6 +31,7 @@ fun CompactDialog(
     maxHeight: Dp = 520.dp,
     widthFraction: Float = 1f,
     usePlatformDefaultWidth: Boolean = true,
+    dimBehind: Boolean = true,
     title: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
     footer: @Composable RowScope.() -> Unit
@@ -39,10 +40,12 @@ fun CompactDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
     ) {
+        if (!dimBehind) NoDialogDim()
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
+            color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primaryContainer, 0.18f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 0.dp,
             modifier = modifier
                 .fillMaxWidth(widthFraction)
                 .widthIn(max = maxWidth)
@@ -78,15 +81,25 @@ fun CompactDialog(
 }
 
 @Composable
+internal fun NoDialogDim() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.SideEffect {
+        (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+    }
+}
+
+@Composable
 fun CompactDialogButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     colors: ButtonColors = ButtonDefaults.textButtonColors(),
+    modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit
 ) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
+        modifier = modifier,
         colors = colors,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         content = content
