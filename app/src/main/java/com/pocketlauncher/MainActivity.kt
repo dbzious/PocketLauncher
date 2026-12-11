@@ -19,8 +19,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -37,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.lifecycleScope
 import com.pocketlauncher.data.AppRepository
 import com.pocketlauncher.data.GridConfig
@@ -53,7 +59,7 @@ import com.pocketlauncher.widget.WidgetHostManager
 import com.pocketlauncher.widget.WidgetOption
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LauncherSettings.localizedContext(newBase))
@@ -69,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private var pendingWidgetScreenKey: String = SCREEN_KEY
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var homePressTick by mutableIntStateOf(0)
+    private var tourRequested by mutableStateOf(false)
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
     private val gamepadInputHandler = GamepadInputHandler()
@@ -124,17 +131,45 @@ class MainActivity : ComponentActivity() {
 
     private val defaultHomeRoleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { }
-
-    private fun isDefaultHomeLauncher(): Boolean {
-        val roleManager = getSystemService(RoleManager::class.java)
-        if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
-            return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
-        }
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val resolved = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-        return resolved?.activityInfo?.packageName == packageName
+    ) {
+        com.pocketlauncher.display.LauncherPresence.endChoosingHome(this)
+        ensureSecondaryWhenDefault()
+        SecondaryActivity.closeIfHomeNotSelected(applicationContext)
     }
+
+    private fun chooseDefaultHomeFromTour() {
+        val manager = getSystemService(RoleManager::class.java)
+        val request = if (manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+            manager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+        } else Intent(Settings.ACTION_HOME_SETTINGS)
+        request.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        com.pocketlauncher.display.LauncherPresence.beginChoosingHome(this)
+        runCatching {
+            val options = androidx.core.app.ActivityOptionsCompat.makeCustomAnimation(this, 0, 0)
+            defaultHomeRoleLauncher.launch(request, options)
+        }.onFailure {
+            com.pocketlauncher.display.LauncherPresence.endChoosingHome(this)
+        }
+    }
+
+    private fun ensureSecondaryWhenDefault() {
+        if (!::dualDisplayManager.isInitialized || !com.pocketlauncher.display.DefaultHome.canShowSecondary(this) ||
+            !LauncherSettings.prefs.value.isDualScreenActive() || SecondaryActivity.isRunning()) return
+        dualDisplayManager.refresh()
+        val restorePrimaryFocus = hasWindowFocus() || tourRequested
+        val launched = dualDisplayManager.launchSecondaryActivity()
+        if (launched && restorePrimaryFocus) {
+            val focusIntent = Intent(this, javaClass).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                putExtra(EXTRA_RESTORE_FOCUS, true)
+            }
+            val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY)
+            runCatching { startActivity(focusIntent, options.toBundle()) }
+        }
+    }
+
+    private fun isDefaultHomeLauncher(): Boolean =
+        com.pocketlauncher.display.DefaultHome.isPocketLauncher(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,7 +177,8 @@ class MainActivity : ComponentActivity() {
             finishAndRemoveTask()
             val homeIntent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                this@MainActivity.intent?.extras?.let { putExtras(it) }
             }
             startActivity(homeIntent)
             return
@@ -170,7 +206,22 @@ class MainActivity : ComponentActivity() {
         )
         isPackageReceiverRegistered = true
         IconPackManager.initDiskCache(applicationContext)
+        val tourPreferences = getSharedPreferences("pocket_launcher_settings", MODE_PRIVATE)
+        if (tourPreferences.all.isEmpty()) {
+            tourPreferences.edit().putBoolean("new_install_defaults", true).putBoolean("default_home_pending", true).apply()
+        }
+        if (!tourPreferences.contains("welcome_tour_initialized")) {
+            // Installations from releases before the tour have no marker either.
+            // Persist the pending state until the tour is first displayed.
+            tourPreferences.edit().putBoolean("welcome_tour_initialized", true)
+                .putBoolean("welcome_tour_pending", true).apply()
+        }
         LauncherSettings.load(applicationContext)
+        tourRequested = savedInstanceState?.getBoolean("welcome_tour_open") == true ||
+            intent?.getBooleanExtra("open_welcome_tour", false) == true ||
+            (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
+                (tourPreferences.getBoolean("welcome_tour_pending", false) || tourPreferences.getBoolean("welcome_tour_in_progress", false)))
+        intent?.removeExtra("open_welcome_tour")
         externalOpenPanel = intent?.getStringExtra(EXTRA_OPEN_PANEL)
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
         if (dualDisplayManager.displayState.value.hasSecondaryDisplay) {
@@ -179,6 +230,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val prefs by LauncherSettings.prefs.collectAsState()
+            val defaultHomeGeneration by HomeGridRepository.defaultHomeGeneration.collectAsState()
+            LaunchedEffect(tourRequested, prefs, defaultHomeGeneration) {
+                if (!tourRequested && tourPreferences.getBoolean("default_home_pending", false)) {
+                    AppRepository.loadAppsIfNeeded(applicationContext)
+                    initializeDefaultHome()
+                }
+            }
             val activityLanguage = remember { LauncherSettings.readAppLanguage(this@MainActivity) }
             LaunchedEffect(prefs.appLanguage) {
                 if (prefs.appLanguage != activityLanguage) recreate()
@@ -190,13 +248,26 @@ class MainActivity : ComponentActivity() {
                 if (requestedOrientation != orientation) requestedOrientation = orientation
             }
 
-            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors, themeColor = prefs.themeColor, customThemeColor = prefs.customThemeColor) {
+            PocketLauncherTheme(dynamicColor = prefs.primary.useDynamicColors, themeColor = prefs.primary.themeColor, customThemeColor = prefs.primary.customThemeColor) {
                 val apps by AppRepository.apps.collectAsState()
                 val itemsByScreen by HomeGridRepository.itemsByScreen.collectAsState()
                 val dockByScreen by HomeGridRepository.dockByScreen.collectAsState()
                 val pageCountByScreen by HomeGridRepository.pageCountByScreen.collectAsState()
                 val displayState by dualDisplayManager.displayState.collectAsState()
                 val isDualScreenActive = prefs.isDualScreenActive(displayState.hasSecondaryDisplay)
+                LaunchedEffect(tourRequested, isDualScreenActive) {
+                    val visible = tourRequested && isDualScreenActive
+                    com.pocketlauncher.ui.onboarding.TourDisplayState.setDualTourVisible(visible, this@MainActivity)
+                    if (visible) {
+                        val focusIntent = Intent(this@MainActivity, this@MainActivity.javaClass).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                            putExtra(EXTRA_RESTORE_FOCUS, true)
+                        }
+                        val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY)
+                        runCatching { startActivity(focusIntent, options.toBundle()) }
+                    }
+                }
+
                 var showDefaultHomePrompt by remember(prefs.hasPromptedDefaultHome) {
                     mutableStateOf(!prefs.hasPromptedDefaultHome && !isDefaultHomeLauncher())
                 }
@@ -210,8 +281,17 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(displayState.secondaryDisplayId, prefs.deviceType) {
                     val secId = displayState.secondaryDisplayId
                     if (secId != null && prefs.deviceType == com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
+                        val restorePrimaryFocus = hasWindowFocus() || tourRequested
                         HomeGridRepository.loadItems(applicationContext, "secondary")
                         dualDisplayManager.launchSecondaryActivity(secId)
+                        if (restorePrimaryFocus) {
+                            val intent = Intent(this@MainActivity, this@MainActivity.javaClass).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                                putExtra(EXTRA_RESTORE_FOCUS, true)
+                            }
+                            val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY)
+                            startActivity(intent, options.toBundle())
+                        }
                     }
                 }
 
@@ -223,11 +303,11 @@ class MainActivity : ComponentActivity() {
                     activeScreenSettings.gridRows
                 )
 
-                LaunchedEffect(activeScreenSettings.immersiveMode) {
+                LaunchedEffect(activeScreenSettings.immersiveMode, tourRequested) {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     controller.systemBarsBehavior =
                         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    if (activeScreenSettings.immersiveMode) {
+                    if (activeScreenSettings.immersiveMode && !tourRequested) {
                         controller.hide(WindowInsetsCompat.Type.systemBars())
                     } else {
                         controller.show(WindowInsetsCompat.Type.systemBars())
@@ -247,10 +327,13 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 Box(
-                    modifier = if (activeScreenSettings.immersiveMode) {
+                    modifier = if (activeScreenSettings.immersiveMode && !tourRequested) {
                         Modifier.fillMaxSize()
                     } else {
-                        Modifier.systemBarsPadding().displayCutoutPadding()
+                        Modifier.fillMaxSize().windowInsetsPadding(
+                            WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        )
                     }
                 ) {
                     LauncherScreen(
@@ -263,6 +346,8 @@ class MainActivity : ComponentActivity() {
                         widgetHostManager = widgetHostManager,
                         isSecondaryScreen = isSecondaryActive,
                         isPreviewMode = isSecondaryActive,
+                        suppressGamepadHints = tourRequested,
+                        modifier = Modifier.graphicsLayer { alpha = if (tourRequested) 0f else 1f },
                         homePressTick = homePressTick,
                         externalOpenPanel = externalOpenPanel,
                         onExternalOpenPanelConsumed = { externalOpenPanel = null },
@@ -595,7 +680,32 @@ class MainActivity : ComponentActivity() {
                         }
                     )
 
-                    if (showDefaultHomePrompt) {
+                    if (tourRequested && prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE) {
+                        LaunchedEffect(Unit) {
+                            tourPreferences.edit().putBoolean("welcome_tour_pending", false)
+                                .putBoolean("welcome_tour_in_progress", true).apply()
+                        }
+                        com.pocketlauncher.ui.onboarding.WelcomeTour(
+                            initialPage = tourPreferences.getInt("welcome_tour_page", 0),
+                            onPageChanged = { tourPreferences.edit().putInt("welcome_tour_page", it).apply() },
+                            prefs = prefs,
+                            isDualScreen = isDualScreenActive,
+                            isDefaultHome = ::isDefaultHomeLauncher,
+                            onDefaultHome = ::chooseDefaultHomeFromTour,
+                            onAccessibility = { runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } },
+                            onFinish = {
+                                tourRequested = false
+                                com.pocketlauncher.ui.onboarding.TourDisplayState.setDualTourVisible(false, this@MainActivity)
+                                tourPreferences.edit().putBoolean("welcome_tour_pending", false)
+                                    .putBoolean("welcome_tour_in_progress", false).remove("welcome_tour_page").apply()
+                                com.pocketlauncher.SecondaryActivity.closeIfHomeNotSelected(applicationContext)
+                                LauncherSettings.setHasPromptedDefaultHome(applicationContext, true)
+                                LauncherSettings.setHasPromptedAccessibility(applicationContext, true)
+                                showDefaultHomePrompt = false
+                                showAccessibilityPrompt = false
+                            }
+                        )
+                    } else if (showDefaultHomePrompt) {
                         com.pocketlauncher.ui.components.CompactDialog(
                             onDismissRequest = {
                                 showDefaultHomePrompt = false
@@ -707,6 +817,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun initializeDefaultHome() {
+        val settings = getSharedPreferences("pocket_launcher_settings", MODE_PRIVATE)
+        if (!settings.getBoolean("default_home_pending", false)) return
+        // The marker is consumed before launching any system permission UI.
+        settings.edit().putBoolean("default_home_pending", false).apply()
+        val current = HomeGridRepository.itemsByScreen.value[SCREEN_KEY].orEmpty()
+        if (current.isNotEmpty()) return
+        val screen = LauncherSettings.prefs.value.primary
+        val config = GridConfig(screen.gridColumns, screen.gridRows)
+        val apps = AppRepository.apps.value
+        var column = config.columns - 1
+        listOf(com.pocketlauncher.data.AppCategory.GAMES, com.pocketlauncher.data.AppCategory.EMULATORS).forEach { category ->
+            if (apps.any { it.category == category } && column >= 0) {
+                HomeGridRepository.addSmartFolder(applicationContext, SCREEN_KEY, category, 0, column--, config.rows - 1, config)
+            }
+        }
+        // Prefer the device's default clock app; never bind an unrelated widget.
+        val clockIntent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
+        val clockPackage = packageManager.resolveActivity(clockIntent, 0)?.activityInfo?.packageName
+        val providers = widgetHostManager.appWidgetManager.installedProviders
+        val clock = providers.filter { provider ->
+            provider.provider.packageName == clockPackage || provider.provider.packageName.contains("clock", ignoreCase = true)
+        }.sortedWith(compareBy<android.appwidget.AppWidgetProviderInfo> { it.provider.packageName != clockPackage }
+            .thenBy { it.configure != null }) .firstOrNull()
+        if (clock != null) {
+            startAddWidgetFlow(WidgetOption(clock, clock.loadLabel(packageManager), 2, 2, null), SCREEN_KEY, false, 0, 0, 0)
+        }
+    }
+
     private fun startAddWidgetFlow(
         option: WidgetOption,
         screenKey: String,
@@ -815,6 +954,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (tourRequested && com.pocketlauncher.ui.onboarding.TourDisplayState.onControllerKey?.invoke(event) == true) return true
+        if (gamepadDispatcher.rawKeyHandler?.invoke(event) == true) { gamepadDispatcher.usingGamepad = true; return true }
         val handled = gamepadInputHandler.handleKeyEvent(event) { action ->
             gamepadDispatcher.usingGamepad = true
             dispatchMappedGamepadAction(action)
@@ -871,7 +1012,8 @@ class MainActivity : ComponentActivity() {
     private fun excludeTaskFromRecents() {
         runCatching {
             val am = getSystemService(ActivityManager::class.java)
-            am?.appTasks?.forEach { it.setExcludeFromRecents(true) }
+            am?.appTasks?.firstOrNull { it.taskInfo.taskId == taskId }
+                ?.setExcludeFromRecents(isDefaultHomeLauncher())
         }
     }
 
@@ -879,17 +1021,29 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         excludeTaskFromRecents()
+        if (intent.getBooleanExtra("open_welcome_tour", false)) {
+            getSharedPreferences("pocket_launcher_settings", MODE_PRIVATE).edit().remove("welcome_tour_page").apply()
+            tourRequested = true
+            intent.removeExtra("open_welcome_tour")
+        }
         val panel = intent.getStringExtra(EXTRA_OPEN_PANEL)
         if (panel != null) {
             externalOpenPanel = panel
-        } else {
+        } else if (!intent.getBooleanExtra(EXTRA_RESTORE_FOCUS, false)) {
             homePressTick++
         }
         dualDisplayManager.refresh()
+        if (!intent.getBooleanExtra(EXTRA_RESTORE_FOCUS, false)) ensureSecondaryWhenDefault()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("welcome_tour_open", tourRequested)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {
         super.onStart()
+        com.pocketlauncher.display.LauncherPresence.onPrimaryStarted(this)
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         dualDisplayManager.startListening()
         HomeGridRepository.pruneUninstalledPackages(applicationContext)
@@ -912,6 +1066,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ensureSecondaryWhenDefault()
         excludeTaskFromRecents()
         lifecycleScope.launch {
             AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
@@ -920,12 +1075,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        com.pocketlauncher.display.LauncherPresence.onPrimaryStopped(this)
+        SecondaryActivity.closeIfHomeNotSelected(applicationContext)
         gamepadInputHandler.cancelPending()
         dualDisplayManager.stopListening()
         widgetHostManager.onActivityStopped(this)
+        if (this is ManualLauncherActivity && isDefaultHomeLauncher() && !isChangingConfigurations) finishAndRemoveTask()
     }
 
     override fun onDestroy() {
+        if (!isChangingConfigurations) com.pocketlauncher.display.LauncherPresence.endChoosingHome(this)
+        // The Home role transition may replace the manual activity with a Home
+        // activity. Keep the shared tour visible until it is explicitly finished
+        // or the new activity updates it, rather than clearing it mid-handoff.
+        if (!tourRequested && !com.pocketlauncher.display.LauncherPresence.choosingHomeForTour) {
+            com.pocketlauncher.ui.onboarding.TourDisplayState.setDualTourVisible(false, this@MainActivity)
+        }
         AppRepository.unregisterDisplayActivity(this)
         if (isPackageReceiverRegistered) {
             runCatching { unregisterReceiver(packageReceiver) }
@@ -939,5 +1104,6 @@ class MainActivity : ComponentActivity() {
         private const val WIDGET_HOST_ID = 1024
         private const val REQUEST_CONFIGURE_WIDGET = 9001
         const val EXTRA_OPEN_PANEL = "pocket_open_panel"
+        private const val EXTRA_RESTORE_FOCUS = "pocket_restore_focus"
     }
 }
