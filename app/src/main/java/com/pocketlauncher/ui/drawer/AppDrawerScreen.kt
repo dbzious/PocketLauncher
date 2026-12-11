@@ -11,9 +11,14 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.FrameLayout
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -117,6 +122,8 @@ fun AppDrawerScreen(
     isDualScreenActive: Boolean = false,
     isDraggingAppOut: Boolean = false,
     isClosing: Boolean = false,
+    openedWithGamepad: Boolean = false,
+    menuAppComponent: String? = null,
     onLaunchApp: (AppInfo) -> Unit,
     onLaunchOppositeScreen: (AppInfo) -> Unit = {},
     onAppLongClick: (AppInfo, IntRect) -> Unit,
@@ -137,6 +144,7 @@ fun AppDrawerScreen(
     val packVersion by IconPackManager.packVersion.collectAsState()
 
     val density = LocalDensity.current
+    val menuBlur by animateDpAsState(if (menuAppComponent != null) 10.dp else 0.dp, animationSpec = tween(180), label = "drawerMenuBlur")
     val dismissThresholdPx = with(density) { 160.dp.toPx() }
     val maxBlurFadePx = with(density) { 260.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()
@@ -164,6 +172,13 @@ fun AppDrawerScreen(
     var scrollRequestTick by remember { mutableStateOf(0) }
     var lastGamepadFocusTick by remember { mutableStateOf(0) }
     var recyclerViewRef by remember { mutableStateOf<RecyclerView?>(null) }
+
+    LaunchedEffect(isClosing) {
+        if (!isClosing) {
+            focusedIndex = if (openedWithGamepad) 0 else -1
+            if (openedWithGamepad) lastGamepadFocusTick++
+        }
+    }
 
     LaunchedEffect(focusedIndex, lastGamepadFocusTick) {
         if (focusedIndex >= 0) {
@@ -382,15 +397,13 @@ fun AppDrawerScreen(
                 val target = focusedIndex.takeIf { it in filteredApps.indices }
                     ?: if (filteredApps.isNotEmpty()) 0 else -1
                 if (target in filteredApps.indices) {
-                    val itemView = recyclerViewRef?.findViewHolderForAdapterPosition(target)?.itemView
-                    val rect = if (itemView != null) {
+                    val itemView = (recyclerViewRef?.findViewHolderForAdapterPosition(target) as? AppGridAdapter.AppViewHolder)?.iconView
+                    if (itemView != null) {
                         val loc = IntArray(2)
                         itemView.getLocationInWindow(loc)
-                        IntRect(loc[0], loc[1], loc[0] + itemView.width, loc[1] + itemView.height)
-                    } else {
-                        IntRect(100, 100, 200, 200)
+                        val rect = IntRect(loc[0], loc[1], loc[0] + itemView.width, loc[1] + itemView.height)
+                        onAppLongClick(filteredApps[target], rect)
                     }
-                    onAppLongClick(filteredApps[target], rect)
                 }
                 true
             }
@@ -400,12 +413,8 @@ fun AppDrawerScreen(
         }
     }
 
-    val sheetTintColor = androidx.compose.ui.graphics.lerp(
-        MaterialTheme.colorScheme.surfaceContainerLow,
-        MaterialTheme.colorScheme.primaryContainer,
-        0.18f
-    ).copy(alpha = 1f - drawerTransparency.coerceIn(0f, 1f))
-    val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
+    val sheetTintColor = com.pocketlauncher.ui.components.drawerSurfaceColor(drawerTransparency)
+    val sheetShape = com.pocketlauncher.ui.components.drawerShape
 
     Box(
         modifier = modifier
@@ -466,6 +475,7 @@ fun AppDrawerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(42.dp)
+                            .blur(menuBlur)
                             .padding(start = 8.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -556,6 +566,7 @@ fun AppDrawerScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .blur(menuBlur)
                             .padding(top = 6.dp, bottom = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -580,7 +591,7 @@ fun AppDrawerScreen(
                     if (screenSettings.showCategories) {
                         if (isPhone) Spacer(modifier = Modifier.height(8.dp))
                         LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().blur(menuBlur),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             items(visibleCategories, key = { it.name }) { category ->
@@ -647,6 +658,7 @@ fun AppDrawerScreen(
                             modifier = Modifier
                                 .width(138.dp)
                                 .fillMaxHeight()
+                                .blur(menuBlur)
                                 .background(
                                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
                                     RoundedCornerShape(20.dp)
@@ -767,6 +779,8 @@ fun AppDrawerScreen(
                         }
 
                         NativeAppGrid(
+                            menuAppComponent = menuAppComponent,
+                            menuBlurDp = menuBlur.value,
                             bottomInset = gamepadHintBottomInset,
                             apps = filteredApps,
                             columns = screenSettings.drawerColumns,
@@ -806,6 +820,8 @@ fun AppDrawerScreen(
                     if (!screenSettings.drawerSearchAtBottom) horizontalCategories()
 
                     NativeAppGrid(
+                        menuAppComponent = menuAppComponent,
+                        menuBlurDp = menuBlur.value,
                         bottomInset = gamepadHintBottomInset,
                         apps = filteredApps,
                         columns = screenSettings.drawerColumns,
@@ -889,6 +905,8 @@ private fun CategoryItem(
 @Composable
 private fun NativeAppGrid(
     apps: List<AppInfo>,
+    menuAppComponent: String?,
+    menuBlurDp: Float,
     bottomInset: androidx.compose.ui.unit.Dp,
     columns: Int,
     iconSizeDp: Int,
@@ -910,6 +928,8 @@ private fun NativeAppGrid(
     modifier: Modifier = Modifier
 ) {
     val labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f).toArgb()
+    val launcherPrefs by com.pocketlauncher.data.LauncherSettings.prefs.collectAsState()
+    val preferredScreens = if (launcherPrefs.deviceType == com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) launcherPrefs.preferredScreenByPackage else emptyMap()
     val materialBgColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
     val focusColor = MaterialTheme.colorScheme.primary.toArgb()
     var lastHandledScrollTick by remember { mutableStateOf(0) }
@@ -1115,8 +1135,10 @@ private fun NativeAppGrid(
                         iconPackPackage,
                         packVersion,
                         focusedIndex,
-                        focusColor
+                        focusColor,
+                        preferredScreens
                     )
+                    (recyclerView.adapter as? AppGridAdapter)?.updatePopupBlur(recyclerView, menuAppComponent, menuBlurDp * density.density)
                     if (scrollRequestTick != lastHandledScrollTick && focusedIndex in apps.indices) {
                         lastHandledScrollTick = scrollRequestTick
                         val target = lm?.findViewByPosition(focusedIndex)
@@ -1197,6 +1219,23 @@ private class AppGridAdapter(
     private var focusedIndex: Int = -1
     private var focusColor: Int = AndroidColor.WHITE
     private var selectableBgResId: Int = 0
+    private var popupComponent: String? = null
+    private var popupBlurEffect: android.graphics.RenderEffect? = null
+    private var preferredScreens: Map<String, String> = emptyMap()
+
+    fun updatePopupBlur(recyclerView: RecyclerView, focusedComponent: String?, radiusPx: Float) {
+        popupComponent = focusedComponent
+        popupBlurEffect = if (radiusPx > 0.1f) android.graphics.RenderEffect.createBlurEffect(radiusPx, radiusPx, android.graphics.Shader.TileMode.CLAMP) else null
+        for (index in 0 until recyclerView.childCount) {
+            val holder = recyclerView.getChildViewHolder(recyclerView.getChildAt(index)) as? AppViewHolder ?: continue
+            applyPopupBlur(holder, holder.bindingAdapterPosition)
+        }
+    }
+
+    private fun applyPopupBlur(holder: AppViewHolder, position: Int) {
+        val isTarget = position in items.indices && items[position].componentKey == popupComponent
+        holder.itemView.setRenderEffect(if (isTarget) null else popupBlurEffect)
+    }
 
     init {
         setHasStableIds(true)
@@ -1211,7 +1250,8 @@ private class AppGridAdapter(
         newIconPack: String?,
         newPackVersion: Int,
         newFocusedIndex: Int,
-        newFocusColor: Int
+        newFocusColor: Int,
+        newPreferredScreens: Map<String, String>
     ) {
         val dataUnchanged = items === newItems &&
             labelColor == newLabelColor &&
@@ -1219,7 +1259,7 @@ private class AppGridAdapter(
             materialBgColor == newMaterialBgColor &&
             iconPackPackage == newIconPack &&
             packVersion == newPackVersion &&
-            focusColor == newFocusColor
+            focusColor == newFocusColor && preferredScreens == newPreferredScreens
 
         if (dataUnchanged) {
             if (focusedIndex == newFocusedIndex) return
@@ -1238,6 +1278,7 @@ private class AppGridAdapter(
         packVersion = newPackVersion
         focusedIndex = newFocusedIndex
         focusColor = newFocusColor
+        preferredScreens = newPreferredScreens
         notifyDataSetChanged()
     }
 
@@ -1257,7 +1298,31 @@ private class AppGridAdapter(
             context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rippleAttr, true)
             selectableBgResId = rippleAttr.resourceId
         }
-        val container = LinearLayout(context).apply {
+        val iconView = ImageView(context).apply {
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val badge = ImageView(context).apply {
+            layoutParams = FrameLayout.LayoutParams((14 * density).toInt(), (14 * density).toInt(), Gravity.BOTTOM or Gravity.END)
+        }
+        val iconFrame = FrameLayout(context).apply {
+            layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
+            addView(iconView)
+            addView(badge)
+        }
+
+        val container = object : LinearLayout(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val availableWidth = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(1)
+                val requestedSize = (iconSizeDp * resources.displayMetrics.density).toInt()
+                val fittedSize = minOf(requestedSize, availableWidth)
+                if (iconFrame.layoutParams.width != fittedSize || iconFrame.layoutParams.height != fittedSize) {
+                    iconFrame.layoutParams.width = fittedSize
+                    iconFrame.layoutParams.height = fittedSize
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(padH, padV, padH, padV)
@@ -1266,11 +1331,6 @@ private class AppGridAdapter(
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
             setBackgroundResource(selectableBgResId)
-        }
-
-        val iconView = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
-            scaleType = ImageView.ScaleType.FIT_CENTER
         }
 
         val labelView = TextView(context).apply {
@@ -1287,14 +1347,15 @@ private class AppGridAdapter(
             setTextColor(AndroidColor.WHITE)
         }
 
-        container.addView(iconView)
+        container.addView(iconFrame)
         container.addView(labelView)
-        return AppViewHolder(container, iconView, labelView)
+        return AppViewHolder(container, iconView, badge, labelView)
     }
 
     override fun onBindViewHolder(holder: AppViewHolder, position: Int, payloads: MutableList<Any>) {
         if (payloads.isNotEmpty() && payloads.all { it === focusPayload }) {
             bindFocus(holder, position)
+            applyPopupBlur(holder, position)
         } else {
             onBindViewHolder(holder, position)
         }
@@ -1302,10 +1363,14 @@ private class AppGridAdapter(
 
     override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
         val app = items[position]
-        val iconPx = (iconSizeDp * holder.itemView.resources.displayMetrics.density).toInt()
-        if (holder.iconView.layoutParams.width != iconPx) {
-            holder.iconView.layoutParams = holder.iconView.layoutParams.apply { width = iconPx; height = iconPx }
+        val preferred = preferredScreens[app.packageName]
+        holder.badge.visibility = if (preferred == "primary" || preferred == "secondary") View.VISIBLE else View.GONE
+        if (holder.badge.visibility == View.VISIBLE) {
+            holder.badge.setImageResource(if (preferred == "primary") R.drawable.ic_preferred_up else R.drawable.ic_preferred_down)
+            holder.badge.setColorFilter(focusColor)
+            holder.badge.contentDescription = holder.itemView.context.getString(if (preferred == "primary") R.string.preferred_screen_primary else R.string.preferred_screen_secondary)
         }
+        holder.itemView.requestLayout()
         holder.labelView.text = app.label
         holder.labelView.setTextColor(labelColor)
         val bitmap = IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)?.asAndroidBitmap()
@@ -1315,11 +1380,12 @@ private class AppGridAdapter(
             holder.iconView.setImageResource(android.R.drawable.sym_def_app_icon)
         }
         bindFocus(holder, position)
+        applyPopupBlur(holder, position)
         holder.itemView.setOnClickListener { onClick(app) }
-        holder.itemView.setOnLongClickListener { v ->
+        holder.itemView.setOnLongClickListener {
             val loc = IntArray(2)
-            v.getLocationInWindow(loc)
-            val rect = IntRect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height)
+            holder.iconView.getLocationInWindow(loc)
+            val rect = IntRect(loc[0], loc[1], loc[0] + holder.iconView.width, loc[1] + holder.iconView.height)
             onLongClick(app, rect)
             true
         }
@@ -1341,6 +1407,7 @@ private class AppGridAdapter(
     class AppViewHolder(
         itemView: ViewGroup,
         val iconView: ImageView,
+        val badge: ImageView,
         val labelView: TextView
     ) : RecyclerView.ViewHolder(itemView)
 }

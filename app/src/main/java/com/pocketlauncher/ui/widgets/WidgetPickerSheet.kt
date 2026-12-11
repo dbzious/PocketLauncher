@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -185,9 +186,9 @@ fun WidgetPickerSheet(
         contentAlignment = if (isPhone) Alignment.BottomCenter else Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f - drawerTransparency.coerceIn(0f, 1f)),
-            tonalElevation = 8.dp,
+            shape = com.pocketlauncher.ui.components.drawerShape,
+            color = com.pocketlauncher.ui.components.drawerSurfaceColor(drawerTransparency),
+            tonalElevation = 0.dp,
             modifier = (if (isPhone) Modifier.fillMaxWidth().fillMaxHeight(0.75f) else Modifier.fillMaxWidth(0.75f).fillMaxHeight())
                 .nestedScroll(pullNestedScroll)
                 .graphicsLayer {
@@ -204,6 +205,7 @@ fun WidgetPickerSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(com.pocketlauncher.ui.components.etchedGlass())
+                    .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Column(

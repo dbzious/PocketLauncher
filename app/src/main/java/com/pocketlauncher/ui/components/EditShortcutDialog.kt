@@ -125,6 +125,9 @@ fun EditShortcutDialog(
     }
 
     val isExpanded = selectedPack != null
+    LaunchedEffect(isExpanded) {
+        if (isExpanded) gridState.scrollToItem(0)
+    }
     val isStockSelected = selectedPack == IconPackManager.STOCK_PACK_SENTINEL
     val selectedPackObj = packs.firstOrNull { it.packageName == selectedPack }
 
@@ -242,6 +245,7 @@ fun EditShortcutDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        NoDialogDim()
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -508,13 +512,19 @@ fun EditShortcutDialog(
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             // Suggestions sit below the controls and scroll vertically with the icon list
-                            if (suggestions.isNotEmpty() && iconQuery.isBlank()) {
+                            if (iconQuery.isBlank()) {
                                 item(
                                     key = "__suggestions_section__",
                                     span = { GridItemSpan(maxLineSpan) }
                                 ) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = suggestions.isNotEmpty(),
+                                        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                                        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
+                                    ) {
                                     Column(
                                         modifier = Modifier
+                                            .animateItem()
                                             .fillMaxWidth()
                                             .padding(bottom = 6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -580,6 +590,7 @@ fun EditShortcutDialog(
                                                 }
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }

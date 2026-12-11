@@ -2,6 +2,26 @@ package com.pocketlauncher.ui.components
 
 import com.pocketlauncher.ui.components.fadingVerticalScroll
 import com.pocketlauncher.ui.components.verticalFade
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +29,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.automirrored.rounded.Shortcut
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import com.pocketlauncher.data.NativeAppShortcut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +43,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
@@ -70,6 +92,7 @@ fun ShortcutPopupMenu(
     appLabel: String,
     isSecondaryScreen: Boolean,
     hasSecondaryDisplay: Boolean,
+    gamepadFocus: Boolean = true,
     lockLayout: Boolean = false,
     preferredScreen: String? = null,
     nativeShortcuts: List<NativeAppShortcut> = emptyList(),
@@ -89,7 +112,7 @@ fun ShortcutPopupMenu(
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
+        properties = PopupProperties(focusable = gamepadFocus)
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -99,11 +122,12 @@ fun ShortcutPopupMenu(
             modifier = Modifier
                 .width(248.dp)
                 .heightIn(max = maxPopupHeight)
+                .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fadingVerticalScroll()
+                    .popupStickVerticalScroll()
             ) {
                 // Header: App Name + Info (i) icon
                 Row(
@@ -310,56 +334,7 @@ fun DrawerAppPopupMenu(
     onHideApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val positionProvider = remember(anchorRect) {
-        object : PopupPositionProvider {
-            override fun calculatePosition(
-                anchorBounds: IntRect,
-                windowSize: IntSize,
-                layoutDirection: LayoutDirection,
-                popupContentSize: IntSize
-            ): IntOffset {
-                val verticalMargin = 24
-                val maxAvailableH = (windowSize.height - verticalMargin * 2).coerceAtLeast(120)
-                val clampedH = popupContentSize.height.coerceAtMost(maxAvailableH)
-                val spaceBelow = windowSize.height - anchorRect.bottom - verticalMargin
-                val spaceAbove = anchorRect.top - verticalMargin
-                val fitsBelow = spaceBelow >= clampedH
-                val fitsAbove = spaceAbove >= clampedH
-
-                if (fitsBelow || fitsAbove) {
-                    val y = if (fitsBelow) {
-                        anchorRect.bottom
-                    } else {
-                        (anchorRect.top - clampedH).coerceAtLeast(verticalMargin)
-                    }
-                    val alignLeft = anchorRect.left + popupContentSize.width <= windowSize.width
-                    val x = if (alignLeft) {
-                        anchorRect.left.coerceAtLeast(0)
-                    } else {
-                        (anchorRect.right - popupContentSize.width).coerceAtLeast(0)
-                    }
-                    return IntOffset(x, y)
-                }
-
-                // Neither above nor below fits cleanly without covering the icon -> place beside it
-                val gap = 12
-                val spaceRight = windowSize.width - anchorRect.right - gap
-                val x = if (spaceRight >= popupContentSize.width || spaceRight >= anchorRect.left - gap) {
-                    (anchorRect.right + gap).coerceAtMost(
-                        (windowSize.width - popupContentSize.width).coerceAtLeast(0)
-                    )
-                } else {
-                    (anchorRect.left - gap - popupContentSize.width).coerceAtLeast(0)
-                }
-                val centeredY = anchorRect.top + (anchorRect.height - clampedH) / 2
-                val y = centeredY.coerceIn(
-                    verticalMargin,
-                    (windowSize.height - verticalMargin - clampedH).coerceAtLeast(verticalMargin)
-                )
-                return IntOffset(x, y)
-            }
-        }
-    }
+    val positionProvider = rememberAnchoredPositionProvider(anchorRect)
 
     val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 32)
         .coerceAtLeast(180).dp
@@ -377,11 +352,12 @@ fun DrawerAppPopupMenu(
             modifier = Modifier
                 .width(248.dp)
                 .heightIn(max = maxPopupHeight)
+                .popupInitialDirectionalFocus()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fadingVerticalScroll()
+                    .popupStickVerticalScroll()
             ) {
                 Row(
                     modifier = Modifier
@@ -529,6 +505,8 @@ fun DrawerAppPopupMenu(
 fun FolderPopupMenu(
     folderTitle: String,
     lockLayout: Boolean = false,
+    gamepadFocus: Boolean = false,
+    onConvertToRegular: (() -> Unit)? = null,
     onDeleteFolder: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -536,14 +514,14 @@ fun FolderPopupMenu(
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
+        properties = PopupProperties(focusable = gamepadFocus)
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(232.dp)
+            modifier = Modifier.width(232.dp).then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -564,6 +542,14 @@ fun FolderPopupMenu(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
                 if (!lockLayout) {
+                    if (onConvertToRegular != null) {
+                        MenuActionRow(
+                            icon = Icons.Rounded.Folder,
+                            label = stringResource(R.string.smart_folder_convert),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            onClick = { onConvertToRegular(); onDismiss() }
+                        )
+                    }
                     MenuActionRow(
                         icon = Icons.Rounded.DeleteOutline,
                         label = stringResource(R.string.menu_delete_folder),
@@ -583,6 +569,7 @@ fun FolderPopupMenu(
 fun WidgetPopupMenu(
     widgetTitle: String,
     lockLayout: Boolean = false,
+    gamepadFocus: Boolean = false,
     onOpenAppInfo: () -> Unit,
     onDeleteWidget: () -> Unit,
     onDismiss: () -> Unit
@@ -593,7 +580,7 @@ fun WidgetPopupMenu(
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = false)
+        properties = PopupProperties(focusable = gamepadFocus)
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -603,11 +590,12 @@ fun WidgetPopupMenu(
             modifier = Modifier
                 .width(240.dp)
                 .heightIn(max = maxPopupHeight)
+                .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fadingVerticalScroll()
+                    .popupStickVerticalScroll()
             ) {
                 Row(
                     modifier = Modifier
@@ -677,7 +665,7 @@ fun AppPairPopupMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(232.dp)
+            modifier = Modifier.width(232.dp).popupInitialDirectionalFocus()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -745,7 +733,7 @@ fun EmptyCellPopupMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(248.dp)
+            modifier = Modifier.width(248.dp).popupInitialDirectionalFocus()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -864,11 +852,56 @@ fun EmptyCellPopupMenu(
     }
 }
 
+private fun Modifier.popupStickVerticalScroll(): Modifier = composed {
+    val state = rememberScrollState()
+    val view = LocalView.current
+    var stickY by remember { mutableFloatStateOf(0f) }
+    DisposableEffect(view) {
+        val listener = android.view.View.OnGenericMotionListener { _, event ->
+            if (event.action != android.view.MotionEvent.ACTION_MOVE ||
+                event.source and android.view.InputDevice.SOURCE_JOYSTICK != android.view.InputDevice.SOURCE_JOYSTICK) {
+                false
+            } else {
+                val ry = event.getAxisValue(android.view.MotionEvent.AXIS_RY)
+                val rz = event.getAxisValue(android.view.MotionEvent.AXIS_RZ)
+                val axis = if (kotlin.math.abs(ry) >= kotlin.math.abs(rz)) ry else rz
+                stickY = if (kotlin.math.abs(axis) > 0.22f) axis.coerceIn(-1f, 1f) else 0f
+                stickY != 0f
+            }
+        }
+        view.setOnGenericMotionListener(listener)
+        onDispose { view.setOnGenericMotionListener(null) }
+    }
+    LaunchedEffect(stickY) {
+        while (stickY != 0f) {
+            state.scrollBy(stickY * 14f)
+            delay(16)
+        }
+    }
+    verticalFade(state).verticalScroll(state)
+}
+
+private fun Modifier.popupInitialDirectionalFocus(): Modifier = composed {
+    val requester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    var rootFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { requester.requestFocus() }
+    focusRequester(requester)
+        .onFocusChanged { rootFocused = it.isFocused }
+        .onPreviewKeyEvent { event ->
+            if (rootFocused && event.type == KeyEventType.KeyDown &&
+                (event.key == Key.DirectionUp || event.key == Key.DirectionDown)) {
+                focusManager.moveFocus(if (event.key == Key.DirectionUp) FocusDirection.Previous else FocusDirection.Next)
+            } else false
+        }
+        .focusable()
+}
+
 @Composable
-private fun rememberAnchoredPositionProvider(): PopupPositionProvider {
+private fun rememberAnchoredPositionProvider(explicitAnchor: IntRect? = null): PopupPositionProvider {
     val edgeMarginPx = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.roundToPx() }
-    val iconInsetPx = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
-    return remember(edgeMarginPx, iconInsetPx) {
+    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
+    return remember(edgeMarginPx, gapPx, explicitAnchor) {
         object : PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: IntRect,
@@ -876,34 +909,39 @@ private fun rememberAnchoredPositionProvider(): PopupPositionProvider {
                 layoutDirection: LayoutDirection,
                 popupContentSize: IntSize
             ): IntOffset {
-                val minX = edgeMarginPx
-                val maxX = (windowSize.width - popupContentSize.width - edgeMarginPx).coerceAtLeast(minX)
-                val minY = edgeMarginPx
-                val maxY = (windowSize.height - popupContentSize.height - edgeMarginPx).coerceAtLeast(minY)
-
-                val spaceBelow = windowSize.height - anchorBounds.bottom - edgeMarginPx
-                val spaceAbove = anchorBounds.top - edgeMarginPx
-                val fitsVertically = spaceBelow >= popupContentSize.height || spaceAbove >= popupContentSize.height
-                if (fitsVertically) {
-                    val y = if (spaceBelow >= popupContentSize.height) anchorBounds.bottom else anchorBounds.top - popupContentSize.height
-                    val x = if (anchorBounds.left + popupContentSize.width + edgeMarginPx <= windowSize.width) {
-                        anchorBounds.left
-                    } else {
-                        anchorBounds.right - popupContentSize.width
-                    }
-                    return IntOffset(x.coerceIn(minX, maxX), y.coerceIn(minY, maxY))
-                }
-
-                // Keep the anchored item visible when there is no vertical slot for the menu.
-                val gap = -iconInsetPx
-                val rightSpace = windowSize.width - anchorBounds.right - gap
-                val leftSpace = anchorBounds.left - gap
-                val placeRight = rightSpace >= popupContentSize.width || rightSpace >= leftSpace
-                val x = if (placeRight) anchorBounds.right + gap else anchorBounds.left - popupContentSize.width - gap
-                val y = (anchorBounds.top + (anchorBounds.height - popupContentSize.height) / 2)
-                    .coerceIn(minY, maxY)
-                return IntOffset(x.coerceIn(minX, maxX), y)
+                return anchoredPopupPosition(explicitAnchor ?: anchorBounds, windowSize, popupContentSize, edgeMarginPx, gapPx)
             }
         }
     }
+}
+
+
+internal fun anchoredPopupPosition(anchor: IntRect, windowSize: IntSize, popupContentSize: IntSize, edgeMarginPx: Int, gapPx: Int): IntOffset {
+    val minX = edgeMarginPx
+    val maxX = (windowSize.width - popupContentSize.width - edgeMarginPx).coerceAtLeast(minX)
+    val minY = edgeMarginPx
+    val maxY = (windowSize.height - popupContentSize.height - edgeMarginPx).coerceAtLeast(minY)
+
+    val spaceBelow = windowSize.height - anchor.bottom - edgeMarginPx - gapPx
+    val spaceAbove = anchor.top - edgeMarginPx - gapPx
+    val fitsVertically = spaceBelow >= popupContentSize.height || spaceAbove >= popupContentSize.height
+    if (fitsVertically) {
+        val y = if (spaceBelow >= popupContentSize.height) anchor.bottom + gapPx else anchor.top - popupContentSize.height - gapPx
+        val x = if (anchor.left + popupContentSize.width + edgeMarginPx <= windowSize.width) {
+            anchor.left
+        } else {
+            anchor.right - popupContentSize.width
+        }
+        return IntOffset(x.coerceIn(minX, maxX), y.coerceIn(minY, maxY))
+    }
+
+    // Keep the anchored item visible when there is no vertical slot for the menu.
+    val gap = gapPx
+    val rightSpace = windowSize.width - anchor.right - gap
+    val leftSpace = anchor.left - gap
+    val placeRight = rightSpace >= popupContentSize.width || rightSpace >= leftSpace
+    val x = if (placeRight) anchor.right + gap else anchor.left - popupContentSize.width - gap
+    val y = (anchor.top + (anchor.height - popupContentSize.height) / 2)
+        .coerceIn(minY, maxY)
+    return IntOffset(x.coerceIn(minX, maxX), y)
 }
