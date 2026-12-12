@@ -508,8 +508,11 @@ class WidgetHostManager(
             val h = (src.height * scale).toInt().coerceAtLeast(1)
             return Bitmap.createScaledBitmap(src, w, h, true).asImageBitmap()
         }
-        val w = drawable.intrinsicWidth.takeIf { it > 0 }?.coerceAtMost(maxSizePx) ?: maxSizePx
-        val h = drawable.intrinsicHeight.takeIf { it > 0 }?.coerceAtMost(maxSizePx) ?: maxSizePx
+        val sourceWidth = drawable.intrinsicWidth.takeIf { it > 0 } ?: maxSizePx
+        val sourceHeight = drawable.intrinsicHeight.takeIf { it > 0 } ?: maxSizePx
+        val scale = minOf(1f, maxSizePx.toFloat() / maxOf(sourceWidth, sourceHeight))
+        val w = (sourceWidth * scale).toInt().coerceAtLeast(1)
+        val h = (sourceHeight * scale).toInt().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, canvas.width, canvas.height)
@@ -560,18 +563,6 @@ class WidgetTouchContainer(
             val wm = AppWidgetManager.getInstance(context)
             val currentOpts = Bundle(wm.getAppWidgetOptions(id))
             currentOpts.putLong("pocket_refresh_ts", System.currentTimeMillis())
-            val size = lastSizeDp
-            if (size != null) {
-                val sizeF = SizeF(size.first.toFloat(), size.second.toFloat())
-                currentOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, size.first)
-                currentOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, size.first)
-                currentOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, size.second)
-                currentOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, size.second)
-                currentOpts.putParcelableArrayList(
-                    AppWidgetManager.OPTION_APPWIDGET_SIZES,
-                    ArrayList(listOf(sizeF))
-                )
-            }
             wm.updateAppWidgetOptions(id, currentOpts)
         }
     }
@@ -579,8 +570,8 @@ class WidgetTouchContainer(
     fun updateWidgetSizeIfNeeded(widthDp: Int, heightDp: Int) {
         val next = widthDp to heightDp
         if (lastSizeDp == next) return
-        lastSizeDp = next
         val host = getChildAt(0) as? AppWidgetHostView ?: return
+        lastSizeDp = next
         host.updateAppWidgetSize(
             Bundle(),
             listOf(SizeF(widthDp.toFloat(), heightDp.toFloat()))
@@ -630,6 +621,12 @@ class WidgetTouchContainer(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0) {
+            post {
+                if (isAttachedToWindow && width == w && height == h) {
+                    val density = resources.displayMetrics.density
+                    updateWidgetSizeIfNeeded((w / density).toInt().coerceAtLeast(1), (h / density).toInt().coerceAtLeast(1))
+                }
+            }
             scheduleRelayout()
         }
     }

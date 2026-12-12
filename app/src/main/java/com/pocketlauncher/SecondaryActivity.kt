@@ -13,8 +13,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -26,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.lifecycleScope
 import com.pocketlauncher.data.AppRepository
 import com.pocketlauncher.data.GridConfig
@@ -55,6 +61,7 @@ class SecondaryActivity : ComponentActivity() {
     private var pendingWidgetPage: Int = 0
     private var pendingWidgetCell: Pair<Int, Int> = 0 to 0
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var activityStarted = false
     private var homePressTick by mutableIntStateOf(0)
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
@@ -79,6 +86,10 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!com.pocketlauncher.display.DefaultHome.canShowSecondary(this)) {
+            finish()
+            return
+        }
         latestInstance?.get()?.let { prev ->
             if (prev !== this && !prev.isFinishing) {
                 runCatching { prev.finish() }
@@ -96,7 +107,7 @@ class SecondaryActivity : ComponentActivity() {
         LauncherSettings.load(applicationContext)
         externalOpenPanel = intent?.getStringExtra(MainActivity.EXTRA_OPEN_PANEL)
         if (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
-            finish()
+            returnToSystemSecondaryHome()
             return
         }
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
@@ -111,16 +122,17 @@ class SecondaryActivity : ComponentActivity() {
 
             LaunchedEffect(prefs.deviceType) {
                 if (prefs.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
-                    finish()
+                    returnToSystemSecondaryHome()
                 }
             }
 
-            PocketLauncherTheme(dynamicColor = prefs.useDynamicColors, themeColor = prefs.themeColor, customThemeColor = prefs.customThemeColor) {
+            PocketLauncherTheme(dynamicColor = prefs.secondary.useDynamicColors, themeColor = prefs.secondary.themeColor, customThemeColor = prefs.secondary.customThemeColor) {
                 val apps by AppRepository.apps.collectAsState()
                 val itemsByScreen by HomeGridRepository.itemsByScreen.collectAsState()
                 val dockByScreen by HomeGridRepository.dockByScreen.collectAsState()
                 val pageCountByScreen by HomeGridRepository.pageCountByScreen.collectAsState()
                 val displayState by dualDisplayManager.displayState.collectAsState()
+                val tourOnBothScreens by com.pocketlauncher.ui.onboarding.TourDisplayState.dualTourVisible.collectAsState()
 
                 val screenSettings = prefs.forScreen(true)
                 val currentGridConfig = GridConfig(
@@ -156,7 +168,10 @@ class SecondaryActivity : ComponentActivity() {
                     modifier = if (screenSettings.immersiveMode) {
                         Modifier.fillMaxSize()
                     } else {
-                        Modifier.systemBarsPadding().displayCutoutPadding()
+                        Modifier.fillMaxSize().windowInsetsPadding(
+                            WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        )
                     }
                 ) {
                     LauncherScreen(
@@ -168,11 +183,14 @@ class SecondaryActivity : ComponentActivity() {
                         displayState = displayState,
                         widgetHostManager = widgetHostManager,
                         isSecondaryScreen = true,
+                        suppressGamepadHints = tourOnBothScreens,
+                        forceWallpaperBlur = tourOnBothScreens,
+                        modifier = Modifier.graphicsLayer { alpha = if (tourOnBothScreens) 0f else 1f },
                         homePressTick = homePressTick,
                         externalOpenPanel = externalOpenPanel,
                         onExternalOpenPanelConsumed = { externalOpenPanel = null },
                         onOpenOppositePanel = { panel ->
-                            val panelIntent = Intent(this@SecondaryActivity, MainActivity::class.java).apply {
+                            val panelIntent = Intent(this@SecondaryActivity, com.pocketlauncher.display.LauncherPresence.primaryActivityClass() ?: MainActivity::class.java).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                 putExtra(MainActivity.EXTRA_OPEN_PANEL, panel)
                             }
@@ -471,6 +489,9 @@ class SecondaryActivity : ComponentActivity() {
                             LauncherSettings.setDynamicColors(applicationContext, enabled)
                         }
                     )
+                    if (tourOnBothScreens && isDualScreenActive) {
+                        com.pocketlauncher.ui.onboarding.SecondaryTourScreen(screenSettings.drawerTransparency)
+                    }
                 }
                 }
             }
@@ -581,6 +602,11 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (com.pocketlauncher.ui.onboarding.TourDisplayState.dualTourVisible.value) {
+            if (com.pocketlauncher.ui.onboarding.TourDisplayState.onControllerKey?.invoke(event) == true) return true
+            if (com.pocketlauncher.input.GamepadButton.fromKeyCode(event.keyCode) != null) return true
+        }
+        if (gamepadDispatcher.rawKeyHandler?.invoke(event) == true) { gamepadDispatcher.usingGamepad = true; return true }
         val handled = gamepadInputHandler.handleKeyEvent(event) { action ->
             gamepadDispatcher.usingGamepad = true
             dispatchMappedGamepadAction(action)
@@ -605,6 +631,8 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        if (com.pocketlauncher.ui.onboarding.TourDisplayState.dualTourVisible.value &&
+            ev.source and android.view.InputDevice.SOURCE_JOYSTICK == android.view.InputDevice.SOURCE_JOYSTICK) return true
         val hintHandled = gamepadDispatcher.handleHintStick(ev)
         val handled = gamepadInputHandler.handleGenericMotionEvent(
             event = ev,
@@ -634,10 +662,24 @@ class SecondaryActivity : ComponentActivity() {
         return true
     }
 
+    private fun returnToSystemSecondaryHome() {
+        val targetDisplay = display?.displayId ?: android.view.Display.INVALID_DISPLAY
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_SECONDARY_HOME)
+        val fallback = packageManager.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            .firstOrNull { it.activityInfo.packageName != packageName && it.activityInfo.exported }
+        if (fallback != null && targetDisplay != android.view.Display.INVALID_DISPLAY) {
+            intent.setClassName(fallback.activityInfo.packageName, fallback.activityInfo.name)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(targetDisplay)
+            runCatching { startActivity(intent, options.toBundle()) }
+        }
+        finish()
+    }
+
     private fun excludeTaskFromRecents() {
         runCatching {
             val am = getSystemService(ActivityManager::class.java)
-            am?.appTasks?.forEach { it.setExcludeFromRecents(true) }
+            am?.appTasks?.firstOrNull { it.taskInfo.taskId == taskId }?.setExcludeFromRecents(true)
         }
     }
 
@@ -666,6 +708,8 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (isFinishing || !::dualDisplayManager.isInitialized || !::widgetHostManager.isInitialized) return
+        activityStarted = true
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         disableTransitionAnimations()
         dualDisplayManager.startListening()
@@ -689,6 +733,10 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!com.pocketlauncher.display.DefaultHome.canShowSecondary(this)) {
+            finish()
+            return
+        }
         excludeTaskFromRecents()
         lifecycleScope.launch {
             AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
@@ -697,9 +745,10 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        activityStarted = false
         gamepadInputHandler.cancelPending()
-        dualDisplayManager.stopListening()
-        widgetHostManager.onActivityStopped(this)
+        if (::dualDisplayManager.isInitialized) dualDisplayManager.stopListening()
+        if (::widgetHostManager.isInitialized) widgetHostManager.onActivityStopped(this)
     }
 
     override fun onDestroy() {
@@ -711,6 +760,22 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     companion object {
+        fun isRunning(): Boolean = latestInstance?.get()?.let { it.activityStarted && !it.isFinishing && !it.isDestroyed } == true
+
+        fun closeIfHomeNotSelected(context: android.content.Context) {
+            if (!com.pocketlauncher.display.DefaultHome.isPocketLauncher(context) &&
+                (!com.pocketlauncher.display.LauncherPresence.primaryVisible &&
+                    !com.pocketlauncher.display.LauncherPresence.choosingHomeForTour)) {
+                latestInstance?.get()?.runOnUiThread {
+                    if (!com.pocketlauncher.display.DefaultHome.isPocketLauncher(context) &&
+                        (!com.pocketlauncher.display.LauncherPresence.primaryVisible &&
+                    !com.pocketlauncher.display.LauncherPresence.choosingHomeForTour)) {
+                        latestInstance?.get()?.finish()
+                    }
+                }
+            }
+        }
+
         private var latestInstance: java.lang.ref.WeakReference<SecondaryActivity>? = null
         private const val SCREEN_KEY = "secondary"
         private const val WIDGET_HOST_ID = 1025

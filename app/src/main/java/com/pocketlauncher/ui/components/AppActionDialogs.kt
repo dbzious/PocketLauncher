@@ -173,6 +173,7 @@ fun PreferredScreenDialog(
     CompactDialog(
         onDismissRequest = onDismiss,
         maxWidth = 360.dp,
+        dimBehind = false,
         maxHeight = 360.dp,
         title = {
             Column {
@@ -262,6 +263,7 @@ fun CreateAppPairDialog(
 
     CompactDialog(
         onDismissRequest = onDismiss,
+        dimBehind = initialPair == null,
         maxWidth = 440.dp,
         maxHeight = 560.dp,
         title = {

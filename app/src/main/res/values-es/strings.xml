@@ -144,6 +144,9 @@
     <!-- Ajustes -->
     <string name="settings_title">Ajustes</string>
     <string name="settings_home_title">Pantallas de inicio</string>
+    <string name="settings_home_single_title">Pantalla de inicio</string>
+    <string name="settings_use_secondary_screen">Usar pantalla secundaria</string>
+    <string name="settings_use_secondary_screen_sub">Usar las dos pantallas integradas para el launcher</string>
     <string name="settings_home_subtitle">Cuadrícula %1$d×%2$d, tamaño %3$s y etiquetas</string>
     <string name="settings_drawer_title">Cajón de apps</string>
     <string name="settings_drawer_subtitle">%1$d columnas, apps del sistema</string>
@@ -240,6 +243,7 @@
     <string name="settings_backup_import">Importar copia</string>
     <string name="settings_backup_exported">Copia de seguridad exportada</string>
     <string name="settings_backup_imported">Copia de seguridad restaurada</string>
+    <string name="settings_backup_imported_partial">Copia restaurada. Se adaptaron u omitieron %1$d elementos; puede que tengas que añadir los widgets de nuevo.</string>
     <string name="settings_backup_failed">No se pudo procesar el archivo de copia</string>
 
     <string name="settings_secondary_connected">Pantalla secundaria conectada (%1$s)</string>
@@ -263,7 +267,7 @@
     <string name="settings_auto_updates_sub">Comprobar en GitHub una vez al día</string>
     <string name="settings_gamepad_nav">Navegación con mando</string>
     <string name="settings_gamepad_nav_sub">Usa cruceta, joystick izquierdo y botones (A/B/X/Y, L1/R1, L2/R2) para navegar</string>
-    <string name="settings_gamepad_legend_title">Controles del mando</string>
+    <string name="settings_gamepad_legend_title">Atajos del mando</string>
     <string name="legend_key_dpad">Cruceta / Joystick izq.</string>
     <string name="legend_desc_dpad">Navegar por cuadrícula, cajón, carpetas y ajustes</string>
     <string name="legend_key_a">A</string>
@@ -291,7 +295,11 @@
     <string name="update_up_to_date">Ya tienes la última versión</string>
     <string name="update_check_failed">No se pudieron comprobar las actualizaciones</string>
     <string name="update_available_title">Actualización disponible (v%1$s)</string>
-    <string name="update_available_message">Hay una nueva versión de PocketLauncher lista para instalar.</string>
+    <string name="update_available_message">¡Buenas noticias! Hay una nueva versión de PocketLauncher esperándote.</string>
+    <string name="smart_folder_convert">Convertir en carpeta normal</string>
+    <string name="add_home_page">Añadir pantalla de inicio</string>
+    <string name="preferred_screen_primary">Pantalla superior</string>
+    <string name="preferred_screen_secondary">Pantalla inferior</string>
     <string name="update_downloading">Descargando actualización…</string>
     <string name="update_download_failed">No se pudo descargar la actualización</string>
     <string name="action_update_now">Actualizar</string>
@@ -407,7 +415,7 @@
     <string name="drop_zone_move_to_top">Mover a pantalla superior</string>
     <string name="screens_full_message">Pantallas completas</string>
     <string name="settings_tint_adaptive_icons">Aplicar color a iconos adaptativos</string>
-    <string name="settings_tint_adaptive_icons_sub">Aplicar los colores del tema a los iconos adaptativos de las aplicaciones</string>
+    <string name="settings_tint_adaptive_icons_sub">Adaptar al tema las aplicaciones que falten en el paquete de iconos elegido</string>
     <string name="search_apps_placeholder">Buscar apps</string>
     <string name="search_widgets_placeholder">Buscar widgets</string>
     <string name="settings_search_position">Posición de la barra de búsqueda</string>
@@ -417,4 +425,43 @@
     <string name="app_pair_missing_message">Una aplicación de esta pareja no está disponible. Edita la pareja para sustituirla.</string>
     <string name="smart_folder_add">Carpeta inteligente</string>
     <string name="smart_folder_choose_category">Elige una categoría</string>
+    <string name="welcome_tour_start">Iniciar recorrido de bienvenida</string>
+    <string name="tour_welcome_title">¡Bienvenido a PocketLauncher!</string>
+    <string name="tour_welcome_body">Ponte cómodo. Vamos a conocer el launcher y preparar tu consola. Puedes omitir este recorrido y volver a verlo desde los ajustes de Sistema.</string>
+    <string name="tour_progress">Paso %1$d de %2$d</string>
+    <string name="tour_default_title">Hazlo tu pantalla de inicio</string>
+    <string name="tour_default_body">Elige PocketLauncher como aplicación de inicio predeterminada para que aparezca al pulsar Inicio. También puedes hacerlo más tarde.</string>
+    <string name="tour_accessibility_title">Activa la accesibilidad</string>
+    <string name="tour_accessibility_single">El servicio de accesibilidad permite abrir y cerrar los paneles del sistema con gestos. Actívalo en los ajustes de Android si quieres usar esos gestos.</string>
+    <string name="tour_accessibility_dual">El servicio de accesibilidad ayuda al launcher a gestionar la segunda pantalla y permite controlar los paneles del sistema con gestos. Actívalo en los ajustes de Android cuando quieras.</string>
+    <string name="tour_controller_title">A tu alcance</string>
+    <string name="tour_controller_body">Navega con la cruceta o el stick izquierdo, o usa la pantalla táctil cuando prefieras. La leyenda muestra los controles disponibles y puedes personalizarlos en los ajustes de Navegación con mando.</string>
+    <string name="tour_binding">%1$s · %2$s</string>
+    <string name="tour_dual_title">El doble de posibilidades</string>
+    <string name="tour_dual_body">Mueve elementos entre pantallas, elige dónde se abre cada app y abre dos juntas con los pares de aplicaciones. Puedes configurar cada pantalla por separado.</string>
+    <string name="tour_swap_combo">Intercambia las aplicaciones de las dos pantallas con %1$s + %2$s.</string>
+    <string name="tour_swap_unassigned">Puedes asignar una combinación para intercambiar pantallas en Navegación con mando.</string>
+    <string name="tour_home_title">Hazlo tuyo</string>
+    <string name="tour_home_body">Mantén pulsado un espacio vacío para editar la pantalla, añadir widgets o crear carpetas inteligentes que se actualizan solas. Explora la apariencia, los gestos y la distribución en Ajustes.</string>
+    <string name="tour_ready_title">¡Todo listo!</string>
+    <string name="tour_ready_body">Disfruta de tu nueva pantalla de inicio. ¡Y gracias por elegir PocketLauncher!</string>
+    <string name="tour_skip">Omitir</string>
+    <string name="tour_back">Atrás</string>
+    <string name="tour_next">Siguiente</string>
+    <string name="tour_finish">Empezar</string>
+    <string name="tour_long_binding">Mantener %1$s · %2$s</string>
+    <string name="tour_button_with_key">%1$s · %2$s</string>
+    <string name="tour_swap_toggle">Intercambiar pantallas</string>
+    <string name="tour_swap_toggle_sub">Permite intercambiar las aplicaciones de pantalla con el mando</string>
+    <string name="tour_swap_accessibility_needed">Para usar esta función, activa el servicio de accesibilidad.</string>
+    <string name="tour_ready_revisit">Puedes volver a este recorrido cuando quieras desde los ajustes de Sistema.</string>
+    <string name="settings_controller_info_hint">Ver información</string>
+    <string name="settings_controller_info_start">Start</string>
+    <string name="settings_reset_section">Restablecer esta sección</string>
+    <string name="settings_reset_everything">Restablecer todo</string>
+    <string name="settings_reset_confirm_title">¿Restablecer valores?</string>
+    <string name="settings_reset_section_confirm">Se restablecerán los ajustes de esta sección para el ámbito seleccionado. Esta acción no se puede deshacer.</string>
+    <string name="settings_reset_everything_confirm">Se restablecerán todos los ajustes y se eliminarán los elementos y páginas de inicio, incluidos los widgets. Esta acción no se puede deshacer.</string>
+    <string name="uninstall_failed_title">No se puede desinstalar</string>
+    <string name="uninstall_failed_message">No se puede desinstalar %1$s. ¿Quieres ocultarla del cajón de aplicaciones?</string>
 </resources>

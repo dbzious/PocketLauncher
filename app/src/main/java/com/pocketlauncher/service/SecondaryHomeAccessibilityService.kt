@@ -28,7 +28,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
     private var comboTriggered = false
     private var lastRequestedQuickSettings: Boolean? = null
     private val swapComboRunnable = Runnable {
-        if (comboFirstDown && comboSecondDown && !comboTriggered) {
+        if (LauncherSettings.prefs.value.screenSwapEnabled && comboFirstDown && comboSecondDown && !comboTriggered) {
             comboTriggered = true
             ScreenSwapHelper.swapScreens(applicationContext, windowsOnAllDisplays)
         }
@@ -124,6 +124,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
         displayManager.registerDisplayListener(displayListener, null)
         updateCachedDisplay()
         activeInstance = java.lang.ref.WeakReference(this)
+        SecondaryActivity.closeIfHomeNotSelected(this)
     }
 
     override fun onDestroy() {
@@ -139,6 +140,13 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
         if (event == null) return false
         if (com.pocketlauncher.input.GamepadInputCapture.isCapturingSwapCombo) return false
         val prefs = LauncherSettings.prefs.value
+        if (!prefs.screenSwapEnabled) {
+            comboFirstDown = false
+            comboSecondDown = false
+            comboTriggered = false
+            handler.removeCallbacks(swapComboRunnable)
+            return false
+        }
         val firstBtn = prefs.swapComboFirst
         val secondBtn = prefs.swapComboSecond
         if (firstBtn != null && secondBtn != null && firstBtn != secondBtn) {
@@ -180,6 +188,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
     }
 
     private fun launchSecondaryHomeFast() {
+        if (!com.pocketlauncher.display.DefaultHome.isPocketLauncher(this)) return
         if (cachedSecondaryDisplayId == null || cachedBundle == null) {
             updateCachedDisplay()
         }
@@ -189,6 +198,11 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val isDefaultHome = com.pocketlauncher.display.DefaultHome.isPocketLauncher(this)
+        if (!isDefaultHome) {
+            SecondaryActivity.closeIfHomeNotSelected(this)
+            return
+        }
         if (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) return
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString() ?: return

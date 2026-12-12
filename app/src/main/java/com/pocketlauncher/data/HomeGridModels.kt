@@ -22,7 +22,10 @@ data class GridConfig(
 data class FolderItemRef(
     val packageName: String,
     val activityName: String,
-    val label: String
+    val label: String,
+    val customLabel: String? = null,
+    val customIconPack: String? = null,
+    val customIconDrawable: String? = null
 ) {
     val componentKey: String get() = "$packageName/$activityName"
 }
@@ -135,6 +138,25 @@ object HomeGridRepository {
 
     private val _screenTransferEvent = MutableStateFlow<ScreenTransferEvent?>(null)
     val screenTransferEvent: StateFlow<ScreenTransferEvent?> = _screenTransferEvent.asStateFlow()
+
+    private val _defaultHomeGeneration = MutableStateFlow(0L)
+    val defaultHomeGeneration: StateFlow<Long> = _defaultHomeGeneration.asStateFlow()
+
+    fun resetAll(context: Context) {
+        listOf("primary" to 1024, "secondary" to 1025).forEach { (screen, hostId) ->
+            // Load persisted widgets even if this screen has not yet been opened.
+            loadItems(context, screen)
+            val host = com.pocketlauncher.widget.WidgetHostManager.getOrCreate(context.applicationContext, hostId)
+            _itemsByScreen.value[screen].orEmpty().filterIsInstance<HomeItem.Widget>().forEach { host.deleteWidgetId(it.appWidgetId) }
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        _itemsByScreen.value = mapOf("primary" to emptyList(), "secondary" to emptyList())
+        _pageCountByScreen.value = mapOf("primary" to 1, "secondary" to 1)
+        _dockByScreen.value = mapOf("primary" to emptyMap(), "secondary" to emptyMap())
+        _currentPageByScreen.value = mapOf("primary" to 0, "secondary" to 0)
+        requestScrollToPage("primary", 0); requestScrollToPage("secondary", 0)
+        _defaultHomeGeneration.value++
+    }
 
     fun setCurrentPage(screenKey: String, page: Int) {
         if (_currentPageByScreen.value[screenKey] != page) {
@@ -270,6 +292,9 @@ object HomeGridRepository {
                     put("packageName", ref.packageName)
                     put("activityName", ref.activityName)
                     put("label", ref.label)
+                    ref.customLabel?.let { put("customLabel", it) }
+                    ref.customIconPack?.let { put("customIconPack", it) }
+                    ref.customIconDrawable?.let { put("customIconDrawable", it) }
                 }
             )
         }
@@ -290,7 +315,10 @@ object HomeGridRepository {
                         FolderItemRef(
                             packageName = obj.getString("packageName"),
                             activityName = obj.getString("activityName"),
-                            label = obj.getString("label")
+                            label = obj.getString("label"),
+                            customLabel = obj.optString("customLabel", "").takeIf { it.isNotBlank() },
+                            customIconPack = obj.optString("customIconPack", "").takeIf { it.isNotBlank() },
+                            customIconDrawable = obj.optString("customIconDrawable", "").takeIf { it.isNotBlank() }
                         )
                     )
                 }
@@ -376,7 +404,7 @@ object HomeGridRepository {
             }
             if (found == null && pageCount < MAX_PAGES) {
                 val newCount = addPage(context, screenKey)
-                (newCount - 1) to (0 to 0)
+                (newCount - 1) to ((config.columns - 1) to (config.rows - 1))
             } else {
                 found ?: return false
             }
@@ -416,7 +444,10 @@ object HomeGridRepository {
                     val existingRef = FolderItemRef(
                         mergeTarget.packageName,
                         mergeTarget.activityName,
-                        mergeTarget.label
+                        mergeTarget.label,
+                        mergeTarget.customLabel,
+                        mergeTarget.customIconPack,
+                        mergeTarget.customIconDrawable
                     )
                     val folder = HomeItem.Folder(
                         title = context.getString(R.string.default_folder_name),
@@ -458,7 +489,7 @@ object HomeGridRepository {
         val anchor = selected.first()
         val refs = selected.flatMap { item ->
             when (item) {
-                is HomeItem.Shortcut -> listOf(FolderItemRef(item.packageName, item.activityName, item.label))
+                is HomeItem.Shortcut -> listOf(FolderItemRef(item.packageName, item.activityName, item.label, item.customLabel, item.customIconPack, item.customIconDrawable))
                 is HomeItem.Folder -> item.items
                 is HomeItem.Widget, is HomeItem.AppPair -> emptyList()
             }
@@ -876,6 +907,18 @@ object HomeGridRepository {
         })
     }
 
+    fun convertSmartFolder(context: Context, screenKey: String, folderId: String, apps: List<AppInfo>) {
+        val current = _itemsByScreen.value[screenKey] ?: return
+        val folder = current.filterIsInstance<HomeItem.Folder>().firstOrNull { it.id == folderId } ?: return
+        if (folder.smartCategory == null) return
+        val category = AppCategory.entries.firstOrNull { it.name == folder.smartCategory }
+        val items = (category?.let { SmartFolderContents.resolve(apps, it, folder.smartOrder) } ?: emptyList())
+            .map { app -> folder.items.firstOrNull { it.componentKey == app.componentKey } ?: FolderItemRef(app.packageName, app.activityName, app.label) }
+        saveItems(context, screenKey, current.map {
+            if (it.id == folderId) folder.copy(items = items, smartCategory = null, smartOrder = null) else it
+        })
+    }
+
     fun createFolder(
         context: Context,
         screenKey: String,
@@ -889,8 +932,8 @@ object HomeGridRepository {
         val folder = HomeItem.Folder(
             title = context.getString(R.string.default_folder_name),
             items = listOf(
-                FolderItemRef(target.packageName, target.activityName, target.label),
-                FolderItemRef(dragged.packageName, dragged.activityName, dragged.label)
+                FolderItemRef(target.packageName, target.activityName, target.label, target.customLabel, target.customIconPack, target.customIconDrawable),
+                FolderItemRef(dragged.packageName, dragged.activityName, dragged.label, dragged.customLabel, dragged.customIconPack, dragged.customIconDrawable)
             ),
             page = target.page,
             col = target.col,
@@ -912,7 +955,7 @@ object HomeGridRepository {
         val dragged = current.firstOrNull { it.id == draggedShortcutId } as? HomeItem.Shortcut ?: return
         val destination = current.firstOrNull { it.id == folderId } as? HomeItem.Folder ?: return
         if (destination.smartCategory != null) return
-        val draggedRef = FolderItemRef(dragged.packageName, dragged.activityName, dragged.label)
+        val draggedRef = FolderItemRef(dragged.packageName, dragged.activityName, dragged.label, dragged.customLabel, dragged.customIconPack, dragged.customIconDrawable)
 
         val updated = current
             .filterNot { it.id == draggedShortcutId }
@@ -951,6 +994,7 @@ object HomeGridRepository {
             packageName = extracted.packageName,
             activityName = extracted.activityName,
             label = extracted.label,
+            customLabel = extracted.customLabel, customIconPack = extracted.customIconPack, customIconDrawable = extracted.customIconDrawable,
             page = newPage,
             col = newCol,
             row = newRow
@@ -968,6 +1012,7 @@ object HomeGridRepository {
                             packageName = sole.packageName,
                             activityName = sole.activityName,
                             label = sole.label,
+                            customLabel = sole.customLabel, customIconPack = sole.customIconPack, customIconDrawable = sole.customIconDrawable,
                             page = folder.page,
                             col = folder.col,
                             row = folder.row
@@ -978,6 +1023,28 @@ object HomeGridRepository {
             }
         } + newShortcut
 
+        saveItems(context, screenKey, updated)
+    }
+
+    fun updateFolderShortcut(context: Context, screenKey: String, folderId: String, ref: FolderItemRef) {
+        val current = _itemsByScreen.value[screenKey] ?: return
+        saveItems(context, screenKey, current.map { item ->
+            if (item is HomeItem.Folder && item.id == folderId) item.copy(items = if (item.items.any { it.componentKey == ref.componentKey }) item.items.map { if (it.componentKey == ref.componentKey) ref else it } else item.items + ref) else item
+        })
+    }
+
+    fun removeFolderShortcut(context: Context, screenKey: String, folderId: String, componentKey: String) {
+        val current = _itemsByScreen.value[screenKey] ?: return
+        val updated = current.mapNotNull { item ->
+            if (item !is HomeItem.Folder || item.id != folderId || item.smartCategory != null) item else {
+                val left = item.items.filterNot { it.componentKey == componentKey }
+                when (left.size) {
+                    0 -> null
+                    1 -> left.first().let { ref -> HomeItem.Shortcut(packageName = ref.packageName, activityName = ref.activityName, label = ref.label, page = item.page, col = item.col, row = item.row, customLabel = ref.customLabel, customIconPack = ref.customIconPack, customIconDrawable = ref.customIconDrawable) }
+                    else -> item.copy(items = left)
+                }
+            }
+        }
         saveItems(context, screenKey, updated)
     }
 
@@ -1185,6 +1252,13 @@ object HomeGridRepository {
         saveItems(context, screenKey, updated)
     }
 
+    private fun relativeDestinationColumn(sourceScreen: String, sourceCol: Int, sourceSpan: Int, destinationColumns: Int, destinationSpan: Int): Int {
+        val sourceColumns = LauncherSettings.prefs.value.forScreen(sourceScreen == "secondary").gridColumns.coerceAtLeast(1)
+        val relativeCenter = (sourceCol + sourceSpan / 2f) / sourceColumns
+        return kotlin.math.round(relativeCenter * destinationColumns - destinationSpan / 2f).toInt()
+            .coerceIn(0, (destinationColumns - destinationSpan).coerceAtLeast(0))
+    }
+
     private fun findOrCreateDestinationSlot(
         context: Context,
         toScreenKey: String,
@@ -1251,7 +1325,7 @@ object HomeGridRepository {
             rowSpan = reqRowSpan,
             toConfig = toConfig,
             preferBottom = fromScreenKey == "secondary" && toScreenKey == "primary",
-            preferredCol = item.col
+            preferredCol = relativeDestinationColumn(fromScreenKey, item.col, item.colSpan, toConfig.columns, reqColSpan)
         ) ?: return false
 
         val (destPage, destCol, destRow) = dest
@@ -1297,7 +1371,7 @@ object HomeGridRepository {
         val height = moving.maxOf { it.row + it.rowSpan } - top
         if (width > toConfig.columns || height > toConfig.rows) return false
         val destination = findOrCreateDestinationSlot(context, toScreenKey, width, height, toConfig,
-            preferBottom = toScreenKey == "primary", preferredCol = left) ?: return false
+            preferBottom = toScreenKey == "primary", preferredCol = relativeDestinationColumn(fromScreenKey, left, width, toConfig.columns, width)) ?: return false
         val moved = planGroupMove(moving, itemIds, destination.first,
             destination.second - left, destination.third - top, toConfig) ?: return false
         val target = _itemsByScreen.value[toScreenKey].orEmpty()
@@ -1336,7 +1410,7 @@ object HomeGridRepository {
             rowSpan = 1,
             toConfig = toConfig,
             preferBottom = fromScreenKey == "secondary" && toScreenKey == "primary",
-            preferredCol = folder.col
+            preferredCol = relativeDestinationColumn(fromScreenKey, folder.col, 1, toConfig.columns, 1)
         ) ?: return false
 
         val (destPage, destCol, destRow) = dest
@@ -1355,6 +1429,7 @@ object HomeGridRepository {
                             packageName = sole.packageName,
                             activityName = sole.activityName,
                             label = sole.label,
+                            customLabel = sole.customLabel, customIconPack = sole.customIconPack, customIconDrawable = sole.customIconDrawable,
                             page = folder.page,
                             col = folder.col,
                             row = folder.row
@@ -1369,6 +1444,9 @@ object HomeGridRepository {
             packageName = extracted.packageName,
             activityName = extracted.activityName,
             label = extracted.label,
+            customLabel = extracted.customLabel,
+            customIconPack = extracted.customIconPack,
+            customIconDrawable = extracted.customIconDrawable,
             page = destPage,
             col = destCol,
             row = destRow
@@ -1405,7 +1483,7 @@ object HomeGridRepository {
                 is HomeItem.Folder -> {
                     if (item.smartCategory != null) return@mapNotNull item
                     val remaining = item.items.filter { keepPackage(it.packageName) }
-                    if (remaining.isEmpty()) null else item.copy(items = remaining)
+                    if (remaining.isEmpty() && item.items.isNotEmpty()) null else item.copy(items = remaining)
                 }
                 is HomeItem.Widget -> item
             }
@@ -1472,8 +1550,8 @@ object HomeGridRepository {
         page: Int,
         config: GridConfig
     ): Pair<Int, Int>? {
-        for (r in 0 until config.rows) {
-            for (c in 0 until config.columns) {
+        for (r in config.rows - 1 downTo 0) {
+            for (c in config.columns - 1 downTo 0) {
                 if (!isCellOccupied(items, page, c, r)) {
                     return c to r
                 }
@@ -1535,6 +1613,9 @@ object HomeGridRepository {
                                     put("packageName", ref.packageName)
                                     put("activityName", ref.activityName)
                                     put("label", ref.label)
+                                    ref.customLabel?.let { put("customLabel", it) }
+                                    ref.customIconPack?.let { put("customIconPack", it) }
+                                    ref.customIconDrawable?.let { put("customIconDrawable", it) }
                                 }
                             )
                         }
@@ -1593,7 +1674,10 @@ object HomeGridRepository {
                                         FolderItemRef(
                                             packageName = r.getString("packageName"),
                                             activityName = r.getString("activityName"),
-                                            label = r.getString("label")
+                                            label = r.getString("label"),
+                                            customLabel = r.optString("customLabel", "").takeIf { it.isNotBlank() },
+                                            customIconPack = r.optString("customIconPack", "").takeIf { it.isNotBlank() },
+                                            customIconDrawable = r.optString("customIconDrawable", "").takeIf { it.isNotBlank() }
                                         )
                                     )
                                 }
@@ -1602,7 +1686,7 @@ object HomeGridRepository {
                             val smartOrder = obj.optJSONArray("smartOrder")?.let { order ->
                                 buildList { for (index in 0 until order.length()) order.optString(index).takeIf { it.isNotBlank() }?.let { add(it) } }
                             }
-                            if (refs.isNotEmpty() || smartCategory != null) {
+                            run {
                                 add(
                                     HomeItem.Folder(
                                         id = obj.getString("id"),

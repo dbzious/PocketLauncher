@@ -144,6 +144,9 @@
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_home_title">Home screens</string>
+    <string name="settings_home_single_title">Home screen</string>
+    <string name="settings_use_secondary_screen">Use secondary screen</string>
+    <string name="settings_use_secondary_screen_sub">Use both built-in screens for the launcher</string>
     <string name="settings_home_subtitle">Grid %1$d×%2$d, size %3$s &amp; labels</string>
     <string name="settings_drawer_title">App drawer</string>
     <string name="settings_drawer_subtitle">%1$d columns, system apps</string>
@@ -240,6 +243,7 @@
     <string name="settings_backup_import">Import backup</string>
     <string name="settings_backup_exported">Backup exported</string>
     <string name="settings_backup_imported">Backup restored</string>
+    <string name="settings_backup_imported_partial">Backup restored. %1$d items were adapted or skipped; widgets may need to be added again.</string>
     <string name="settings_backup_failed">Could not process backup file</string>
 
     <string name="settings_secondary_connected">Secondary display connected (%1$s)</string>
@@ -263,7 +267,7 @@
     <string name="settings_auto_updates_sub">Check GitHub Releases once a day</string>
     <string name="settings_gamepad_nav">Controller navigation</string>
     <string name="settings_gamepad_nav_sub">Use D-pad, left stick, and buttons (A/B/X/Y, L1/R1, L2/R2) to navigate</string>
-    <string name="settings_gamepad_legend_title">Controller controls</string>
+    <string name="settings_gamepad_legend_title">Controller shortcuts</string>
     <string name="legend_key_dpad">D-Pad / Left Stick</string>
     <string name="legend_desc_dpad">Navigate grid, drawer, folders &amp; settings</string>
     <string name="legend_key_a">A</string>
@@ -291,7 +295,11 @@
     <string name="update_up_to_date">You are already on the latest version</string>
     <string name="update_check_failed">Could not check for updates</string>
     <string name="update_available_title">Update available (v%1$s)</string>
-    <string name="update_available_message">A new version of PocketLauncher is ready to install.</string>
+    <string name="update_available_message">Good news! A new version of PocketLauncher is ready for you.</string>
+    <string name="smart_folder_convert">Convert to regular folder</string>
+    <string name="add_home_page">Add home screen</string>
+    <string name="preferred_screen_primary">Upper screen</string>
+    <string name="preferred_screen_secondary">Lower screen</string>
     <string name="update_downloading">Downloading update…</string>
     <string name="update_download_failed">Could not download update</string>
     <string name="action_update_now">Update</string>
@@ -407,7 +415,7 @@
     <string name="drop_zone_move_to_top">Move to top screen</string>
     <string name="screens_full_message">All screens are full</string>
     <string name="settings_tint_adaptive_icons">Tint adaptive icons</string>
-    <string name="settings_tint_adaptive_icons_sub">Apply theme colors to adaptive app icons</string>
+    <string name="settings_tint_adaptive_icons_sub">Match apps missing from the selected icon pack to the theme</string>
     <string name="search_apps_placeholder">Search apps</string>
     <string name="search_widgets_placeholder">Search widgets</string>
     <string name="settings_search_position">Search bar position</string>
@@ -417,4 +425,43 @@
     <string name="app_pair_missing_message">An app in this pair is unavailable. Edit the pair to replace it.</string>
     <string name="smart_folder_add">Smart folder</string>
     <string name="smart_folder_choose_category">Choose a category</string>
+    <string name="welcome_tour_start">Start welcome tour</string>
+    <string name="tour_welcome_title">Welcome to PocketLauncher!</string>
+    <string name="tour_welcome_body">Make yourself at home. Let’s take a quick look around and get your console ready. You can skip this tour and revisit it anytime in System settings.</string>
+    <string name="tour_progress">Step %1$d of %2$d</string>
+    <string name="tour_default_title">Make it your home</string>
+    <string name="tour_default_body">Set PocketLauncher as your default home app so it appears when you press Home. You can do this later too.</string>
+    <string name="tour_accessibility_title">Enable accessibility</string>
+    <string name="tour_accessibility_single">The accessibility service lets PocketLauncher open and close system panels with gestures. Enable it in Android settings if you want to use those gestures.</string>
+    <string name="tour_accessibility_dual">The accessibility service helps the launcher manage your second screen and lets gestures control system panels. Enable it in Android settings when you are ready.</string>
+    <string name="tour_controller_title">At your fingertips</string>
+    <string name="tour_controller_body">Navigate with the D-pad or left stick, or use touch whenever you prefer. The on-screen guide shows the available controls, and you can customize them in Controller navigation settings.</string>
+    <string name="tour_binding">%1$s · %2$s</string>
+    <string name="tour_dual_title">Twice the possibilities</string>
+    <string name="tour_dual_body">Move items between screens, choose where an app opens, and launch two apps together with app pairs. You can configure each screen separately.</string>
+    <string name="tour_swap_combo">Swap the apps on both screens with %1$s + %2$s.</string>
+    <string name="tour_swap_unassigned">You can assign a button combination to swap screens in Controller navigation.</string>
+    <string name="tour_home_title">Make it yours</string>
+    <string name="tour_home_body">Hold an empty space to edit your home, add widgets or create smart folders that stay up to date. Explore appearance, gestures and layout in Settings.</string>
+    <string name="tour_ready_title">You’re all set!</string>
+    <string name="tour_ready_body">Enjoy your new home, and thank you for choosing PocketLauncher!</string>
+    <string name="tour_skip">Skip</string>
+    <string name="tour_back">Back</string>
+    <string name="tour_next">Next</string>
+    <string name="tour_finish">Let’s go</string>
+    <string name="tour_long_binding">Hold %1$s · %2$s</string>
+    <string name="tour_button_with_key">%1$s · %2$s</string>
+    <string name="tour_swap_toggle">Swap screens</string>
+    <string name="tour_swap_toggle_sub">Allow the controller shortcut to swap apps between screens</string>
+    <string name="tour_swap_accessibility_needed">To use this feature, enable the accessibility service.</string>
+    <string name="tour_ready_revisit">You can revisit this tour anytime from System settings.</string>
+    <string name="settings_controller_info_hint">Show info</string>
+    <string name="settings_controller_info_start">Start</string>
+    <string name="settings_reset_section">Reset this section</string>
+    <string name="settings_reset_everything">Reset everything</string>
+    <string name="settings_reset_confirm_title">Reset to defaults?</string>
+    <string name="settings_reset_section_confirm">Settings in this section will be restored for the selected scope. This cannot be undone.</string>
+    <string name="settings_reset_everything_confirm">All settings and home pages will be reset, including their widgets and items. This cannot be undone.</string>
+    <string name="uninstall_failed_title">Unable to uninstall</string>
+    <string name="uninstall_failed_message">%1$s cannot be uninstalled. Would you like to hide it from the app drawer instead?</string>
 </resources>

@@ -17,6 +17,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -35,15 +36,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -105,6 +109,8 @@ fun LauncherScreen(
     widgetHostManager: WidgetHostManager,
     isSecondaryScreen: Boolean,
     isPreviewMode: Boolean = false,
+    suppressGamepadHints: Boolean = false,
+    forceWallpaperBlur: Boolean = false,
     homePressTick: Int = 0,
     externalOpenPanel: String? = null,
     onExternalOpenPanelConsumed: () -> Unit = {},
@@ -144,9 +150,10 @@ fun LauncherScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var homeEditPageEnabled by remember { mutableStateOf(false) }
     val horizontalPagerState = rememberPagerState(
         initialPage = 0,
-        pageCount = { pageCount.coerceAtLeast(1) }
+        pageCount = { pageCount.coerceAtLeast(1) + if (homeEditPageEnabled && pageCount < HomeGridRepository.MAX_PAGES) 1 else 0 }
     )
     val coroutineScope = rememberCoroutineScope()
     val homeScreenKey = if (isSecondaryScreen) "secondary" else "primary"
@@ -167,11 +174,12 @@ fun LauncherScreen(
     var externalDropTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var isFolderOpen by remember { mutableStateOf(false) }
     var isHomeContextMenuOpen by remember { mutableStateOf(false) }
+    var preferredScreenEditTarget by remember { mutableStateOf<AppInfo?>(null) }
     val blurAnim = remember { Animatable(0f) }
     var overlayPullFraction by remember { mutableStateOf(0f) }
     val blurMotionSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    LaunchedEffect(homeScreenKey, horizontalPagerState.currentPage) {
-        HomeGridRepository.setCurrentPage(homeScreenKey, horizontalPagerState.currentPage)
+    LaunchedEffect(homeScreenKey, horizontalPagerState.currentPage, pageCount) {
+        HomeGridRepository.setCurrentPage(homeScreenKey, horizontalPagerState.currentPage.coerceAtMost((pageCount - 1).coerceAtLeast(0)))
     }
 
     LaunchedEffect(homeScreenKey, scrollRequests[homeScreenKey], pageCount) {
@@ -219,8 +227,14 @@ fun LauncherScreen(
         }
     }
 
+    val hideApp: (AppInfo) -> Unit = { app ->
+        onUpdateScreenSettings(false) { it.copy(hiddenPackages = it.hiddenPackages + app.packageName) }
+        onUpdateScreenSettings(true) { it.copy(hiddenPackages = it.hiddenPackages + app.packageName) }
+        HomeGridRepository.removeItemsForPackage(context, app.packageName)
+    }
+    val requestUninstall = com.pocketlauncher.ui.components.rememberUninstallAppHandler(hideApp)
     val storedScreenSettings = prefs.forScreen(isSecondaryScreen)
-    val screenSettings = if (storedScreenSettings.tintAdaptiveIcons) {
+    val screenSettings = if (storedScreenSettings.tintAdaptiveIcons && !storedScreenSettings.iconPackPackage.isNullOrBlank()) {
         storedScreenSettings.copy(iconPackPackage = IconPackManager.tintKey(storedScreenSettings.iconPackPackage))
     } else storedScreenSettings
     val materialBgColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
@@ -236,12 +250,12 @@ fun LauncherScreen(
         )
     }
 
-    val resolvedHomeItems = remember(homeItems, apps) {
+    val resolvedHomeItems = remember(homeItems, apps, screenSettings.hiddenPackages) {
         homeItems.map { item ->
             if (item is HomeItem.Folder && item.smartCategory != null) {
                 val category = com.pocketlauncher.data.AppCategory.entries.firstOrNull { it.name == item.smartCategory }
-                val members = if (category == null) emptyList() else com.pocketlauncher.data.SmartFolderContents.resolve(apps, category, item.smartOrder)
-                item.copy(items = members.map { com.pocketlauncher.data.FolderItemRef(it.packageName, it.activityName, it.label) })
+                val members = if (category == null) emptyList() else com.pocketlauncher.data.SmartFolderContents.resolve(apps.filterNot { it.packageName in screenSettings.hiddenPackages }, category, item.smartOrder)
+                item.copy(items = members.map { app -> item.items.firstOrNull { it.componentKey == app.componentKey } ?: com.pocketlauncher.data.FolderItemRef(app.packageName, app.activityName, app.label) })
             } else item
         }
     }
@@ -280,8 +294,10 @@ fun LauncherScreen(
     val fullOverlayVisible = showSettings || (showDrawer && externalDraggedApp == null) ||
         (showWidgetPicker && externalDraggedWidget == null)
     val targetBlurRadius = when {
+        forceWallpaperBlur -> screenSettings.maxBlurRadius
         fullOverlayVisible -> screenSettings.maxBlurRadius * (1f - overlayPullFraction.coerceIn(0f, 1f))
-        isFolderOpen || isHomeContextMenuOpen -> screenSettings.maxBlurRadius / 2f
+        homeEditPageEnabled -> screenSettings.maxBlurRadius.toFloat()
+        isFolderOpen || isHomeContextMenuOpen || preferredScreenEditTarget != null -> screenSettings.maxBlurRadius / 2f
         else -> 0f
     }
 
@@ -326,14 +342,22 @@ fun LauncherScreen(
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
 
     var categoryEditTarget by remember { mutableStateOf<AppInfo?>(null) }
-    var preferredScreenEditTarget by remember { mutableStateOf<AppInfo?>(null) }
 
     val homeGamepadDispatcher = remember { GamepadDispatcher() }
+    val homeRightStickX = gamepadDispatcher?.rightStickX ?: 0f
+    val reserveRightStickForHome = homeGamepadDispatcher.rightStickReservedForHome
+    val homeUsingGamepad = gamepadDispatcher?.usingGamepad == true
+    androidx.compose.runtime.SideEffect {
+        homeGamepadDispatcher.usingGamepad = homeUsingGamepad
+        homeGamepadDispatcher.rightStickX = homeRightStickX
+        gamepadDispatcher?.rightStickReservedForHome = !showSettings && !showDrawer && !showWidgetPicker && reserveRightStickForHome
+    }
     val drawerGamepadDispatcher = remember { GamepadDispatcher() }
     val settingsGamepadDispatcher = remember { GamepadDispatcher() }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var lastStickShortcutMs by remember { mutableStateOf(0L) }
 
+    gamepadDispatcher?.rawKeyHandler = if (showSettings) { event -> settingsGamepadDispatcher.rawKeyHandler?.invoke(event) == true } else null
     gamepadDispatcher?.handler = { action ->
         when {
             action == GamepadAction.QUICK_LAUNCH_R3 -> {
@@ -478,12 +502,12 @@ fun LauncherScreen(
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "home_blur"
     )
-    val showGamepadHints = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
+    val showGamepadHints = !suppressGamepadHints && prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
         prefs.gamepadNavigationEnabled && screenSettings.contextualGamepadHintsEnabled && gamepadDispatcher?.usingGamepad == true && !isPreviewMode
     val reserveGamepadHints = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
         screenSettings.contextualGamepadHintsEnabled && !isPreviewMode
-    val legendBottomInset = if (reserveGamepadHints) 40.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
-    val homeLegendBottomInset = if (reserveGamepadHints) 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    val legendBottomInset = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), if (reserveGamepadHints) 40.dp + WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding() else 0.dp)
+    val homeLegendBottomInset = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), if (reserveGamepadHints) 32.dp + WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding() else 0.dp)
     val dialogHints = listOf(
         com.pocketlauncher.input.GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
         com.pocketlauncher.input.GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
@@ -536,6 +560,7 @@ fun LauncherScreen(
             homeItems = resolvedHomeItems,
             dockItems = dockItems,
             pageCount = pageCount,
+            onEditPageVisibilityChange = { homeEditPageEnabled = it },
             pagerState = horizontalPagerState,
             screenSettings = screenSettings,
             hapticEnabled = prefs.hapticEnabled,
@@ -549,6 +574,7 @@ fun LauncherScreen(
             isSecondaryScreen = isSecondaryScreen,
             isPreviewMode = isPreviewMode,
             homePressTick = homePressTick,
+            preferredDialogApp = preferredScreenEditTarget,
             externalDraggedWidget = externalDraggedWidget,
             externalDragFingerRootPos = externalDragRootPos,
             onExternalWidgetTargetChange = { externalDropTarget = it },
@@ -617,13 +643,17 @@ fun LauncherScreen(
                 } else onExtractFromFolder(folderId, index, page, col, row)
             },
             onReorderFolderItem = { folderId, from, to ->
-                val folder = resolvedHomeItems.filterIsInstance<HomeItem.Folder>().firstOrNull { it.id == folderId }
-                if (folder?.smartCategory != null && from in folder.items.indices && to in folder.items.indices && from != to) {
-                    val order = folder.items.map { it.componentKey }.toMutableList()
+                val folder = HomeGridRepository.itemsByScreen.value[homeScreenKey]
+                    ?.filterIsInstance<HomeItem.Folder>()?.firstOrNull { it.id == folderId }
+                val category = folder?.smartCategory?.let { name -> AppCategory.entries.firstOrNull { it.name == name } }
+                val members = if (category != null) com.pocketlauncher.data.SmartFolderContents.resolve(apps.filterNot { it.packageName in screenSettings.hiddenPackages }, category, folder?.smartOrder) else emptyList()
+                if (folder?.smartCategory != null && from in members.indices && to in members.indices && from != to) {
+                    val order = members.map { it.componentKey }.toMutableList()
                     order.add(to, order.removeAt(from))
                     HomeGridRepository.setSmartFolderOrder(context, homeScreenKey, folderId, order)
-                } else onReorderFolderItem(folderId, from, to)
+                } else if (folder?.smartCategory == null) onReorderFolderItem(folderId, from, to)
             },
+            onUninstallApp = requestUninstall,
             onRenameFolder = onRenameFolder,
             onUpdateShortcutCustomization = onUpdateShortcutCustomization,
             onRemoveItem = onRemoveItem,
@@ -647,9 +677,9 @@ fun LauncherScreen(
         AnimatedVisibility(
             visible = showDrawer && !showSettings,
             enter = slideInVertically(
-                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                animationSpec = tween(300, easing = FastOutSlowInEasing),
                 initialOffsetY = { it }
-            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
+            ),
             exit = if (drawerClosedByDrag) {
                 ExitTransition.None
             } else {
@@ -669,7 +699,9 @@ fun LauncherScreen(
                 recentComponents = prefs.recentComponents,
                 isDualScreenActive = isDualScreenActive,
                 isDraggingAppOut = externalDraggedApp != null || drawerClosedByDrag,
+                menuAppComponent = drawerMenuTarget?.first?.componentKey,
                 isClosing = !showDrawer || showSettings,
+                openedWithGamepad = gamepadDispatcher?.usingGamepad == true,
                 onLaunchApp = { app ->
                     com.pocketlauncher.audio.SoundEffectManager.playConfirm()
                     onLaunchOnDisplay(app, null)
@@ -691,11 +723,14 @@ fun LauncherScreen(
                 onDragAppOutEnd = {
                     val droppedApp = externalDraggedApp
                     val target = externalAppDropTarget
+                    val dockTarget = target?.takeIf { it.first == -1 }?.second
                     drawerClosedByDrag = true
                     externalDraggedApp = null
                     externalAppDragRootPos = null
                     showDrawer = false
-                    if (droppedApp != null && target != null) {
+                    if (droppedApp != null && dockTarget != null) {
+                        onSetDockItem(dockTarget, droppedApp)
+                    } else if (droppedApp != null && target != null) {
                         onDropAppAt(droppedApp, target.first, target.second, target.third)
                     }
                 },
@@ -719,8 +754,7 @@ fun LauncherScreen(
                         overlayPullFraction = fraction
                     }
                 },
-                onBackToHome = { showDrawer = false },
-                modifier = Modifier.blur(if (drawerMenuTarget != null) 10.dp else 0.dp)
+                onBackToHome = { showDrawer = false }
             )
         }
 
@@ -852,16 +886,6 @@ fun LauncherScreen(
         }
 
         drawerMenuTarget?.let { (app, rect) ->
-            val iconBmp = remember(app.componentKey, screenSettings.iconPackPackage, materialBgColor) {
-                com.pocketlauncher.data.IconPackManager.resolveIcon(
-                    app = app,
-                    iconPackPackage = screenSettings.iconPackPackage,
-                    materialBgColor = materialBgColor
-                )
-            }
-            val densityLocal = androidx.compose.ui.platform.LocalDensity.current
-            val boxW = with(densityLocal) { rect.width.toDp() }
-            val boxH = with(densityLocal) { rect.height.toDp() }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -870,36 +894,9 @@ fun LauncherScreen(
                         indication = null,
                         onClick = { drawerMenuTarget = null }
                     )
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .offset { androidx.compose.ui.unit.IntOffset(rect.left, rect.top) }
-                        .size(width = boxW, height = boxH)
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
-                ) {
-                    if (iconBmp != null) {
-                        androidx.compose.foundation.Image(
-                            bitmap = iconBmp,
-                            contentDescription = app.label,
-                            modifier = Modifier.size(screenSettings.iconSizeDp.dp)
-                        )
-                    }
-                    if (screenSettings.showIconLabels) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = app.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+            )
             var nativeShortcuts by remember(app.packageName) {
-                mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>>(emptyList())
+                mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>?>(null)
             }
             LaunchedEffect(app.packageName) {
                 nativeShortcuts = com.pocketlauncher.data.AppShortcutsManager.loadShortcutsForPackage(
@@ -907,7 +904,7 @@ fun LauncherScreen(
                     app.packageName
                 )
             }
-            DrawerAppPopupMenu(
+            nativeShortcuts?.let { loadedShortcuts -> DrawerAppPopupMenu(
                 anchorRect = rect,
                 appLabel = app.label,
                 isSystemApp = app.isSystemApp,
@@ -916,7 +913,7 @@ fun LauncherScreen(
                 lockLayout = screenSettings.lockLayout,
                 isFavorite = app.componentKey in prefs.favoriteComponents,
                 preferredScreen = prefs.preferredScreenByPackage[app.packageName],
-                nativeShortcuts = nativeShortcuts,
+                nativeShortcuts = loadedShortcuts,
                 onLaunchShortcut = { sc ->
                     com.pocketlauncher.data.AppShortcutsManager.startShortcut(
                         context,
@@ -949,20 +946,10 @@ fun LauncherScreen(
                 onOpenOppositeScreen = {
                     onLaunchOnDisplay(app, oppositeDisplayId)
                 },
-                onUninstallApp = {
-                    val intent = Intent(Intent.ACTION_DELETE).apply {
-                        data = Uri.fromParts("package", app.packageName, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    runCatching { context.startActivity(intent) }
-                },
-                onHideApp = {
-                    onUpdateScreenSettings(isSecondaryScreen) { current ->
-                        current.copy(hiddenPackages = current.hiddenPackages + app.packageName)
-                    }
-                },
+                onUninstallApp = { requestUninstall(app) },
+                onHideApp = { hideApp(app) },
                 onDismiss = { drawerMenuTarget = null }
-            )
+            ) }
         }
 
         categoryEditTarget?.let { targetApp ->
@@ -994,88 +981,25 @@ fun LauncherScreen(
 
         if (!isSecondaryScreen && pendingUpdate != null) {
             val update = pendingUpdate!!
-            CompactDialog(
-                onDismissRequest = {
-                    if (!isDownloadingUpdate) {
-                        com.pocketlauncher.update.UpdateManager.dismissPendingUpdate()
-                    }
-                },
-                title = {
-                    Text(
-                        text = stringResource(R.string.update_available_title, update.versionName),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                },
-                content = {
-                    Column {
-                        Text(
-                            text = update.releaseNotes.ifBlank {
-                                stringResource(R.string.update_available_message)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (isDownloadingUpdate) {
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = stringResource(R.string.update_downloading),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            val progress = downloadProgress
-                            if (progress != null) {
-                                LinearProgressIndicator(
-                                    progress = { progress },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-                        }
-                    }
-                },
-                footer = {
-                    CompactDialogButton(
-                        enabled = !isDownloadingUpdate,
-                        onClick = {
-                            com.pocketlauncher.update.UpdateManager.dismissPendingUpdate()
-                        }
-                    ) {
-                        Text(stringResource(R.string.action_not_now))
-                    }
-                    CompactDialogButton(
-                        enabled = !isDownloadingUpdate,
-                        onClick = {
-                            isDownloadingUpdate = true
-                            downloadProgress = null
-                            coroutineScope.launch {
-                                val ok = com.pocketlauncher.update.UpdateManager.downloadAndInstall(
-                                    context = context,
-                                    info = update,
-                                    onProgress = { p -> downloadProgress = p }
-                                )
-                                isDownloadingUpdate = false
-                                if (ok) {
-                                    com.pocketlauncher.update.UpdateManager.dismissPendingUpdate()
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.update_download_failed),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
-                        }
-                    ) {
-                        Text(stringResource(R.string.action_update_now))
+            com.pocketlauncher.ui.components.UpdateAvailableDialog(
+                version = update.versionName,
+                downloading = isDownloadingUpdate,
+                progress = downloadProgress,
+                onDismiss = { com.pocketlauncher.update.UpdateManager.dismissPendingUpdate() },
+                onDownload = {
+                    isDownloadingUpdate = true
+                    downloadProgress = null
+                    coroutineScope.launch {
+                        val ok = com.pocketlauncher.update.UpdateManager.downloadAndInstall(context, update) { downloadProgress = it }
+                        isDownloadingUpdate = false
+                        if (ok) com.pocketlauncher.update.UpdateManager.dismissPendingUpdate()
+                        else Toast.makeText(context, context.getString(R.string.update_download_failed), Toast.LENGTH_SHORT).show()
                     }
                 }
             )
         }
     }
-        AnimatedVisibility(visible = showGamepadHints, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+        AnimatedVisibility(visible = showGamepadHints, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom)),
             enter = fadeIn(), exit = fadeOut()) {
             com.pocketlauncher.ui.components.GamepadHints(activeHints, prefs, gamepadDispatcher, screenSettings.drawerTransparency)
         }

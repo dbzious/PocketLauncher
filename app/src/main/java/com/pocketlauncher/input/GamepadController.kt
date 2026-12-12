@@ -115,25 +115,29 @@ fun defaultGamepadLongBindings(): Map<GamepadButton, GamepadCommand> = mapOf(
 
 class GamepadDispatcher {
     var handler: ((GamepadAction) -> Boolean)? = null
+    var rawKeyHandler: ((KeyEvent) -> Boolean)? = null
     var usingGamepad by androidx.compose.runtime.mutableStateOf(false)
     var hints by androidx.compose.runtime.mutableStateOf<List<GamepadHint>>(emptyList())
     var hintBounds by androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
     var hintScrollable by androidx.compose.runtime.mutableStateOf(false)
     var hintStickX by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var rightStickX by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var rightStickReservedForHome by androidx.compose.runtime.mutableStateOf(false)
 
     fun handleHintStick(event: MotionEvent): Boolean {
         if (event.action != MotionEvent.ACTION_MOVE ||
             event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) return false
-        if (!usingGamepad || !hintScrollable) { hintStickX = 0f; return false }
         val z = event.getAxisValue(MotionEvent.AXIS_Z)
         val rx = event.getAxisValue(MotionEvent.AXIS_RX)
         val x = if (kotlin.math.abs(z) >= kotlin.math.abs(rx)) z else rx
+        rightStickX = if (kotlin.math.abs(x) > .22f) x.coerceIn(-1f, 1f) else 0f
+        if (rightStickReservedForHome || !usingGamepad || !hintScrollable) { hintStickX = 0f; return rightStickReservedForHome && rightStickX != 0f }
         hintStickX = if (kotlin.math.abs(x) > .22f) x.coerceIn(-1f, 1f) else 0f
         return hintStickX != 0f
     }
 }
 
-data class GamepadHint(val action: GamepadAction, @StringRes val labelRes: Int)
+data class GamepadHint(val action: GamepadAction, @StringRes val labelRes: Int, val buttonOverride: GamepadButton? = null)
 
 object GamepadInputCapture {
     @Volatile
@@ -177,6 +181,7 @@ class GamepadInputHandler {
 
     private fun isInActiveSwapCombo(button: GamepadButton): Boolean {
         val prefs = LauncherSettings.prefs.value
+        if (!prefs.screenSwapEnabled) return false
         val c1 = prefs.swapComboFirst ?: return false
         val c2 = prefs.swapComboSecond ?: return false
         if (c1 == c2) return false
@@ -185,6 +190,7 @@ class GamepadInputHandler {
 
     private fun checkSwapComboBothDown(): Boolean {
         val prefs = LauncherSettings.prefs.value
+        if (!prefs.screenSwapEnabled) return false
         val c1 = prefs.swapComboFirst ?: return false
         val c2 = prefs.swapComboSecond ?: return false
         if (c1 == c2) return false
@@ -193,6 +199,7 @@ class GamepadInputHandler {
 
     private fun checkSwapComboAnyDown(): Boolean {
         val prefs = LauncherSettings.prefs.value
+        if (!prefs.screenSwapEnabled) return false
         val c1 = prefs.swapComboFirst ?: return false
         val c2 = prefs.swapComboSecond ?: return false
         return buttonStates[c1]?.isDown == true || buttonStates[c2]?.isDown == true
@@ -330,7 +337,7 @@ class GamepadInputHandler {
                 }
                 return onAction(dpadAction)
             }
-            return false
+            return event.action == KeyEvent.ACTION_UP
         }
 
         return when (event.action) {

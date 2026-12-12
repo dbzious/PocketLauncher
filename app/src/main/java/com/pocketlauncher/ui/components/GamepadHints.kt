@@ -41,6 +41,7 @@ import com.pocketlauncher.input.GamepadHint
 internal fun gamepadBindingForHint(hint: GamepadHint, prefs: LauncherPrefs): Pair<GamepadButton, Boolean>? = gamepadBindingsForHint(hint, prefs).firstOrNull()
 
 internal fun gamepadBindingsForHint(hint: GamepadHint, prefs: LauncherPrefs): List<Pair<GamepadButton, Boolean>> = buildList {
+    hint.buttonOverride?.let { add(it to false); return@buildList }
     prefs.gamepadShortBindings.forEach { (button, command) -> if (command.action == hint.action) add(button to false) }
     prefs.gamepadLongBindings.forEach { (button, command) -> if (command.action == hint.action) add(button to true) }
 }
