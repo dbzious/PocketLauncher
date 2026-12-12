@@ -58,7 +58,7 @@ PocketLauncher checks for updates if automatic update checks are enabled. You ca
 ## Compatibility
 
 - Android **12 or later**.
-- Designed for single-screen and dual-screen gaming handhelds; a phone layout is also available.
+- Designed for dual-screen and single-screen gaming handhelds; a phone layout is also available.
 - Dual-screen features require a compatible device with two displays. Some Android features may require permissions or device support.
 - Available in **English and Spanish**.
 
