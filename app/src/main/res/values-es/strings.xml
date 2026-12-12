@@ -462,4 +462,6 @@
     <string name="settings_reset_confirm_title">¿Restablecer valores?</string>
     <string name="settings_reset_section_confirm">Se restablecerán los ajustes de esta sección para el ámbito seleccionado. Esta acción no se puede deshacer.</string>
     <string name="settings_reset_everything_confirm">Se restablecerán todos los ajustes y se eliminarán los elementos y páginas de inicio, incluidos los widgets. Esta acción no se puede deshacer.</string>
+    <string name="uninstall_failed_title">No se puede desinstalar</string>
+    <string name="uninstall_failed_message">No se puede desinstalar %1$s. ¿Quieres ocultarla del cajón de aplicaciones?</string>
 </resources>

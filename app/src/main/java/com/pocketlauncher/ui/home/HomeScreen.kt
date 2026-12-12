@@ -224,6 +224,7 @@ fun HomeScreen(
     onLaunchAppPair: (topApp: AppInfo, bottomApp: AppInfo) -> Unit = { _, _ -> },
     onLaunchPairApp: (AppInfo, Boolean) -> Unit = { _, _ -> },
     onChangePreferredScreen: (AppInfo) -> Unit = {},
+    onUninstallApp: (AppInfo) -> Unit = {},
     onUnlockLayout: () -> Unit = {},
     onRequestAddWidget: (page: Int, col: Int, row: Int) -> Unit,
     onAddPage: () -> Int,
@@ -271,6 +272,7 @@ fun HomeScreen(
     var appPairCreateTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var confirmDeleteFolder by remember { mutableStateOf<HomeItem.Folder?>(null) }
     var editingShortcutTarget by remember { mutableStateOf<HomeItem.Shortcut?>(null) }
+    var editingFolderShortcut by remember { mutableStateOf<Pair<String, FolderItemRef>?>(null) }
     var resizingWidgetId by remember { mutableStateOf<String?>(null) }
     var resizeHandleDragging by remember { mutableStateOf(false) }
     val resizingWidget = homeItems.filterIsInstance<HomeItem.Widget>().firstOrNull { it.id == resizingWidgetId }
@@ -1429,6 +1431,7 @@ fun HomeScreen(
                 onLaunchNativeShortcut = { pkg, shortcutId ->
                     onLaunchPinnedShortcut(pkg, shortcutId, false)
                 },
+                onUninstallApp = onUninstallApp,
                 onRemoveDockSlot = { slot -> onRemoveDockItem(slot) }
                 )
             }
@@ -1544,6 +1547,15 @@ fun HomeScreen(
                 val gridHeightDp = maxHeight
                 val cellWidthDp = gridWidthDp / gridConfig.columns
                 val cellHeightDp = gridHeightDp / gridConfig.rows
+                // Reserve the label's scaled line height before sizing the icon. A dense grid
+                // must not measure the icon so large that the label is clipped vertically.
+                val labelHeight = with(density) { androidx.compose.ui.unit.TextUnit(16f, androidx.compose.ui.unit.TextUnitType.Sp).toDp() }
+                val labelSpace = if (screenSettings.showIconLabels) labelHeight + 4.dp else 0.dp
+                val fittedGridIconSize = minOf(
+                    screenSettings.iconSizeDp.dp,
+                    (cellHeightDp - labelSpace - 12.dp).coerceAtLeast(1.dp),
+                    (cellWidthDp - 12.dp).coerceAtLeast(1.dp)
+                )
                 homeGeometry.gridWidthDpState = gridWidthDp
                 homeGeometry.gridHeightDpState = gridHeightDp
                 homeGeometry.cellWidthDpState = cellWidthDp
@@ -2147,7 +2159,7 @@ fun HomeScreen(
                                                 iconPackPackage = screenSettings.iconPackPackage,
                                                 materialBgColor = materialBgColor,
                                                 packVersion = packVersion,
-                                                iconSize = screenSettings.iconSizeDp.dp,
+                                                iconSize = fittedGridIconSize,
                                                 showLabel = screenSettings.showIconLabels,
                                                 labelOverride = item.displayLabel,
                                                 iconOverride = customIconBmp
@@ -2207,13 +2219,7 @@ fun HomeScreen(
                                             onRemoveShortcut = {
                                                 onRemoveItem(item)
                                             },
-                                            onUninstallApp = {
-                                                val intent = Intent(Intent.ACTION_DELETE).apply {
-                                                    data = Uri.fromParts("package", item.packageName, null)
-                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                }
-                                                runCatching { context.startActivity(intent) }
-                                            },
+                                            onUninstallApp = { app?.let(onUninstallApp) },
                                             onDismiss = { homeAux.shortcutMenuTargetId = null }
                                         )
                                     }
@@ -2408,7 +2414,7 @@ fun HomeScreen(
                                         iconPackPackage = screenSettings.iconPackPackage,
                                         materialBgColor = materialBgColor,
                                         packVersion = packVersion,
-                                        iconSize = screenSettings.iconSizeDp.dp,
+                                        iconSize = fittedGridIconSize,
                                         folderShape = screenSettings.folderShape,
                                         showLabel = screenSettings.showIconLabels
                                     )
@@ -2432,7 +2438,7 @@ fun HomeScreen(
                                         folderTitle = item.title,
                                         lockLayout = screenSettings.lockLayout,
                                         gamepadFocus = gamepadDispatcher?.usingGamepad == true,
-                                        onConvertToRegular = if (item.smartCategory != null) ({ HomeGridRepository.convertSmartFolder(context, homeScreenKey, item.id, apps) }) else null,
+                                        onConvertToRegular = if (item.smartCategory != null) ({ HomeGridRepository.convertSmartFolder(context, homeScreenKey, item.id, apps.filterNot { it.packageName in screenSettings.hiddenPackages }) }) else null,
                                         onDeleteFolder = { confirmDeleteFolder = item },
                                         onDismiss = { homeAux.folderMenuTargetId = null }
                                     )
@@ -3077,7 +3083,7 @@ fun HomeScreen(
                                         iconPackPackage = screenSettings.iconPackPackage,
                                         materialBgColor = materialBgColor,
                                         packVersion = packVersion,
-                                        iconSize = screenSettings.iconSizeDp.dp,
+                                        iconSize = fittedGridIconSize,
                                         showLabel = screenSettings.showIconLabels
                                     )
                                     }
@@ -3482,6 +3488,16 @@ fun HomeScreen(
             var folderPanelBounds by remember(openFolder.id) { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
             var folderGridOrigin by remember(openFolder.id) { mutableStateOf(Offset.Zero) }
             var folderReorderTargetIndex by remember(openFolder.id) { mutableStateOf<Int?>(null) }
+            val folderMenuBlur by animateDpAsState(
+                targetValue = if (homeAux.folderItemMenuKey != null && !isAnyDragging) 10.dp else 0.dp,
+                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                label = "folderMenuBlur"
+            )
+            val folderMenuDim by animateFloatAsState(
+                targetValue = if (homeAux.folderItemMenuKey != null && !isAnyDragging) 0.26f else 0f,
+                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                label = "folderMenuDim"
+            )
             val isMeasured = folderSize != IntSize.Zero
             val openScale by animateFloatAsState(
                 targetValue = if (isMeasured) 1f else 0.88f,
@@ -3534,7 +3550,7 @@ fun HomeScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                    color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainerHigh, Color.Black, folderMenuDim).copy(alpha = 0.92f),
                     tonalElevation = 8.dp,
                     shadowElevation = 16.dp,
                     modifier = Modifier
@@ -3567,7 +3583,8 @@ fun HomeScreen(
                         var titleText by remember(openFolder.id, openFolder.title) {
                             mutableStateOf(openFolder.title)
                         }
-                        Box(Modifier.fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth()
+                            .blur(folderMenuBlur, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)) {
                         BasicTextField(
                             value = titleText,
                             onValueChange = {
@@ -3864,6 +3881,8 @@ fun HomeScreen(
                                                     },
                                                 contentAlignment = Alignment.Center
                                             ) {
+                                                Box(Modifier
+                                                    .blur(if (homeAux.folderItemMenuKey != ref.componentKey) folderMenuBlur else 0.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)) {
                                                 ShortcutGridIcon(
                                                     app = app,
                                                     iconPackPackage = screenSettings.iconPackPackage,
@@ -3875,12 +3894,20 @@ fun HomeScreen(
                                                     labelOverride = ref.customLabel,
                                                     iconOverride = rememberFolderCustomIcon(ref)
                                                 )
+                                                }
                                                 if (homeAux.folderItemMenuKey == ref.componentKey) {
                                                     FolderItemPopup(
                                                         app = app, label = ref.customLabel ?: app.label,
                                                         isSecondaryScreen = isSecondaryScreen,
                                                         hasSecondaryDisplay = isDualScreenActive,
                                                         gamepadFocus = gamepadDispatcher?.usingGamepad == true,
+                                                        lockLayout = screenSettings.lockLayout,
+                                                        preferredScreen = preferredScreenByPackage[app.packageName],
+                                                        onLaunchShortcut = { pkg, id -> onLaunchPinnedShortcut(pkg, id, false) },
+                                                        onEdit = { editingFolderShortcut = openFolder.id to ref },
+                                                        onRemove = if (openFolder.smartCategory == null) ({ HomeGridRepository.removeFolderShortcut(context, homeScreenKey, openFolder.id, ref.componentKey) }) else null,
+                                                        onChangePreferredScreen = { onChangePreferredScreen(app) },
+                                                        onUninstall = onUninstallApp,
                                                         onOpenOppositeScreen = { onLaunchOppositeScreen(app) },
                                                         onDismiss = { homeAux.folderItemMenuKey = null }
                                                     )
@@ -3956,6 +3983,14 @@ fun HomeScreen(
                 onDelete = { selectedItems.forEach { onRemoveItem(it) }; selectedItemIds = emptySet(); if (homeAux.emptyCellMenuTarget == null) isEditingUi = false },
                 onDone = { dismissHomeEdit() },
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)
+            )
+        }
+
+        editingFolderShortcut?.let { (folderId, ref) ->
+            com.pocketlauncher.ui.components.EditShortcutDialog(
+                shortcut = HomeItem.Shortcut(packageName = ref.packageName, activityName = ref.activityName, label = ref.label, col = 0, row = 0, customLabel = ref.customLabel, customIconPack = ref.customIconPack, customIconDrawable = ref.customIconDrawable),
+                onSave = { label, pack, drawable -> HomeGridRepository.updateFolderShortcut(context, homeScreenKey, folderId, ref.copy(customLabel = label, customIconPack = pack, customIconDrawable = drawable)) },
+                onDismiss = { editingFolderShortcut = null }
             )
         }
 
@@ -4222,6 +4257,7 @@ private fun PixelDock(
     onDismissDockMenu: () -> Unit,
     onOpenOpposite: (AppInfo) -> Unit,
     onLaunchNativeShortcut: (packageName: String, shortcutId: String) -> Unit = { _, _ -> },
+    onUninstallApp: (AppInfo) -> Unit,
     onRemoveDockSlot: (Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -4518,13 +4554,7 @@ private fun PixelDock(
                                 },
                                 onOpenOppositeScreen = { onOpenOpposite(app) },
                                 onRemoveShortcut = { onRemoveDockSlot(slot) },
-                                onUninstallApp = {
-                                    val intent = Intent(Intent.ACTION_DELETE).apply {
-                                        data = Uri.fromParts("package", app.packageName, null)
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    runCatching { context.startActivity(intent) }
-                                },
+                                onUninstallApp = { onUninstallApp(app) },
                                 onDismiss = onDismissDockMenu
                             )
                         }
@@ -4906,7 +4936,7 @@ private fun FolderGridIcon(
     showLabel: Boolean
 ) {
     val previewRefs = folder.items.take(4)
-    val miniSize = (iconSize - 12.dp) / 2f
+    val miniSize = (iconSize - 12.dp).coerceAtLeast(0.dp) / 2f
     val containerShape = when (folderShape) {
         FolderShape.CIRCLE -> CircleShape
         FolderShape.SQUIRCLE -> RoundedCornerShape(36)

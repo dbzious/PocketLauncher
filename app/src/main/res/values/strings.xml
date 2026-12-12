@@ -462,4 +462,6 @@
     <string name="settings_reset_confirm_title">Reset to defaults?</string>
     <string name="settings_reset_section_confirm">Settings in this section will be restored for the selected scope. This cannot be undone.</string>
     <string name="settings_reset_everything_confirm">All settings and home pages will be reset, including their widgets and items. This cannot be undone.</string>
+    <string name="uninstall_failed_title">Unable to uninstall</string>
+    <string name="uninstall_failed_message">%1$s cannot be uninstalled. Would you like to hide it from the app drawer instead?</string>
 </resources>

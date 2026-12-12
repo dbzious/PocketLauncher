@@ -913,7 +913,7 @@ object HomeGridRepository {
         if (folder.smartCategory == null) return
         val category = AppCategory.entries.firstOrNull { it.name == folder.smartCategory }
         val items = (category?.let { SmartFolderContents.resolve(apps, it, folder.smartOrder) } ?: emptyList())
-            .map { FolderItemRef(it.packageName, it.activityName, it.label) }
+            .map { app -> folder.items.firstOrNull { it.componentKey == app.componentKey } ?: FolderItemRef(app.packageName, app.activityName, app.label) }
         saveItems(context, screenKey, current.map {
             if (it.id == folderId) folder.copy(items = items, smartCategory = null, smartOrder = null) else it
         })
@@ -1023,6 +1023,28 @@ object HomeGridRepository {
             }
         } + newShortcut
 
+        saveItems(context, screenKey, updated)
+    }
+
+    fun updateFolderShortcut(context: Context, screenKey: String, folderId: String, ref: FolderItemRef) {
+        val current = _itemsByScreen.value[screenKey] ?: return
+        saveItems(context, screenKey, current.map { item ->
+            if (item is HomeItem.Folder && item.id == folderId) item.copy(items = if (item.items.any { it.componentKey == ref.componentKey }) item.items.map { if (it.componentKey == ref.componentKey) ref else it } else item.items + ref) else item
+        })
+    }
+
+    fun removeFolderShortcut(context: Context, screenKey: String, folderId: String, componentKey: String) {
+        val current = _itemsByScreen.value[screenKey] ?: return
+        val updated = current.mapNotNull { item ->
+            if (item !is HomeItem.Folder || item.id != folderId || item.smartCategory != null) item else {
+                val left = item.items.filterNot { it.componentKey == componentKey }
+                when (left.size) {
+                    0 -> null
+                    1 -> left.first().let { ref -> HomeItem.Shortcut(packageName = ref.packageName, activityName = ref.activityName, label = ref.label, page = item.page, col = item.col, row = item.row, customLabel = ref.customLabel, customIconPack = ref.customIconPack, customIconDrawable = ref.customIconDrawable) }
+                    else -> item.copy(items = left)
+                }
+            }
+        }
         saveItems(context, screenKey, updated)
     }
 

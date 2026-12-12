@@ -94,6 +94,7 @@ fun ShortcutPopupMenu(
     hasSecondaryDisplay: Boolean,
     gamepadFocus: Boolean = true,
     lockLayout: Boolean = false,
+    showRemoveShortcut: Boolean = true,
     preferredScreen: String? = null,
     nativeShortcuts: List<NativeAppShortcut> = emptyList(),
     onLaunchShortcut: (NativeAppShortcut) -> Unit = {},
@@ -220,7 +221,7 @@ fun ShortcutPopupMenu(
                     )
                 }
 
-                if (!lockLayout) {
+                if (!lockLayout && showRemoveShortcut) {
                     MenuActionRow(
                         icon = Icons.Rounded.DeleteOutline,
                         label = stringResource(R.string.menu_remove_icon),

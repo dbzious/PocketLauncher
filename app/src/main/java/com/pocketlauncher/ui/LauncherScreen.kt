@@ -227,6 +227,12 @@ fun LauncherScreen(
         }
     }
 
+    val hideApp: (AppInfo) -> Unit = { app ->
+        onUpdateScreenSettings(false) { it.copy(hiddenPackages = it.hiddenPackages + app.packageName) }
+        onUpdateScreenSettings(true) { it.copy(hiddenPackages = it.hiddenPackages + app.packageName) }
+        HomeGridRepository.removeItemsForPackage(context, app.packageName)
+    }
+    val requestUninstall = com.pocketlauncher.ui.components.rememberUninstallAppHandler(hideApp)
     val storedScreenSettings = prefs.forScreen(isSecondaryScreen)
     val screenSettings = if (storedScreenSettings.tintAdaptiveIcons && !storedScreenSettings.iconPackPackage.isNullOrBlank()) {
         storedScreenSettings.copy(iconPackPackage = IconPackManager.tintKey(storedScreenSettings.iconPackPackage))
@@ -244,12 +250,12 @@ fun LauncherScreen(
         )
     }
 
-    val resolvedHomeItems = remember(homeItems, apps) {
+    val resolvedHomeItems = remember(homeItems, apps, screenSettings.hiddenPackages) {
         homeItems.map { item ->
             if (item is HomeItem.Folder && item.smartCategory != null) {
                 val category = com.pocketlauncher.data.AppCategory.entries.firstOrNull { it.name == item.smartCategory }
-                val members = if (category == null) emptyList() else com.pocketlauncher.data.SmartFolderContents.resolve(apps, category, item.smartOrder)
-                item.copy(items = members.map { com.pocketlauncher.data.FolderItemRef(it.packageName, it.activityName, it.label) })
+                val members = if (category == null) emptyList() else com.pocketlauncher.data.SmartFolderContents.resolve(apps.filterNot { it.packageName in screenSettings.hiddenPackages }, category, item.smartOrder)
+                item.copy(items = members.map { app -> item.items.firstOrNull { it.componentKey == app.componentKey } ?: com.pocketlauncher.data.FolderItemRef(app.packageName, app.activityName, app.label) })
             } else item
         }
     }
@@ -640,13 +646,14 @@ fun LauncherScreen(
                 val folder = HomeGridRepository.itemsByScreen.value[homeScreenKey]
                     ?.filterIsInstance<HomeItem.Folder>()?.firstOrNull { it.id == folderId }
                 val category = folder?.smartCategory?.let { name -> AppCategory.entries.firstOrNull { it.name == name } }
-                val members = if (category != null) com.pocketlauncher.data.SmartFolderContents.resolve(apps, category, folder?.smartOrder) else emptyList()
+                val members = if (category != null) com.pocketlauncher.data.SmartFolderContents.resolve(apps.filterNot { it.packageName in screenSettings.hiddenPackages }, category, folder?.smartOrder) else emptyList()
                 if (folder?.smartCategory != null && from in members.indices && to in members.indices && from != to) {
                     val order = members.map { it.componentKey }.toMutableList()
                     order.add(to, order.removeAt(from))
                     HomeGridRepository.setSmartFolderOrder(context, homeScreenKey, folderId, order)
                 } else if (folder?.smartCategory == null) onReorderFolderItem(folderId, from, to)
             },
+            onUninstallApp = requestUninstall,
             onRenameFolder = onRenameFolder,
             onUpdateShortcutCustomization = onUpdateShortcutCustomization,
             onRemoveItem = onRemoveItem,
@@ -939,18 +946,8 @@ fun LauncherScreen(
                 onOpenOppositeScreen = {
                     onLaunchOnDisplay(app, oppositeDisplayId)
                 },
-                onUninstallApp = {
-                    val intent = Intent(Intent.ACTION_DELETE).apply {
-                        data = Uri.fromParts("package", app.packageName, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    runCatching { context.startActivity(intent) }
-                },
-                onHideApp = {
-                    onUpdateScreenSettings(isSecondaryScreen) { current ->
-                        current.copy(hiddenPackages = current.hiddenPackages + app.packageName)
-                    }
-                },
+                onUninstallApp = { requestUninstall(app) },
+                onHideApp = { hideApp(app) },
                 onDismiss = { drawerMenuTarget = null }
             ) }
         }
