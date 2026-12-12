@@ -283,8 +283,8 @@ open class MainActivity : ComponentActivity() {
                     if (secId != null && prefs.deviceType == com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
                         val restorePrimaryFocus = hasWindowFocus() || tourRequested
                         HomeGridRepository.loadItems(applicationContext, "secondary")
-                        val launched = dualDisplayManager.launchSecondaryActivity(secId)
-                        if (restorePrimaryFocus && launched) {
+                        dualDisplayManager.launchSecondaryActivity(secId)
+                        if (restorePrimaryFocus) {
                             val intent = Intent(this@MainActivity, this@MainActivity.javaClass).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                                 putExtra(EXTRA_RESTORE_FOCUS, true)

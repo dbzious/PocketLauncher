@@ -76,9 +76,6 @@ class DualDisplayManager(private val context: Context) {
     fun launchSecondaryActivity(targetDisplayId: Int? = _displayState.value.secondaryDisplayId): Boolean {
         val displayId = targetDisplayId ?: return false
         if (!DefaultHome.canShowSecondary(context)) return false
-        // The primary launcher can resume briefly while tasks change displays.
-        // Bringing secondary Home forward here would cover the incoming app.
-        if (ScreenSwapHelper.transitionRemainingMs() > 0L) return false
         return runCatching {
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_SECONDARY_HOME)
