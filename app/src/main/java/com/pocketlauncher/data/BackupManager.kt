@@ -14,6 +14,14 @@ object BackupManager {
     private const val SETTINGS_PREFS_NAME = "pocket_launcher_settings"
     private const val GRID_PREFS_NAME = "pocket_launcher_grid_prefs"
 
+    /** Installation state belongs to this device, not to an exported layout. */
+    internal fun isTransferableSetting(key: String): Boolean =
+        !key.startsWith("welcome_tour_") && key !in setOf(
+            "device_type", "dual_screen_mode_enabled", "defaults_version",
+            "new_install_defaults", "default_home_pending",
+            "prompted_default_home", "prompted_categories", "prompted_accessibility"
+        )
+
     private fun identity(context: Context): String {
         // Android excludes this directory from device-to-device and cloud backups.
         val file = java.io.File(context.noBackupFilesDir, "backup-installation-id")
@@ -26,7 +34,7 @@ object BackupManager {
         put("schemaVersion", BACKUP_SCHEMA_VERSION)
         put("exportedAt", System.currentTimeMillis())
         put("sourceInstallation", identity(context))
-        put("settings", encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)))
+        put("settings", encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE), ::isTransferableSetting))
         put("grid", encodePrefs(context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE)))
     }.toString(2)
 
@@ -36,6 +44,8 @@ object BackupManager {
         require(root.optString("app") == "PocketLauncher")
         require(root.optInt("schemaVersion", 1) in 1..BACKUP_SCHEMA_VERSION)
         val settings = decodePrefs(root.getJSONObject("settings"))
+        // Older backups may contain onboarding or hardware state; keep the destination's.
+        settings.keys.removeAll { !isTransferableSetting(it) }
         // Backups predating per-screen themes stored only global values.
         for (key in listOf("dynamic_colors", "theme_color", "custom_theme_color")) {
             val legacyValue = settings[key] ?: continue
@@ -60,6 +70,8 @@ object BackupManager {
             settings["r3_shortcut_secondary"] = false
             settings["l3_shortcut_secondary"] = false
         }
+        // An explicitly imported home must not be replaced by pending first-run defaults.
+        if (grid.containsKey("grid_items_primary")) settings["default_home_pending"] = false
         val sameInstallation = root.optString("sourceInstallation").takeIf { it.isNotBlank() } == identity(context)
         val skipped = sanitize(context, settings, grid, dual, sameInstallation)
         try {
@@ -185,8 +197,9 @@ object BackupManager {
         return skipped
     }
 
-    private fun encodePrefs(sp: SharedPreferences): JSONObject = JSONObject().apply {
+    private fun encodePrefs(sp: SharedPreferences, include: (String) -> Boolean = { true }): JSONObject = JSONObject().apply {
         sp.all.forEach { (key, value) ->
+            if (!include(key)) return@forEach
             val entry = JSONObject()
             when (value) {
                 is Boolean -> { entry.put("type", "boolean"); entry.put("value", value) }

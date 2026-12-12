@@ -202,6 +202,12 @@ object LauncherSettings {
 
     fun load(context: Context) {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        // A secondary activity or service can load preferences before MainActivity.
+        // Identify a genuinely fresh installation here as well, without touching an
+        // existing home layout if settings have been lost or restored separately.
+        if (sp.all.isEmpty() && context.getSharedPreferences("pocket_launcher_grid_prefs", Context.MODE_PRIVATE).all.isEmpty()) {
+            sp.edit().putBoolean("new_install_defaults", true).putBoolean("default_home_pending", true).apply()
+        }
         if (!sp.contains("defaults_version")) {
             if (!sp.getBoolean("new_install_defaults", false) && sp.all.isNotEmpty()) {
                 val legacyPortrait = sp.getString(KEY_DEVICE_TYPE, null) == DeviceType.PHONE.name
@@ -338,7 +344,7 @@ object LauncherSettings {
                 )
             }.getOrDefault(CategoryBarPosition.LEFT),
             showSystemApps = sp.getBoolean("${prefix}_show_system", true),
-            iconPackPackage = sp.getString("${prefix}_icon_pack", null),
+            iconPackPackage = sp.getString("${prefix}_icon_pack", null)?.takeIf { it.isNotBlank() },
             tintAdaptiveIcons = sp.getBoolean("${prefix}_tint_adaptive_icons", d.tintAdaptiveIcons),
 
             folderShape = runCatching {
