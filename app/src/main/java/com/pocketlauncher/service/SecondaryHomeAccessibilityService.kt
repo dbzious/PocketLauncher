@@ -27,10 +27,11 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
     private var comboSecondDown = false
     private var comboTriggered = false
     private var lastRequestedQuickSettings: Boolean? = null
+    private val observedWindowPackages = LinkedHashMap<Int, String>()
     private val swapComboRunnable = Runnable {
         if (LauncherSettings.prefs.value.screenSwapEnabled && comboFirstDown && comboSecondDown && !comboTriggered) {
             comboTriggered = true
-            ScreenSwapHelper.swapScreens(applicationContext, windowsOnAllDisplays)
+            ScreenSwapHelper.swapScreens(applicationContext, windowsOnAllDisplays, observedWindowPackages) { windowsOnAllDisplays }
         }
     }
 
@@ -73,8 +74,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
         fun swapFromService(): Boolean {
             val svc = activeInstance?.get() ?: return false
-            ScreenSwapHelper.swapScreens(svc.applicationContext, svc.windowsOnAllDisplays)
-            return true
+            return ScreenSwapHelper.swapScreens(svc.applicationContext, svc.windowsOnAllDisplays, svc.observedWindowPackages) { svc.windowsOnAllDisplays }
         }
 
         fun isEnabled(context: Context): Boolean {
@@ -130,6 +130,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         activeInstance = null
         handler.removeCallbacks(swapComboRunnable)
+        handler.removeCallbacks(restoreSecondaryAfterSwap)
         if (::displayManager.isInitialized) {
             runCatching { displayManager.unregisterDisplayListener(displayListener) }
         }
@@ -187,6 +188,15 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
         }
     }
 
+    private val restoreSecondaryAfterSwap = Runnable {
+        val displayId = cachedSecondaryDisplayId ?: return@Runnable
+        if (com.pocketlauncher.display.DefaultHome.isPocketLauncher(this) &&
+            LauncherSettings.prefs.value.isDualScreenActive() &&
+            ScreenSwapHelper.topApplicationPackage(windowsOnAllDisplays.get(displayId), observedWindowPackages) == "com.android.launcher3") {
+            launchSecondaryHomeFast()
+        }
+    }
+
     private fun launchSecondaryHomeFast() {
         if (!com.pocketlauncher.display.DefaultHome.isPocketLauncher(this)) return
         if (cachedSecondaryDisplayId == null || cachedBundle == null) {
@@ -198,6 +208,12 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val eventPackage = event.packageName?.toString()
+        if (event.windowId >= 0 && !eventPackage.isNullOrBlank()) {
+            observedWindowPackages.remove(event.windowId)
+            observedWindowPackages[event.windowId] = eventPackage
+            if (observedWindowPackages.size > 100) observedWindowPackages.remove(observedWindowPackages.keys.first())
+        }
         val isDefaultHome = com.pocketlauncher.display.DefaultHome.isPocketLauncher(this)
         if (!isDefaultHome) {
             SecondaryActivity.closeIfHomeNotSelected(this)
@@ -209,7 +225,15 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
         if (pkg == "com.android.launcher3" &&
             cls == "com.android.launcher3.secondarydisplay.SecondaryDisplayLauncher"
         ) {
-            launchSecondaryHomeFast()
+            val remaining = ScreenSwapHelper.transitionRemainingMs()
+            if (remaining > 0L) {
+                // The system briefly exposes its secondary Home while moving an app.
+                // Check the final foreground window before restoring PocketLauncher.
+                handler.removeCallbacks(restoreSecondaryAfterSwap)
+                handler.postDelayed(restoreSecondaryAfterSwap, remaining + 100L)
+            } else {
+                launchSecondaryHomeFast()
+            }
         }
     }
 
