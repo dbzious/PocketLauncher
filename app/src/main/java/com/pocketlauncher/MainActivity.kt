@@ -840,7 +840,8 @@ open class MainActivity : ComponentActivity() {
         val clock = providers.filter { provider ->
             provider.provider.packageName == clockPackage || provider.provider.packageName.contains("clock", ignoreCase = true)
         }.sortedWith(compareBy<android.appwidget.AppWidgetProviderInfo> { it.provider.packageName != clockPackage }
-            .thenBy { it.configure != null }) .firstOrNull()
+            .thenBy { !it.provider.className.contains("digital", ignoreCase = true) }
+            .thenBy { it.configure != null }).firstOrNull()
         if (clock != null) {
             startAddWidgetFlow(WidgetOption(clock, clock.loadLabel(packageManager), 2, 2, null), SCREEN_KEY, false, 0, 0, 0)
         }
