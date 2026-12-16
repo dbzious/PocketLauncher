@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
@@ -83,6 +83,7 @@ class SecondaryActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!com.pocketlauncher.display.DefaultHome.canShowSecondary(this)) {
@@ -168,7 +169,8 @@ class SecondaryActivity : ComponentActivity() {
                         Modifier.fillMaxSize()
                     } else {
                         Modifier.fillMaxSize().windowInsetsPadding(
-                            WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                            // Keep the layout stable when another activity temporarily hides system bars.
+                            WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
                                 .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                         )
                     }
