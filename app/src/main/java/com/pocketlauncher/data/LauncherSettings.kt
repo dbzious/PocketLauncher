@@ -43,9 +43,31 @@ enum class FolderShape(@StringRes val labelRes: Int) {
     ROUNDED(R.string.shape_rounded)
 }
 
+enum class IconShape(@StringRes val labelRes: Int) {
+    DEFAULT(R.string.icon_shape_default),
+    CIRCLE(R.string.shape_circle),
+    SQUIRCLE(R.string.shape_squircle),
+    PIXEL(R.string.shape_pixel),
+    ROUNDED(R.string.shape_rounded),
+    TEARDROP(R.string.shape_teardrop),
+    LEAF(R.string.shape_leaf),
+    CLOVER(R.string.shape_clover),
+    FLOWER(R.string.shape_flower),
+    BURST(R.string.shape_burst)
+}
+
+enum class SearchBarPosition(@StringRes val labelRes: Int) {
+    TOP(R.string.pos_top),
+    BOTTOM(R.string.pos_bottom),
+    HIDDEN(R.string.pos_hidden)
+}
+
 enum class CategoryBarPosition(@StringRes val labelRes: Int) {
+    TOP(R.string.pos_top),
+    BOTTOM(R.string.pos_bottom),
     LEFT(R.string.pos_left),
-    RIGHT(R.string.pos_right)
+    RIGHT(R.string.pos_right),
+    HIDDEN(R.string.pos_hidden)
 }
 
 enum class StatusBarMode(@StringRes val labelRes: Int) {
@@ -68,6 +90,7 @@ data class ScreenSettings(
     val drawerIconSizeMatchesHome: Boolean = true,
     val drawerIconSizeStep: Int = 2,
     val drawerSearchAtBottom: Boolean = false,
+    val drawerSearchPosition: SearchBarPosition = SearchBarPosition.TOP,
     val showCategories: Boolean = false,
     val categoryBarPosition: CategoryBarPosition = CategoryBarPosition.LEFT,
     val showSystemApps: Boolean = true,
@@ -75,6 +98,7 @@ data class ScreenSettings(
     val tintAdaptiveIcons: Boolean = true,
 
     val folderShape: FolderShape = FolderShape.CIRCLE,
+    val iconShape: IconShape = IconShape.DEFAULT,
     val dockEnabled: Boolean = true,
     val dockPosition: DockPosition = DockPosition.RIGHT,
     val dockStyle: DockStyle = DockStyle.CONSOLE,
@@ -130,6 +154,7 @@ data class LauncherPrefs(
     val l3ShortcutComponent: String? = null,
     val l3ShortcutSecondary: Boolean = true,
     val hapticEnabled: Boolean = true,
+    val animationsEnabled: Boolean = true,
     val uiSoundsEnabled: Boolean = false,
     val useDynamicColors: Boolean = true,
     val themeColor: Int = 0,
@@ -175,6 +200,7 @@ object LauncherSettings {
     private const val KEY_L3_SHORTCUT = "l3_shortcut_component"
     private const val KEY_L3_SHORTCUT_SECONDARY = "l3_shortcut_secondary"
     private const val KEY_HAPTIC = "haptic_enabled"
+    private const val KEY_ANIMATIONS = "animations_enabled"
     private const val KEY_UI_SOUNDS = "ui_sounds_enabled"
     private const val KEY_DYNAMIC_COLORS = "dynamic_colors"
     private const val KEY_THEME_COLOR = "theme_color"
@@ -234,6 +260,7 @@ object LauncherSettings {
         val l3Shortcut = sp.getString(KEY_L3_SHORTCUT, null)?.takeIf { it.isNotBlank() }
         val l3Secondary = sp.getBoolean(KEY_L3_SHORTCUT_SECONDARY, true)
         val haptic = sp.getBoolean(KEY_HAPTIC, true)
+        val animations = sp.getBoolean(KEY_ANIMATIONS, true)
         val uiSounds = sp.getBoolean(KEY_UI_SOUNDS, false)
         val dynamicColors = sp.getBoolean(KEY_DYNAMIC_COLORS, true)
         val autoUpdates = sp.getBoolean(KEY_AUTO_UPDATES, true)
@@ -274,6 +301,7 @@ object LauncherSettings {
             l3ShortcutComponent = l3Shortcut,
             l3ShortcutSecondary = l3Secondary,
             hapticEnabled = haptic,
+            animationsEnabled = animations,
             uiSoundsEnabled = uiSounds,
             useDynamicColors = dynamicColors,
             themeColor = sp.getInt(KEY_THEME_COLOR, 0).coerceIn(0, 12),
@@ -337,11 +365,14 @@ object LauncherSettings {
             drawerIconSizeMatchesHome = sp.getBoolean("${prefix}_drawer_icon_same", true),
             drawerIconSizeStep = sp.getInt("${prefix}_drawer_icon_step", 2).coerceIn(0, 4),
             drawerSearchAtBottom = sp.getBoolean("${prefix}_drawer_search_bottom", false),
+            drawerSearchPosition = runCatching {
+                sp.getString("${prefix}_drawer_search_pos", null)?.let { SearchBarPosition.valueOf(it) }
+            }.getOrNull() ?: if (sp.getBoolean("${prefix}_drawer_search_bottom", false)) SearchBarPosition.BOTTOM else SearchBarPosition.TOP,
             showCategories = sp.getBoolean("${prefix}_show_categories", false),
             categoryBarPosition = runCatching {
-                CategoryBarPosition.valueOf(
-                    sp.getString("${prefix}_category_bar_pos", CategoryBarPosition.LEFT.name)!!
-                )
+                val raw = sp.getString("${prefix}_category_bar_pos", null)
+                if (raw != null) CategoryBarPosition.valueOf(raw)
+                else if (sp.getBoolean("${prefix}_show_categories", false)) CategoryBarPosition.LEFT else CategoryBarPosition.HIDDEN
             }.getOrDefault(CategoryBarPosition.LEFT),
             showSystemApps = sp.getBoolean("${prefix}_show_system", true),
             iconPackPackage = sp.getString("${prefix}_icon_pack", null)?.takeIf { it.isNotBlank() },
@@ -350,6 +381,9 @@ object LauncherSettings {
             folderShape = runCatching {
                 FolderShape.valueOf(sp.getString("${prefix}_folder_shape", FolderShape.CIRCLE.name)!!)
             }.getOrDefault(FolderShape.CIRCLE),
+            iconShape = runCatching {
+                IconShape.valueOf(sp.getString("${prefix}_icon_shape", IconShape.DEFAULT.name)!!)
+            }.getOrDefault(IconShape.DEFAULT),
             dockEnabled = sp.getBoolean("${prefix}_dock_enabled", d.dockEnabled),
             dockStyle = runCatching { DockStyle.valueOf(sp.getString("${prefix}_dock_style", if (portrait) "PHONE" else "CONSOLE")!!) }.getOrDefault(DockStyle.CONSOLE),
             dockPosition = runCatching {
@@ -410,13 +444,15 @@ object LauncherSettings {
             .putInt("${prefix}_drawer_cols", settings.drawerColumns)
             .putBoolean("${prefix}_drawer_icon_same", settings.drawerIconSizeMatchesHome)
             .putInt("${prefix}_drawer_icon_step", settings.drawerIconSizeStep)
-            .putBoolean("${prefix}_drawer_search_bottom", settings.drawerSearchAtBottom)
-            .putBoolean("${prefix}_show_categories", settings.showCategories)
+            .putBoolean("${prefix}_drawer_search_bottom", settings.drawerSearchPosition == SearchBarPosition.BOTTOM)
+            .putString("${prefix}_drawer_search_pos", settings.drawerSearchPosition.name)
+            .putBoolean("${prefix}_show_categories", settings.showCategories && settings.categoryBarPosition != CategoryBarPosition.HIDDEN)
             .putString("${prefix}_category_bar_pos", settings.categoryBarPosition.name)
             .putBoolean("${prefix}_show_system", settings.showSystemApps)
             .putString("${prefix}_icon_pack", settings.iconPackPackage)
             .putBoolean("${prefix}_tint_adaptive_icons", settings.tintAdaptiveIcons)
             .putString("${prefix}_folder_shape", settings.folderShape.name)
+            .putString("${prefix}_icon_shape", settings.iconShape.name)
             .putBoolean("${prefix}_dock_enabled", settings.dockEnabled)
             .putString("${prefix}_dock_style", settings.dockStyle.name)
             .putString("${prefix}_dock_pos", settings.dockPosition.name)
@@ -447,8 +483,8 @@ object LauncherSettings {
             val d = defaultScreen(if (secondary) "secondary" else "primary", _prefs.value.deviceType == DeviceType.PHONE && !secondary)
             when (section) {
                 "HOME" -> s.copy(gridColumns = d.gridColumns, gridRows = d.gridRows, showIconLabels = d.showIconLabels, iconSizeStep = d.iconSizeStep, lockLayout = d.lockLayout, dockEnabled = d.dockEnabled, dockPosition = d.dockPosition, dockStyle = d.dockStyle, dockIconCount = d.dockIconCount, dockIconSizeDp = d.dockIconSizeDp, dockIconSizeMatchesHome = d.dockIconSizeMatchesHome, dockBackgroundAlpha = d.dockBackgroundAlpha)
-                "DRAWER" -> s.copy(drawerColumns = d.drawerColumns, drawerIconSizeMatchesHome = d.drawerIconSizeMatchesHome, drawerIconSizeStep = d.drawerIconSizeStep, drawerSearchAtBottom = d.drawerSearchAtBottom, showCategories = d.showCategories, categoryBarPosition = d.categoryBarPosition, showSystemApps = d.showSystemApps, hiddenPackages = d.hiddenPackages, categoryOrder = d.categoryOrder, hiddenCategories = d.hiddenCategories)
-                "APPEARANCE" -> s.copy(useDynamicColors = d.useDynamicColors, themeColor = d.themeColor, customThemeColor = d.customThemeColor, iconPackPackage = d.iconPackPackage, tintAdaptiveIcons = d.tintAdaptiveIcons, folderShape = d.folderShape, wallpaperDim = d.wallpaperDim, drawerTransparency = d.drawerTransparency, maxBlurRadius = d.maxBlurRadius, statusBarMode = d.statusBarMode)
+                "DRAWER" -> s.copy(drawerColumns = d.drawerColumns, drawerIconSizeMatchesHome = d.drawerIconSizeMatchesHome, drawerIconSizeStep = d.drawerIconSizeStep, drawerSearchAtBottom = d.drawerSearchAtBottom, drawerSearchPosition = d.drawerSearchPosition, showCategories = d.showCategories, categoryBarPosition = d.categoryBarPosition, showSystemApps = d.showSystemApps, hiddenPackages = d.hiddenPackages, categoryOrder = d.categoryOrder, hiddenCategories = d.hiddenCategories)
+                "APPEARANCE" -> s.copy(useDynamicColors = d.useDynamicColors, themeColor = d.themeColor, customThemeColor = d.customThemeColor, iconPackPackage = d.iconPackPackage, tintAdaptiveIcons = d.tintAdaptiveIcons, folderShape = d.folderShape, iconShape = d.iconShape, wallpaperDim = d.wallpaperDim, drawerTransparency = d.drawerTransparency, maxBlurRadius = d.maxBlurRadius, statusBarMode = d.statusBarMode)
                 "GESTURES" -> s.copy(iconSwipeGesturesEnabled = d.iconSwipeGesturesEnabled, pairSwipeGesturesEnabled = d.pairSwipeGesturesEnabled, swipeDownOneFinger = d.swipeDownOneFinger, swipeDownTwoFingers = d.swipeDownTwoFingers)
                 "CONTROLLER" -> s.copy(contextualGamepadHintsEnabled = d.contextualGamepadHintsEnabled)
                 else -> s
@@ -555,6 +591,14 @@ object LauncherSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_HAPTIC, enabled)
+            .apply()
+    }
+
+    fun setAnimationsEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(animationsEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ANIMATIONS, enabled)
             .apply()
     }
 

@@ -93,6 +93,7 @@
     <string name="pos_top">Top</string>
     <string name="pos_left">Left</string>
     <string name="pos_right">Right</string>
+    <string name="pos_hidden">Hidden</string>
     <string name="pos_left_short">Left</string>
     <string name="pos_right_short">Right</string>
     <string name="shape_circle">Circle</string>
@@ -200,10 +201,19 @@
     <string name="settings_icon_pack_default">System default</string>
     <string name="settings_icon_pack_none">No installed icon packs detected (compatible with Nova/Smart Launcher/ADW).</string>
     <string name="settings_folder_shape">Folder shape</string>
+    <string name="settings_icon_shape">Icon shape</string>
+    <string name="icon_shape_default">Default</string>
+    <string name="shape_teardrop">Teardrop</string>
+    <string name="shape_leaf">Leaf</string>
+    <string name="shape_clover">Clover</string>
+    <string name="shape_flower">Flower</string>
+    <string name="shape_burst">Burst</string>
     <string name="settings_dynamic_colors">Dynamic colors (Material You)</string>
     <string name="settings_dynamic_colors_sub">Adapt palette to your wallpaper</string>
     <string name="settings_haptic">Haptic feedback</string>
     <string name="settings_haptic_sub">Vibrate on long press and icon snapping</string>
+    <string name="settings_animations_title">App animations</string>
+    <string name="settings_animations_sub">Smooth transitions across home, drawers, and dialogs</string>
     <string name="appearance_section_icons">Icons and folders</string>
     <string name="appearance_section_panels">Drawer and panels</string>
     <string name="appearance_section_wallpaper">Wallpaper</string>

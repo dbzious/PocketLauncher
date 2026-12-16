@@ -1,5 +1,8 @@
 package com.pocketlauncher.ui.theme
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -11,6 +14,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
@@ -24,6 +29,26 @@ private val PocketShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+val LocalAnimationsEnabled = compositionLocalOf { true }
+
+@Composable
+fun <T> animSpecOrSnap(spec: AnimationSpec<T>): AnimationSpec<T> =
+    if (LocalAnimationsEnabled.current) spec else snap()
+
+@Composable
+fun <T> finiteSpecOrSnap(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> =
+    if (LocalAnimationsEnabled.current) spec else snap()
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private object SnapMotionScheme : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = snap()
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = snap()
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PocketLauncherTheme(
@@ -31,6 +56,7 @@ fun PocketLauncherTheme(
     dynamicColor: Boolean = true,
     themeColor: Int = 0,
     customThemeColor: Int = 0xFF6750A4.toInt(),
+    animationsEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (dynamicColor) {
@@ -55,12 +81,14 @@ fun PocketLauncherTheme(
         )
     }
 
-    MaterialExpressiveTheme(
-        colorScheme = colorScheme,
-        motionScheme = MotionScheme.expressive(),
-        shapes = PocketShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalAnimationsEnabled provides animationsEnabled) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = if (animationsEnabled) MotionScheme.expressive() else SnapMotionScheme,
+            shapes = PocketShapes,
+            content = content
+        )
+    }
 }
 
 val themeColorChoices = listOf(Color(0xFF6750A4), Color(0xFFB3261E), Color(0xFF9A6700), Color(0xFF386A20), Color(0xFF00639B), Color(0xFF8F4A78), Color(0xFFCC5500), Color(0xFF006B60), Color(0xFF405DB0), Color(0xFF795548), Color(0xFF8D4055), Color(0xFF52633A))

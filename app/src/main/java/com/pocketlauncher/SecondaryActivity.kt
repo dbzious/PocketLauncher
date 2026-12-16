@@ -126,7 +126,7 @@ class SecondaryActivity : ComponentActivity() {
                 }
             }
 
-            PocketLauncherTheme(dynamicColor = prefs.secondary.useDynamicColors, themeColor = prefs.secondary.themeColor, customThemeColor = prefs.secondary.customThemeColor) {
+            PocketLauncherTheme(dynamicColor = prefs.secondary.useDynamicColors, themeColor = prefs.secondary.themeColor, customThemeColor = prefs.secondary.customThemeColor, animationsEnabled = prefs.animationsEnabled) {
                 val apps by AppRepository.apps.collectAsState()
                 val itemsByScreen by HomeGridRepository.itemsByScreen.collectAsState()
                 val dockByScreen by HomeGridRepository.dockByScreen.collectAsState()

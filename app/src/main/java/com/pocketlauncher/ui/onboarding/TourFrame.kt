@@ -1,11 +1,14 @@
 package com.pocketlauncher.ui.onboarding
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +47,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.pocketlauncher.R
 
 /** A bounded, responsive shell keeps actions reachable on short console displays. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TourFrame(
     page: Int,
@@ -85,18 +90,19 @@ internal fun TourFrame(
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
             val availableHeight = maxHeight
             val wide = maxWidth > 500.dp && availableHeight < 520.dp
+            val frameHeight = availableHeight.coerceAtMost(if (wide) 400.dp else 460.dp)
             Surface(
-                modifier = modifier.fillMaxWidth().widthIn(max = if (wide) 760.dp else 460.dp).heightIn(max = availableHeight),
+                modifier = modifier.fillMaxWidth().widthIn(max = if (wide) 760.dp else 460.dp).height(frameHeight),
                 shape = RoundedCornerShape(28.dp),
                 color = drawerSurfaceColor(transparency),
                 tonalElevation = 0.dp
             ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().weight(1f)) {
                         if (wide) {
                             TourIllustration(page, lastPage, isDualPage, Modifier.weight(.42f).fillMaxHeight().padding(12.dp))
                         }
-                        Column(Modifier.weight(1f).padding(start = if (wide) 12.dp else 20.dp, end = 20.dp, top = 18.dp)) {
+                        Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (wide) 12.dp else 20.dp, end = 20.dp, top = 18.dp)) {
                             if (!wide) {
                                 TourIllustration(page, lastPage, isDualPage, Modifier.fillMaxWidth().height(if (availableHeight < 500.dp) 72.dp else 116.dp))
                                 Spacer(Modifier.height(14.dp))
@@ -104,22 +110,32 @@ internal fun TourFrame(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 repeat(lastPage + 1) { index ->
                                     val selected = index == page
-                                    Box(Modifier.size(width = if (selected) 20.dp else 6.dp, height = 6.dp).background(
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                        CircleShape
-                                    ))
+                                    val dotWidth by animateDpAsState(
+                                        targetValue = if (selected) 20.dp else 6.dp,
+                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                        label = "tourDotW_$index"
+                                    )
+                                    val dotColor by animateColorAsState(
+                                        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        label = "tourDotC_$index"
+                                    )
+                                    Box(Modifier.size(width = dotWidth, height = 6.dp).background(dotColor, CircleShape))
                                 }
                                 Spacer(Modifier.weight(1f))
                                 Text(stringResource(R.string.tour_progress, page + 1, lastPage + 1), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.height(12.dp))
+                            val anims = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
                             AnimatedContent(targetState = page, transitionSpec = {
-                                (fadeIn(tween(200)) togetherWith fadeOut(tween(160))) using SizeTransform(clip = false)
+                                if (anims) (fadeIn(tween(200)) togetherWith fadeOut(tween(160))) using SizeTransform(clip = false) { _, _ -> snap() }
+                                else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
                             }, label = "tour title") { slide -> title(slide) }
                             Spacer(Modifier.height(10.dp))
-                            AnimatedContent(targetState = page, modifier = Modifier.weight(1f, fill = false), transitionSpec = {
-                                (fadeIn(tween(200)) togetherWith fadeOut(tween(160))) using SizeTransform(clip = false)
-                            }, label = "tour content") { slide -> Column { content(slide) } }
+                            AnimatedContent(targetState = page, modifier = Modifier.weight(1f), transitionSpec = {
+                                if (anims) (fadeIn(tween(200)) togetherWith fadeOut(tween(160))) using SizeTransform(clip = false) { _, _ -> snap() }
+                                else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                            }, label = "tour content") { slide -> Column(Modifier.fillMaxSize()) { content(slide) } }
                         }
                     }
                     Row(
@@ -154,7 +170,11 @@ private fun TourIllustration(page: Int, lastPage: Int, dual: Boolean, modifier: 
             drawCircle(colors.primary.copy(alpha = .09f), radius = size.minDimension * .52f, center = Offset(size.width * .78f, size.height * .18f))
             drawCircle(colors.tertiary.copy(alpha = .12f), radius = size.minDimension * .24f, center = Offset(size.width * .12f, size.height * .88f))
         }
-        AnimatedContent(targetState = artKey, modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center, transitionSpec = { (fadeIn(tween(320)) + scaleIn(tween(320), initialScale = .94f)) togetherWith (fadeOut(tween(260)) + scaleOut(tween(260), targetScale = .96f)) }, label = "tour illustration") { key ->
+        val anims = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+        AnimatedContent(targetState = artKey, modifier = Modifier.size(112.dp), contentAlignment = Alignment.Center, transitionSpec = {
+            if (anims) (fadeIn(tween(320)) + scaleIn(tween(320), initialScale = .94f)) togetherWith (fadeOut(tween(260)) + scaleOut(tween(260), targetScale = .96f))
+            else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+        }, label = "tour illustration") { key ->
             if (key == 0) {
                 val context = LocalContext.current
                 val icon = remember(context) { context.applicationInfo.loadIcon(context.packageManager).toBitmap(192, 192).asImageBitmap() }

@@ -93,6 +93,7 @@ fun WelcomeTour(
                     android.view.KeyEvent.KEYCODE_BUTTON_Y -> when {
                         page == 1 && !defaultEnabled -> onDefaultHome()
                         page == 2 && !accessibilityEnabled -> onAccessibility()
+                        page == 2 && accessibilityEnabled -> LauncherSettings.setAnimationsEnabled(context, !prefs.animationsEnabled)
                         page == 3 -> LauncherSettings.updateScreenSettings(context, false) { it.copy(contextualGamepadHintsEnabled = !prefs.primary.contextualGamepadHintsEnabled) }
                         isDualPage && accessibilityEnabled -> LauncherSettings.setScreenSwapEnabled(context, !prefs.screenSwapEnabled)
                     }
@@ -176,6 +177,15 @@ fun WelcomeTour(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(if (slide == 1) R.string.settings_choose_default_launcher else R.string.accessibility_dialog_confirm))
                     }
+                    if (slide == 2) {
+                        Spacer(Modifier.height(10.dp))
+                        TourToggle(
+                            title = stringResource(R.string.settings_animations_title),
+                            checked = prefs.animationsEnabled,
+                            showBadge = accessibilityEnabled,
+                            onCheckedChange = { LauncherSettings.setAnimationsEnabled(context, it) }
+                        )
+                    }
                 }
                 if (slide == 3) TourToggle(
                     title = stringResource(R.string.settings_gamepad_hints),
@@ -220,9 +230,9 @@ private fun TourAction(key: String, label: String, primary: Boolean = false, onC
 }
 
 @Composable
-private fun TourToggle(title: String, checked: Boolean, enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit) {
+private fun TourToggle(title: String, checked: Boolean, enabled: Boolean = true, showBadge: Boolean = true, onCheckedChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TourKeyBadge(stringResource(R.string.gamepad_btn_y))
+        if (showBadge) TourKeyBadge(stringResource(R.string.gamepad_btn_y))
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f))
         Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled, modifier = Modifier.focusProperties { canFocus = false })
     }
