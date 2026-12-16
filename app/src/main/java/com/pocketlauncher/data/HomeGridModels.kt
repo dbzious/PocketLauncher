@@ -1096,13 +1096,29 @@ object HomeGridRepository {
         return widget.id to destination
     }
 
-    /** Finds space on the same page for the item occupying a 1x1 drop target. */
-    fun displacedItemForItem(items: List<HomeItem>, itemId: String, page: Int, col: Int, row: Int, config: GridConfig): Pair<String, Pair<Int, Int>>? {
+    /**
+     * Finds space on the same page for the item occupying a 1x1 drop target.
+     * When a 1x1 target has no free adjacent cell, pushes a contiguous 1x1 chain
+     * by one cell as a block (e.g. a smart folder with a folder directly above it).
+     */
+    fun displacedItemsForItem(
+        items: List<HomeItem>,
+        itemId: String,
+        page: Int,
+        col: Int,
+        row: Int,
+        config: GridConfig
+    ): Map<String, Pair<Int, Int>>? {
         val moving = items.firstOrNull { it.id == itemId } ?: return null
         if (moving.page != page || moving.colSpan != 1 || moving.rowSpan != 1) return null
-        val target = items.firstOrNull { it.id != itemId && it.page == page && col in it.col until it.col + it.colSpan && row in it.row until it.row + it.rowSpan } ?: return null
+        val target = items.firstOrNull {
+            it.id != itemId && it.page == page &&
+                col in it.col until it.col + it.colSpan &&
+                row in it.row until it.row + it.rowSpan
+        } ?: return null
         if (moving is HomeItem.Shortcut &&
-            (target is HomeItem.Shortcut || (target is HomeItem.Folder && target.smartCategory == null))) return null
+            (target is HomeItem.Shortcut || (target is HomeItem.Folder && target.smartCategory == null))
+        ) return null
         val others = items.filterNot { it.id == moving.id || it.id == target.id }
         var best: Pair<Int, Int>? = null
         var bestDistance = Int.MAX_VALUE
@@ -1114,8 +1130,55 @@ object HomeGridRepository {
                 bestDistance = distance
             }
         }
-        return best?.let { target.id to it }
+        if (bestDistance > 1 && target.colSpan == 1 && target.rowSpan == 1) {
+            val blockChain = findContiguousBlockPush(items, moving.id, target, page, config)
+            if (blockChain != null) return blockChain
+        }
+        return best?.let { mapOf(target.id to it) }
     }
+
+    private fun findContiguousBlockPush(
+        items: List<HomeItem>,
+        movingId: String,
+        target: HomeItem,
+        page: Int,
+        config: GridConfig
+    ): Map<String, Pair<Int, Int>>? {
+        val directions = listOf(0 to -1, 0 to 1, -1 to 0, 1 to 0)
+        val pageOthers = items.filter { it.page == page && it.id != movingId }
+        var bestChain: Map<String, Pair<Int, Int>>? = null
+        for ((dc, dr) in directions) {
+            val chain = mutableListOf<HomeItem>()
+            var curC = target.col
+            var curR = target.row
+            var valid = true
+            while (true) {
+                if (curC !in 0 until config.columns || curR !in 0 until config.rows) {
+                    valid = false
+                    break
+                }
+                val occupant = pageOthers.firstOrNull {
+                    curC in it.col until it.col + it.colSpan &&
+                        curR in it.row until it.row + it.rowSpan
+                }
+                if (occupant == null) break
+                if (occupant.colSpan != 1 || occupant.rowSpan != 1) {
+                    valid = false
+                    break
+                }
+                chain += occupant
+                curC += dc
+                curR += dr
+            }
+            if (valid && chain.size >= 2 && (bestChain == null || chain.size < bestChain.size)) {
+                bestChain = chain.associate { item -> item.id to ((item.col + dc) to (item.row + dr)) }
+            }
+        }
+        return bestChain
+    }
+
+    fun displacedItemForItem(items: List<HomeItem>, itemId: String, page: Int, col: Int, row: Int, config: GridConfig): Pair<String, Pair<Int, Int>>? =
+        displacedItemsForItem(items, itemId, page, col, row, config)?.entries?.firstOrNull()?.toPair()
 
     fun moveItemsTogether(
         context: Context,
@@ -1185,14 +1248,15 @@ object HomeGridRepository {
     ) {
         val current = _itemsByScreen.value[screenKey] ?: return
         val item = current.firstOrNull { it.id == itemId } ?: return
-        val displacement = displacedItemForItem(current, itemId, newPage, newCol, newRow, config)
-        if (displacement == null && !canPlaceItem(current, itemId, newPage, newCol, newRow, config, item.colSpan, item.rowSpan)) {
+        val displacements = displacedItemsForItem(current, itemId, newPage, newCol, newRow, config)
+        if (displacements == null && !canPlaceItem(current, itemId, newPage, newCol, newRow, config, item.colSpan, item.rowSpan)) {
             return
         }
 
         val updated = current.map { existing ->
-            if (existing.id == displacement?.first) {
-                val (col, row) = displacement.second
+            val disp = displacements?.get(existing.id)
+            if (disp != null) {
+                val (col, row) = disp
                 when (existing) {
                     is HomeItem.Shortcut -> existing.copy(col = col, row = row)
                     is HomeItem.Folder -> existing.copy(col = col, row = row)

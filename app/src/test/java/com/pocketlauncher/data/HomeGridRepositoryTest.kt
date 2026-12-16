@@ -75,6 +75,18 @@ class HomeGridRepositoryTest {
         assertTrue(HomeGridRepository.canPlaceItem(items, "app", 0, 3, 3, grid))
     }
 
+    @Test fun shortcutOverSmartFolderPushesStackedFolderUpAsBlock() {
+        val smart = HomeItem.Folder(id = "smart", title = "Games", items = emptyList(), smartCategory = AppCategory.GAMES.name, page = 0, col = 1, row = 3)
+        val normal = HomeItem.Folder(id = "normal", title = "Tools", items = emptyList(), page = 0, col = 1, row = 2)
+        val left = shortcut("left", col = 0, row = 3)
+        val right = shortcut("right", col = 2, row = 3)
+        val moving = shortcut("moving", col = 3, row = 3)
+        val items = listOf(smart, normal, left, right, moving)
+
+        val result = HomeGridRepository.displacedItemsForItem(items, "moving", 0, 1, 3, grid)
+        assertEquals(mapOf("smart" to (1 to 2), "normal" to (1 to 1)), result)
+    }
+
     @Test fun movingWidgetWithoutOverlapNeedsNoDisplacement() {
         val result = HomeGridRepository.computeTemporaryDisplacement(emptyList(), "w", 0, 0, 0, 2, 2, grid)
         assertEquals(emptyMap<String, Pair<Int, Int>>(), result)
