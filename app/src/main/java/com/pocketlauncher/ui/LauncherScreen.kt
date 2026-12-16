@@ -344,16 +344,17 @@ fun LauncherScreen(
     var categoryEditTarget by remember { mutableStateOf<AppInfo?>(null) }
 
     val homeGamepadDispatcher = remember { GamepadDispatcher() }
+    val drawerGamepadDispatcher = remember { GamepadDispatcher() }
+    val settingsGamepadDispatcher = remember { GamepadDispatcher() }
     val homeRightStickX = gamepadDispatcher?.rightStickX ?: 0f
     val reserveRightStickForHome = homeGamepadDispatcher.rightStickReservedForHome
     val homeUsingGamepad = gamepadDispatcher?.usingGamepad == true
     androidx.compose.runtime.SideEffect {
         homeGamepadDispatcher.usingGamepad = homeUsingGamepad
+        settingsGamepadDispatcher.usingGamepad = homeUsingGamepad
         homeGamepadDispatcher.rightStickX = homeRightStickX
         gamepadDispatcher?.rightStickReservedForHome = !showSettings && !showDrawer && !showWidgetPicker && reserveRightStickForHome
     }
-    val drawerGamepadDispatcher = remember { GamepadDispatcher() }
-    val settingsGamepadDispatcher = remember { GamepadDispatcher() }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var lastStickShortcutMs by remember { mutableStateOf(0L) }
 
@@ -493,7 +494,7 @@ fun LauncherScreen(
 
     val homeAlpha by animateFloatAsState(
         targetValue = if (isFullOverlayOpen) 0f else 1f,
-        animationSpec = tween(180),
+        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(tween(180)),
         label = "home_alpha"
     )
 
@@ -676,11 +677,13 @@ fun LauncherScreen(
 
         AnimatedVisibility(
             visible = showDrawer && !showSettings,
-            enter = slideInVertically(
-                animationSpec = tween(300, easing = FastOutSlowInEasing),
-                initialOffsetY = { it }
-            ),
-            exit = if (drawerClosedByDrag) {
+            enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                slideInVertically(
+                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                    initialOffsetY = { it }
+                )
+            } else androidx.compose.animation.EnterTransition.None,
+            exit = if (drawerClosedByDrag || !com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
                 ExitTransition.None
             } else {
                 slideOutVertically(
@@ -760,11 +763,13 @@ fun LauncherScreen(
 
         AnimatedVisibility(
             visible = showWidgetPicker && !showSettings && !showDrawer,
-            enter = slideInVertically(
-                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                initialOffsetY = { it }
-            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
-            exit = if (widgetPickerClosedByDrag) {
+            enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                slideInVertically(
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    initialOffsetY = { it }
+                ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec())
+            } else androidx.compose.animation.EnterTransition.None,
+            exit = if (widgetPickerClosedByDrag || !com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
                 ExitTransition.None
             } else {
                 slideOutVertically(
@@ -813,14 +818,18 @@ fun LauncherScreen(
 
         AnimatedVisibility(
             visible = showSettings,
-            enter = slideInVertically(
-                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                initialOffsetY = { it }
-            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
-            exit = slideOutVertically(
-                animationSpec = tween(260, easing = FastOutLinearInEasing),
-                targetOffsetY = { it }
-            )
+            enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                slideInVertically(
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    initialOffsetY = { it }
+                ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec())
+            } else androidx.compose.animation.EnterTransition.None,
+            exit = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                slideOutVertically(
+                    animationSpec = tween(260, easing = FastOutLinearInEasing),
+                    targetOffsetY = { it }
+                )
+            } else ExitTransition.None
         ) {
             SettingsScreen(
                 gamepadHintBottomInset = legendBottomInset,
@@ -1000,7 +1009,8 @@ fun LauncherScreen(
         }
     }
         AnimatedVisibility(visible = showGamepadHints, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom)),
-            enter = fadeIn(), exit = fadeOut()) {
+            enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) fadeIn() else androidx.compose.animation.EnterTransition.None,
+            exit = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) fadeOut() else ExitTransition.None) {
             com.pocketlauncher.ui.components.GamepadHints(activeHints, prefs, gamepadDispatcher, screenSettings.drawerTransparency)
         }
     }
