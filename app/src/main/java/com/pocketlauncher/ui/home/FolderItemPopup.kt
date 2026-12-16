@@ -9,7 +9,7 @@ import com.pocketlauncher.data.AppInfo
 import com.pocketlauncher.ui.components.ShortcutPopupMenu
 
 @Composable
-internal fun FolderItemPopup(app: AppInfo, label: String, isSecondaryScreen: Boolean, hasSecondaryDisplay: Boolean, gamepadFocus: Boolean, lockLayout: Boolean, preferredScreen: String?, onLaunchShortcut: (String, String) -> Unit, onEdit: () -> Unit, onRemove: (() -> Unit)?, onChangePreferredScreen: () -> Unit, onUninstall: (AppInfo) -> Unit, onOpenOppositeScreen: () -> Unit, onDismiss: () -> Unit) {
+internal fun FolderItemPopup(app: AppInfo, label: String, isSecondaryScreen: Boolean, hasSecondaryDisplay: Boolean, gamepadFocus: Boolean, lockLayout: Boolean, preferredScreen: String?, onLaunchShortcut: (String, String) -> Unit, onEdit: () -> Unit, onRemove: (() -> Unit)?, onChangeCategory: (() -> Unit)? = null, onChangePreferredScreen: () -> Unit, onUninstall: (AppInfo) -> Unit, onOpenOppositeScreen: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     fun open(action: String) {
         val intent = Intent(action).apply {
@@ -25,7 +25,7 @@ internal fun FolderItemPopup(app: AppInfo, label: String, isSecondaryScreen: Boo
         hasSecondaryDisplay = hasSecondaryDisplay, gamepadFocus = gamepadFocus,
         lockLayout = lockLayout, preferredScreen = preferredScreen,
         nativeShortcuts = shortcuts.orEmpty(), onLaunchShortcut = { onLaunchShortcut(it.packageName, it.id) },
-        onEditShortcut = onEdit, onChangePreferredScreen = onChangePreferredScreen,
+        onEditShortcut = onEdit, onChangeCategory = onChangeCategory, onChangePreferredScreen = onChangePreferredScreen,
         showRemoveShortcut = onRemove != null,
         onOpenAppInfo = { open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS) },
         onOpenOppositeScreen = onOpenOppositeScreen, onRemoveShortcut = { onRemove?.invoke() },

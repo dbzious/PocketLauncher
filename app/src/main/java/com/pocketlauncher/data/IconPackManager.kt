@@ -189,7 +189,7 @@ object IconPackManager {
         materialBgColor: Int,
         materialTintColor: Int
     ) {
-        if (iconPackPackage.isNullOrBlank()) return
+        if (iconPackPackage.isNullOrBlank() || apps.isEmpty()) return
         initDiskCache(context)
         val key = cacheKey(iconPackPackage, materialBgColor)
         val fastExisting = loadedPackIcons[key]
@@ -200,6 +200,22 @@ object IconPackManager {
             if (existing != null && apps.all { it.componentKey in existing }) return
 
             withContext(Dispatchers.IO) {
+                val resolved = HashMap<String, ImageBitmap>(apps.size)
+                val missingFromDisk = mutableListOf<AppInfo>()
+                for (app in apps) {
+                    val cached = existing?.get(app.componentKey) ?: readDiskIcon(key, app.componentKey)
+                    if (cached != null) {
+                        resolved[app.componentKey] = cached
+                    } else {
+                        missingFromDisk.add(app)
+                    }
+                }
+                if (missingFromDisk.isEmpty()) {
+                    putCachedPack(key, resolved)
+                    _packVersion.value = _packVersion.value + 1
+                    return@withContext
+                }
+
                 val pm = context.packageManager
                 val tintAdaptive = iconPackPackage.startsWith(TINT_PREFIX)
                 val actualPack = if (tintAdaptive) iconPackPackage.removePrefix(TINT_PREFIX) else iconPackPackage
@@ -220,17 +236,11 @@ object IconPackManager {
                 }
                 val hasMasking = backBitmaps.isNotEmpty() || maskBitmap != null || uponBitmap != null
 
-                val resolved = HashMap<String, ImageBitmap>(apps.size)
                 val unthemedApps = mutableListOf<AppInfo>()
                 val sampleBitmaps = mutableListOf<Bitmap>()
+                resolved.values.take(16).forEach { sampleBitmaps.add(it.asAndroidBitmap()) }
 
-                for (app in apps) {
-                    val already = existing?.get(app.componentKey)
-                    if (already != null) {
-                        resolved[app.componentKey] = already
-                        if (sampleBitmaps.size < 16) sampleBitmaps.add(already.asAndroidBitmap())
-                        continue
-                    }
+                for (app in missingFromDisk) {
 
                     val compKey = "ComponentInfo{${app.packageName}/${app.activityName}}"
                     val drawableName = filterData.components[compKey]
@@ -288,17 +298,29 @@ object IconPackManager {
         }
     }
 
+    fun resolveCachedIcon(
+        componentKey: String,
+        iconPackPackage: String?,
+        materialBgColor: Int = 0
+    ): ImageBitmap? {
+        if (iconPackPackage.isNullOrBlank()) return null
+        val key = cacheKey(iconPackPackage, materialBgColor)
+        loadedPackIcons[key]?.get(componentKey)?.let { return it }
+        readDiskIcon(key, componentKey)?.let { return it }
+        val previousKeys = synchronized(cacheOrder) { cacheOrder.toList().asReversed() }
+        return previousKeys.firstNotNullOfOrNull { previous ->
+            if (previous.startsWith("$iconPackPackage#")) loadedPackIcons[previous]?.get(componentKey) else null
+        }
+    }
+
     fun resolveIcon(
         app: AppInfo,
         iconPackPackage: String?,
         materialBgColor: Int = 0
     ): ImageBitmap? {
-        if (iconPackPackage.isNullOrBlank()) return app.icon
+        if (iconPackPackage.isNullOrBlank() ) return app.icon
         val key = cacheKey(iconPackPackage, materialBgColor)
-        val loaded = loadedPackIcons[key]
-        if (loaded != null) {
-            return loaded[app.componentKey] ?: app.icon
-        }
+        loadedPackIcons[key]?.get(app.componentKey)?.let { return it }
         // Pack is still warming up on cold start: serve from fast disk cache on frame 1 (no stock flash!)
         readDiskIcon(key, app.componentKey)?.let { return it }
         // Keep the previous themed icon visible while the new palette is prepared.
@@ -306,7 +328,7 @@ object IconPackManager {
         previousKeys.firstNotNullOfOrNull { previous ->
             if (previous.startsWith("$iconPackPackage#")) loadedPackIcons[previous]?.get(app.componentKey) else null
         }?.let { return it }
-        return null
+        return if (loadedPackIcons.containsKey(key)) app.icon else null
     }
 
     private val customIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()

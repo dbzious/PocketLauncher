@@ -116,7 +116,7 @@ object AppRepository {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val displayActivities = ConcurrentHashMap<Int, WeakReference<ComponentActivity>>()
     private val lastLaunchedPackageByDisplay = ConcurrentHashMap<Int, String>()
-    private var pendingRetryRunnable: Runnable? = null
+    private val pendingLaunchRetries = mutableMapOf<Int, Runnable>()
 
     fun setAppCustomCategory(context: Context, packageName: String, category: AppCategory?) {
         LauncherSettings.setCustomCategory(context, packageName, category)
@@ -150,29 +150,28 @@ object AppRepository {
 
     fun launchApp(context: Context, app: AppInfo, targetDisplayId: Int? = null): Result<Unit> {
         LauncherSettings.recordRecentLaunch(context.applicationContext, app.componentKey)
-        lastLaunchedPackageByDisplay[targetDisplayId ?: 0] = app.packageName
-        return runCatching {
-            val intent = Intent.makeMainActivity(
-                ComponentName(app.packageName, app.activityName)
-            ).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                )
-            }
+        return launchComponent(context, ComponentName(app.packageName, app.activityName), targetDisplayId)
+    }
 
-            val options = ActivityOptions.makeBasic()
-            if (targetDisplayId != null) {
-                options.setLaunchDisplayId(targetDisplayId)
+    /** Shared by direct launches and screen swaps so task and display routing stay identical. */
+    fun launchComponent(context: Context, component: ComponentName, targetDisplayId: Int? = null): Result<Unit> {
+        // Automatic means the caller's display, not an unspecified Android task destination.
+        // Resolve once so launch options, activity routing, history and recovery agree.
+        val resolvedDisplayId = resolveLaunchDisplayId(targetDisplayId, (context as? Activity)?.display?.displayId)
+        lastLaunchedPackageByDisplay[resolvedDisplayId] = component.packageName
+        return runCatching {
+            val intent = Intent.makeMainActivity(component).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             }
+            val options = ActivityOptions.makeBasic()
+            options.setLaunchDisplayId(resolvedDisplayId)
             val bundle = options.toBundle()
-            val targetActivity = targetDisplayId
-                ?.let { displayActivities[it]?.get() }
+            val targetActivity = displayActivities[resolvedDisplayId]?.get()
                 ?.takeIf { !it.isFinishing && !it.isDestroyed }
             val launchContext: Context = targetActivity ?: context
 
-            pendingRetryRunnable?.let { mainHandler.removeCallbacks(it) }
-            pendingRetryRunnable = null
+            val retryKey = resolvedDisplayId
+            pendingLaunchRetries.remove(retryKey)?.let { mainHandler.removeCallbacks(it) }
 
             // Post off input/key dispatch so startActivity never blocks InputDispatcher across displays
             mainHandler.post {
@@ -181,10 +180,10 @@ object AppRepository {
 
             // Some singleTop/SDL apps (e.g. ES-DE) exit on the first cross-display reparent attempt.
             // If the target display's launcher activity is still RESUMED 1.2s later, retry once.
-            if (targetDisplayId != null) {
+            if (targetActivity != null) {
                 val retry = Runnable {
-                    pendingRetryRunnable = null
-                    val act = displayActivities[targetDisplayId]?.get()
+                    pendingLaunchRetries.remove(retryKey)
+                    val act = displayActivities[resolvedDisplayId]?.get()
                     if (act != null &&
                         !act.isFinishing &&
                         !act.isDestroyed &&
@@ -193,7 +192,7 @@ object AppRepository {
                         runCatching { act.startActivity(intent, bundle) }
                     }
                 }
-                pendingRetryRunnable = retry
+                pendingLaunchRetries[retryKey] = retry
                 mainHandler.postDelayed(retry, 1200L)
             }
         }

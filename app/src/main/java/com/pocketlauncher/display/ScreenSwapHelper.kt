@@ -1,8 +1,6 @@
 package com.pocketlauncher.display
 
-import android.app.ActivityOptions
 import android.content.Context
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.SparseArray
@@ -12,6 +10,9 @@ import com.pocketlauncher.data.AppRepository
 import com.pocketlauncher.data.LauncherSettings
 
 object ScreenSwapHelper {
+    private val transition = SwapTransitionGuard()
+
+    fun transitionRemainingMs(): Long = transition.remainingMs(android.os.SystemClock.elapsedRealtime())
 
     private val ignoredPackages = setOf(
         "com.android.systemui",
@@ -20,7 +21,8 @@ object ScreenSwapHelper {
 
     fun swapScreens(
         context: Context,
-        windowsByDisplay: SparseArray<List<AccessibilityWindowInfo>>? = null
+        windowsByDisplay: SparseArray<List<AccessibilityWindowInfo>>,
+        observedPackages: Map<Int, String> = emptyMap()
     ): Boolean {
         val dualManager = DualDisplayManager(context.applicationContext)
         dualManager.refresh()
@@ -29,88 +31,42 @@ object ScreenSwapHelper {
 
         val primaryId = Display.DEFAULT_DISPLAY
 
-        val topPkg = if (windowsByDisplay != null) {
-            findPackageOnDisplay(windowsByDisplay.get(primaryId), context.packageName)
-        } else {
-            AppRepository.getLastLaunchedPackage(primaryId)
-        }
-        val bottomPkg = if (windowsByDisplay != null) {
-            findPackageOnDisplay(windowsByDisplay.get(secondaryId), context.packageName)
-        } else {
-            AppRepository.getLastLaunchedPackage(secondaryId)
-        }
+        // A null root can be a protected app window, not an empty screen. Resolve
+        // only against an accessibility event for the same window ID; if neither
+        // source identifies it, leave both apps untouched.
+        val topWindow = topApplicationPackage(windowsByDisplay.get(primaryId), observedPackages) ?: return false
+        val bottomWindow = topApplicationPackage(windowsByDisplay.get(secondaryId), observedPackages) ?: return false
+        val topPkg = topWindow.takeUnless { it == context.packageName || it in ignoredPackages }
+        val bottomPkg = bottomWindow.takeUnless { it == context.packageName || it in ignoredPackages }
 
         if (topPkg == null && bottomPkg == null) return false
         if (topPkg == bottomPkg && topPkg != null) return false
-
+        // Resolve both components before moving either task. Never partially swap
+        // simply because one of the visible apps cannot be launched.
         val pm = context.packageManager
-        val handler = Handler(Looper.getMainLooper())
+        val topComponent = topPkg?.let { pm.getLaunchIntentForPackage(it)?.component }
+        val bottomComponent = bottomPkg?.let { pm.getLaunchIntentForPackage(it)?.component }
+        if (topPkg != null && topComponent == null || bottomPkg != null && bottomComponent == null) return false
+        if (!transition.tryBegin(android.os.SystemClock.elapsedRealtime())) return false
 
-        fun launchOnDisplay(pkg: String, displayId: Int) {
-            val intent = pm.getLaunchIntentForPackage(pkg)?.apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                )
-            } ?: return
-            val bundle = ActivityOptions.makeBasic()
-                .setLaunchDisplayId(displayId)
-                .toBundle()
-            handler.post {
-                runCatching { context.applicationContext.startActivity(intent, bundle) }
-            }
+        if (topComponent != null) {
+            AppRepository.launchComponent(context, topComponent, secondaryId)
         }
-
-        fun bringLauncherToDisplay(displayId: Int) {
-            val isPrimary = displayId == primaryId
-            val cls = if (isPrimary) {
-                com.pocketlauncher.MainActivity::class.java
-            } else {
-                com.pocketlauncher.SecondaryActivity::class.java
-            }
-            val intent = Intent(context.applicationContext, cls).apply {
-                action = Intent.ACTION_MAIN
-                addCategory(if (isPrimary) Intent.CATEGORY_HOME else Intent.CATEGORY_SECONDARY_HOME)
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                        Intent.FLAG_ACTIVITY_NO_ANIMATION
-                )
-            }
-            val bundle = ActivityOptions.makeCustomAnimation(context.applicationContext, 0, 0)
-                .setLaunchDisplayId(displayId)
-                .toBundle()
-            handler.postDelayed({
-                runCatching { context.applicationContext.startActivity(intent, bundle) }
-            }, 100L)
-        }
-
-        if (topPkg != null && bottomPkg != null) {
-            launchOnDisplay(topPkg, secondaryId)
-            handler.postDelayed({ launchOnDisplay(bottomPkg, primaryId) }, 120L)
-        } else if (topPkg != null) {
-            launchOnDisplay(topPkg, secondaryId)
-            bringLauncherToDisplay(primaryId)
-        } else if (bottomPkg != null) {
-            launchOnDisplay(bottomPkg, primaryId)
-            bringLauncherToDisplay(secondaryId)
+        if (bottomComponent != null) {
+            Handler(Looper.getMainLooper()).postDelayed({
+                AppRepository.launchComponent(context, bottomComponent, primaryId)
+            }, 120L)
         }
         return true
     }
 
-    private fun findPackageOnDisplay(
+    internal fun topApplicationPackage(
         windows: List<AccessibilityWindowInfo>?,
-        selfPackage: String
+        observedPackages: Map<Int, String> = emptyMap()
     ): String? {
-        if (windows.isNullOrEmpty()) return null
-        val appWindow = windows
-            .filter {
-                it.type == AccessibilityWindowInfo.TYPE_APPLICATION
-            }
-            .maxByOrNull { it.layer } ?: return null
-        val pkg = appWindow.root?.packageName?.toString() ?: return null
-        if (pkg == selfPackage || pkg in ignoredPackages) return null
-        return pkg
+        val window = windows?.asSequence()?.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            ?.maxByOrNull { it.layer } ?: return null
+        return window.root?.packageName?.toString()?.takeIf { it.isNotBlank() }
+            ?: observedPackages[window.id]
     }
 }

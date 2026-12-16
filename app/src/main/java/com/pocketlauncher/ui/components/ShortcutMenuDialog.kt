@@ -1,5 +1,7 @@
 package com.pocketlauncher.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import com.pocketlauncher.ui.components.fadingVerticalScroll
 import com.pocketlauncher.ui.components.verticalFade
 import androidx.compose.foundation.focusable
@@ -87,6 +89,21 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+private fun Modifier.popupEnterAnimation(): Modifier = composed {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val scale by animateFloatAsState(
+        targetValue = if (shown) 1f else 0.94f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "popupScale"
+    )
+    graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
 @Composable
 fun ShortcutPopupMenu(
     appLabel: String,
@@ -99,6 +116,7 @@ fun ShortcutPopupMenu(
     nativeShortcuts: List<NativeAppShortcut> = emptyList(),
     onLaunchShortcut: (NativeAppShortcut) -> Unit = {},
     onEditShortcut: (() -> Unit)? = null,
+    onChangeCategory: (() -> Unit)? = null,
     onChangePreferredScreen: (() -> Unit)? = null,
     onOpenAppInfo: () -> Unit,
     onOpenOppositeScreen: () -> Unit,
@@ -121,6 +139,7 @@ fun ShortcutPopupMenu(
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
             modifier = Modifier
+                .popupEnterAnimation()
                 .width(248.dp)
                 .heightIn(max = maxPopupHeight)
                 .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
@@ -216,6 +235,18 @@ fun ShortcutPopupMenu(
                         tint = MaterialTheme.colorScheme.onSurface,
                         onClick = {
                             onEditShortcut()
+                            onDismiss()
+                        }
+                    )
+                }
+
+                if (onChangeCategory != null) {
+                    MenuActionRow(
+                        icon = Icons.Rounded.Category,
+                        label = stringResource(R.string.menu_change_category),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            onChangeCategory()
                             onDismiss()
                         }
                     )
@@ -351,6 +382,7 @@ fun DrawerAppPopupMenu(
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
             modifier = Modifier
+                .popupEnterAnimation()
                 .width(248.dp)
                 .heightIn(max = maxPopupHeight)
                 .popupInitialDirectionalFocus()
@@ -522,7 +554,8 @@ fun FolderPopupMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(232.dp).then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
+            modifier = Modifier
+                .popupEnterAnimation().width(232.dp).then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -589,6 +622,7 @@ fun WidgetPopupMenu(
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
             modifier = Modifier
+                .popupEnterAnimation()
                 .width(240.dp)
                 .heightIn(max = maxPopupHeight)
                 .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
@@ -666,7 +700,8 @@ fun AppPairPopupMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(232.dp).popupInitialDirectionalFocus()
+            modifier = Modifier
+                .popupEnterAnimation().width(232.dp).popupInitialDirectionalFocus()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -734,7 +769,8 @@ fun EmptyCellPopupMenu(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 8.dp,
             shadowElevation = 10.dp,
-            modifier = Modifier.width(248.dp).popupInitialDirectionalFocus()
+            modifier = Modifier
+                .popupEnterAnimation().width(248.dp).popupInitialDirectionalFocus()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(

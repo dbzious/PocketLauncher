@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
@@ -61,7 +61,6 @@ class SecondaryActivity : ComponentActivity() {
     private var pendingWidgetPage: Int = 0
     private var pendingWidgetCell: Pair<Int, Int> = 0 to 0
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
-    private var activityStarted = false
     private var homePressTick by mutableIntStateOf(0)
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
@@ -84,6 +83,7 @@ class SecondaryActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!com.pocketlauncher.display.DefaultHome.canShowSecondary(this)) {
@@ -126,7 +126,7 @@ class SecondaryActivity : ComponentActivity() {
                 }
             }
 
-            PocketLauncherTheme(dynamicColor = prefs.secondary.useDynamicColors, themeColor = prefs.secondary.themeColor, customThemeColor = prefs.secondary.customThemeColor) {
+            PocketLauncherTheme(dynamicColor = prefs.secondary.useDynamicColors, themeColor = prefs.secondary.themeColor, customThemeColor = prefs.secondary.customThemeColor, animationsEnabled = prefs.animationsEnabled) {
                 val apps by AppRepository.apps.collectAsState()
                 val itemsByScreen by HomeGridRepository.itemsByScreen.collectAsState()
                 val dockByScreen by HomeGridRepository.dockByScreen.collectAsState()
@@ -169,7 +169,8 @@ class SecondaryActivity : ComponentActivity() {
                         Modifier.fillMaxSize()
                     } else {
                         Modifier.fillMaxSize().windowInsetsPadding(
-                            WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                            // Keep the layout stable when another activity temporarily hides system bars.
+                            WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
                                 .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                         )
                     }
@@ -709,7 +710,6 @@ class SecondaryActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (isFinishing || !::dualDisplayManager.isInitialized || !::widgetHostManager.isInitialized) return
-        activityStarted = true
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         disableTransitionAnimations()
         dualDisplayManager.startListening()
@@ -745,7 +745,6 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        activityStarted = false
         gamepadInputHandler.cancelPending()
         if (::dualDisplayManager.isInitialized) dualDisplayManager.stopListening()
         if (::widgetHostManager.isInitialized) widgetHostManager.onActivityStopped(this)
@@ -760,7 +759,7 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     companion object {
-        fun isRunning(): Boolean = latestInstance?.get()?.let { it.activityStarted && !it.isFinishing && !it.isDestroyed } == true
+        fun isRunning(): Boolean = latestInstance?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
 
         fun closeIfHomeNotSelected(context: android.content.Context) {
             if (!com.pocketlauncher.display.DefaultHome.isPocketLauncher(context) &&

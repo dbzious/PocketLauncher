@@ -15,6 +15,7 @@ import android.widget.FrameLayout
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -144,7 +145,7 @@ fun AppDrawerScreen(
     val packVersion by IconPackManager.packVersion.collectAsState()
 
     val density = LocalDensity.current
-    val menuBlur by animateDpAsState(if (menuAppComponent != null) 10.dp else 0.dp, animationSpec = tween(180), label = "drawerMenuBlur")
+    val menuBlur by animateDpAsState(if (menuAppComponent != null) 10.dp else 0.dp, animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(tween(180)), label = "drawerMenuBlur")
     val dismissThresholdPx = with(density) { 160.dp.toPx() }
     val maxBlurFadePx = with(density) { 260.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()
@@ -169,6 +170,7 @@ fun AppDrawerScreen(
     val view = LocalView.current
     val gridColumns = screenSettings.drawerColumns
     var focusedIndex by remember { mutableStateOf(-1) }
+    var focusHintVisible by remember { mutableStateOf(false) }
     var scrollRequestTick by remember { mutableStateOf(0) }
     var lastGamepadFocusTick by remember { mutableStateOf(0) }
     var recyclerViewRef by remember { mutableStateOf<RecyclerView?>(null) }
@@ -176,14 +178,18 @@ fun AppDrawerScreen(
     LaunchedEffect(isClosing) {
         if (!isClosing) {
             focusedIndex = if (openedWithGamepad) 0 else -1
+            focusHintVisible = openedWithGamepad
             if (openedWithGamepad) lastGamepadFocusTick++
+        } else {
+            focusHintVisible = false
+            focusedIndex = -1
         }
     }
 
-    LaunchedEffect(focusedIndex, lastGamepadFocusTick) {
-        if (focusedIndex >= 0) {
+    LaunchedEffect(focusedIndex, focusHintVisible, lastGamepadFocusTick) {
+        if (focusHintVisible && focusedIndex >= 0) {
             kotlinx.coroutines.delay(3000L)
-            focusedIndex = -1
+            focusHintVisible = false
         }
     }
 
@@ -322,6 +328,7 @@ fun AppDrawerScreen(
                         else -> cur
                     }
                     focusedIndex = next
+                    focusHintVisible = true
                     com.pocketlauncher.audio.SoundEffectManager.playNavTick()
                     scrollRequestTick++
                     lastGamepadFocusTick++
@@ -357,6 +364,7 @@ fun AppDrawerScreen(
                     val prevIdx = (curIdx - 1).coerceAtLeast(0)
                     selectedCategory = visibleCategories[prevIdx]
                     focusedIndex = 0
+                    focusHintVisible = true
                     scrollRequestTick++
                     lastGamepadFocusTick++
                 }
@@ -368,6 +376,7 @@ fun AppDrawerScreen(
                     val nextIdx = (curIdx + 1).coerceAtMost(visibleCategories.lastIndex)
                     selectedCategory = visibleCategories[nextIdx]
                     focusedIndex = 0
+                    focusHintVisible = true
                     scrollRequestTick++
                     lastGamepadFocusTick++
                 }
@@ -376,6 +385,7 @@ fun AppDrawerScreen(
             GamepadAction.FIRST_PAGE -> {
                 if (filteredApps.isNotEmpty()) {
                     focusedIndex = 0
+                    focusHintVisible = true
                     scrollRequestTick++
                     lastGamepadFocusTick++
                 }
@@ -384,6 +394,7 @@ fun AppDrawerScreen(
             GamepadAction.LAST_PAGE -> {
                 if (filteredApps.isNotEmpty()) {
                     focusedIndex = filteredApps.lastIndex
+                    focusHintVisible = true
                     scrollRequestTick++
                     lastGamepadFocusTick++
                 }
@@ -426,6 +437,7 @@ fun AppDrawerScreen(
                         val pressed = event.changes.any { it.pressed }
                         sheetTouchActive = pressed
                         if (pressed) {
+                            focusHintVisible = false
                             focusedIndex = -1
                         }
                     }
@@ -579,7 +591,7 @@ fun AppDrawerScreen(
                         )
                     }
 
-                    if (!screenSettings.drawerSearchAtBottom) drawerSearchBar()
+                    if (screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.TOP) drawerSearchBar()
 
                 }
 
@@ -636,7 +648,13 @@ fun AppDrawerScreen(
                     }
                 }
 
-                if (isLandscape) {
+                val activeCategoryPos = if (!screenSettings.showCategories) CategoryBarPosition.HIDDEN else screenSettings.categoryBarPosition
+                val showCategoriesBar = activeCategoryPos != CategoryBarPosition.HIDDEN
+                val useSideRail = showCategoriesBar && isLandscape && (activeCategoryPos == CategoryBarPosition.LEFT || activeCategoryPos == CategoryBarPosition.RIGHT)
+                val showCategoriesTop = showCategoriesBar && (activeCategoryPos == CategoryBarPosition.TOP || (!isLandscape && (activeCategoryPos == CategoryBarPosition.LEFT || activeCategoryPos == CategoryBarPosition.RIGHT)))
+                val showCategoriesBottom = showCategoriesBar && activeCategoryPos == CategoryBarPosition.BOTTOM
+
+                if (useSideRail) {
                     val categoryRail: @Composable () -> Unit = {
                         val railListState = rememberLazyListState()
                         var localCategories by remember { mutableStateOf(visibleCategories) }
@@ -787,8 +805,9 @@ fun AppDrawerScreen(
                             edgeScrollbar = isPhone,
                             iconSizeDp = if (screenSettings.drawerIconSizeMatchesHome) screenSettings.iconSizeDp else com.pocketlauncher.data.IconSizePreset.fromStep(screenSettings.drawerIconSizeStep).dp,
                             iconPackPackage = screenSettings.iconPackPackage,
+                            iconShape = screenSettings.iconShape,
                             packVersion = packVersion,
-                            focusedIndex = focusedIndex,
+                            focusedIndex = if (focusHintVisible) focusedIndex else -1,
                             scrollRequestTick = scrollRequestTick,
                             onRecyclerViewReady = { recyclerViewRef = it },
                             dismissThresholdPx = dismissThresholdPx,
@@ -817,7 +836,7 @@ fun AppDrawerScreen(
                         }
                     }
                 } else {
-                    if (!screenSettings.drawerSearchAtBottom) horizontalCategories()
+                    if (showCategoriesTop) horizontalCategories()
 
                     NativeAppGrid(
                         menuAppComponent = menuAppComponent,
@@ -828,8 +847,9 @@ fun AppDrawerScreen(
                         edgeScrollbar = isPhone,
                         iconSizeDp = if (screenSettings.drawerIconSizeMatchesHome) screenSettings.iconSizeDp else com.pocketlauncher.data.IconSizePreset.fromStep(screenSettings.drawerIconSizeStep).dp,
                         iconPackPackage = screenSettings.iconPackPackage,
+                        iconShape = screenSettings.iconShape,
                         packVersion = packVersion,
-                        focusedIndex = focusedIndex,
+                        focusedIndex = if (focusHintVisible) focusedIndex else -1,
                         scrollRequestTick = scrollRequestTick,
                         onRecyclerViewReady = { recyclerViewRef = it },
                         dismissThresholdPx = dismissThresholdPx,
@@ -853,10 +873,10 @@ fun AppDrawerScreen(
                             .weight(1f)
                     )
                 }
-                if (screenSettings.drawerSearchAtBottom) {
+                if (showCategoriesBottom || screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.BOTTOM) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    if (!isLandscape) horizontalCategories()
-                    drawerSearchBar()
+                    if (showCategoriesBottom) horizontalCategories()
+                    if (screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.BOTTOM) drawerSearchBar()
                     Spacer(modifier = Modifier.height(if (isLandscape) 8.dp else 24.dp))
                 }
             }
@@ -864,6 +884,7 @@ fun AppDrawerScreen(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CategoryItem(
     category: AppCategory,
@@ -871,13 +892,20 @@ private fun CategoryItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else Color.Transparent,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "catBg_${category.name}"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "catContent_${category.name}"
+    )
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                else Color.Transparent
-            )
+            .background(bgColor)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -886,8 +914,7 @@ private fun CategoryItem(
         Icon(
             imageVector = category.icon,
             contentDescription = stringResource(category.labelRes),
-            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = contentColor,
             modifier = Modifier.size(18.dp)
         )
         Text(
@@ -896,8 +923,7 @@ private fun CategoryItem(
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant
+            color = contentColor
         )
     }
 }
@@ -912,6 +938,7 @@ private fun NativeAppGrid(
     iconSizeDp: Int,
     edgeScrollbar: Boolean,
     iconPackPackage: String?,
+    iconShape: com.pocketlauncher.data.IconShape,
     packVersion: Int,
     focusedIndex: Int,
     scrollRequestTick: Int,
@@ -1103,6 +1130,7 @@ private fun NativeAppGrid(
                             iconSizeDp = iconSizeDp,
                             materialBgColor = materialBgColor,
                             iconPackPackage = iconPackPackage,
+                            iconShape = iconShape,
                             packVersion = packVersion,
                             onClick = onLaunchApp,
                             onLongClick = { app, rect ->
@@ -1133,6 +1161,7 @@ private fun NativeAppGrid(
                         iconSizeDp,
                         materialBgColor,
                         iconPackPackage,
+                        iconShape,
                         packVersion,
                         focusedIndex,
                         focusColor,
@@ -1209,6 +1238,7 @@ private class AppGridAdapter(
     private var iconSizeDp: Int,
     private var materialBgColor: Int,
     private var iconPackPackage: String?,
+    private var iconShape: com.pocketlauncher.data.IconShape,
     private var packVersion: Int,
     private val onClick: (AppInfo) -> Unit,
     private val onLongClick: (AppInfo, IntRect) -> Unit
@@ -1248,6 +1278,7 @@ private class AppGridAdapter(
         newIconSizeDp: Int,
         newMaterialBgColor: Int,
         newIconPack: String?,
+        newIconShape: com.pocketlauncher.data.IconShape,
         newPackVersion: Int,
         newFocusedIndex: Int,
         newFocusColor: Int,
@@ -1258,6 +1289,7 @@ private class AppGridAdapter(
             iconSizeDp == newIconSizeDp &&
             materialBgColor == newMaterialBgColor &&
             iconPackPackage == newIconPack &&
+            iconShape == newIconShape &&
             packVersion == newPackVersion &&
             focusColor == newFocusColor && preferredScreens == newPreferredScreens
 
@@ -1275,6 +1307,7 @@ private class AppGridAdapter(
         iconSizeDp = newIconSizeDp
         materialBgColor = newMaterialBgColor
         iconPackPackage = newIconPack
+        iconShape = newIconShape
         packVersion = newPackVersion
         focusedIndex = newFocusedIndex
         focusColor = newFocusColor
@@ -1305,9 +1338,13 @@ private class AppGridAdapter(
         val badge = ImageView(context).apply {
             layoutParams = FrameLayout.LayoutParams((14 * density).toInt(), (14 * density).toInt(), Gravity.BOTTOM or Gravity.END)
         }
+        val iconClipFrame = IconShapeClipFrame(context).apply {
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            addView(iconView)
+        }
         val iconFrame = FrameLayout(context).apply {
             layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
-            addView(iconView)
+            addView(iconClipFrame)
             addView(badge)
         }
 
@@ -1349,7 +1386,7 @@ private class AppGridAdapter(
 
         container.addView(iconFrame)
         container.addView(labelView)
-        return AppViewHolder(container, iconView, badge, labelView)
+        return AppViewHolder(container, iconView, iconClipFrame, badge, labelView)
     }
 
     override fun onBindViewHolder(holder: AppViewHolder, position: Int, payloads: MutableList<Any>) {
@@ -1379,6 +1416,7 @@ private class AppGridAdapter(
         } else {
             holder.iconView.setImageResource(android.R.drawable.sym_def_app_icon)
         }
+        applyIconShapeOutline(holder.iconClipFrame, holder.iconView, iconShape)
         bindFocus(holder, position)
         applyPopupBlur(holder, position)
         holder.itemView.setOnClickListener { onClick(app) }
@@ -1389,6 +1427,21 @@ private class AppGridAdapter(
             onLongClick(app, rect)
             true
         }
+    }
+
+    private fun applyIconShapeOutline(
+        clipFrame: IconShapeClipFrame,
+        iconView: ImageView,
+        shape: com.pocketlauncher.data.IconShape
+    ) {
+        if (shape == com.pocketlauncher.data.IconShape.DEFAULT) {
+            iconView.scaleX = 1f
+            iconView.scaleY = 1f
+        } else {
+            iconView.scaleX = 1.18f
+            iconView.scaleY = 1.18f
+        }
+        clipFrame.updateShape(shape)
     }
 
     private fun bindFocus(holder: AppViewHolder, position: Int) {
@@ -1404,9 +1457,45 @@ private class AppGridAdapter(
         }
     }
 
+    class IconShapeClipFrame(context: android.content.Context) : FrameLayout(context) {
+        private var currentShape = com.pocketlauncher.data.IconShape.DEFAULT
+        private var cachedPath: android.graphics.Path? = null
+        private var cachedW = 0
+        private var cachedH = 0
+
+        fun updateShape(shape: com.pocketlauncher.data.IconShape) {
+            if (currentShape == shape) return
+            currentShape = shape
+            cachedPath = null
+            invalidate()
+        }
+
+        override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            if (currentShape == com.pocketlauncher.data.IconShape.DEFAULT) {
+                super.dispatchDraw(canvas)
+                return
+            }
+            if (cachedPath == null || cachedW != width || cachedH != height) {
+                cachedW = width
+                cachedH = height
+                cachedPath = com.pocketlauncher.ui.home.buildAndroidIconShapePath(currentShape, width.toFloat(), height.toFloat())
+            }
+            val path = cachedPath
+            if (path != null) {
+                val save = canvas.save()
+                canvas.clipPath(path)
+                super.dispatchDraw(canvas)
+                canvas.restoreToCount(save)
+            } else {
+                super.dispatchDraw(canvas)
+            }
+        }
+    }
+
     class AppViewHolder(
         itemView: ViewGroup,
         val iconView: ImageView,
+        val iconClipFrame: IconShapeClipFrame,
         val badge: ImageView,
         val labelView: TextView
     ) : RecyclerView.ViewHolder(itemView)
