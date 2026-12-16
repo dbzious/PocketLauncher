@@ -61,7 +61,6 @@ class SecondaryActivity : ComponentActivity() {
     private var pendingWidgetPage: Int = 0
     private var pendingWidgetCell: Pair<Int, Int> = 0 to 0
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
-    private var activityStarted = false
     private var homePressTick by mutableIntStateOf(0)
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
@@ -709,7 +708,6 @@ class SecondaryActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (isFinishing || !::dualDisplayManager.isInitialized || !::widgetHostManager.isInitialized) return
-        activityStarted = true
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         disableTransitionAnimations()
         dualDisplayManager.startListening()
@@ -745,7 +743,6 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        activityStarted = false
         gamepadInputHandler.cancelPending()
         if (::dualDisplayManager.isInitialized) dualDisplayManager.stopListening()
         if (::widgetHostManager.isInitialized) widgetHostManager.onActivityStopped(this)
@@ -760,7 +757,7 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     companion object {
-        fun isRunning(): Boolean = latestInstance?.get()?.let { it.activityStarted && !it.isFinishing && !it.isDestroyed } == true
+        fun isRunning(): Boolean = latestInstance?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
 
         fun closeIfHomeNotSelected(context: android.content.Context) {
             if (!com.pocketlauncher.display.DefaultHome.isPocketLauncher(context) &&
