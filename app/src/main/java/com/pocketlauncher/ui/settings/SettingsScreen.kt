@@ -12,16 +12,24 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import com.pocketlauncher.ui.theme.LocalAnimationsEnabled
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +46,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -123,6 +132,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.roundToInt
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -170,202 +180,6 @@ import com.pocketlauncher.input.GamepadDispatcher
 import com.pocketlauncher.ui.components.CompactDialog
 import com.pocketlauncher.ui.components.CompactDialogButton
 import kotlin.math.roundToInt
-
-internal data class SettingsControlCallbacks(
-    val onActivate: (() -> Unit)? = null,
-    val onLeft: (() -> Unit)? = null,
-    val onRight: (() -> Unit)? = null
-)
-
-private class SettingsControlEntry(
-    var y: Float = Float.MAX_VALUE,
-    var verticalGroup: Any? = null,
-    var callbacks: SettingsControlCallbacks = SettingsControlCallbacks()
-)
-
-internal class SettingsFocusController {
-    var focusedKey by mutableStateOf<Any?>(null)
-    var hintVisible by mutableStateOf(false)
-    var interactionTick by mutableIntStateOf(0)
-    private val entries = mutableMapOf<Any, SettingsControlEntry>()
-
-    fun canActivate(): Boolean = focusedKey == null || entries[focusedKey]?.callbacks?.onActivate != null
-    fun canAdjust(): Boolean = entries[focusedKey]?.callbacks?.let { it.onLeft != null || it.onRight != null } == true
-
-    fun updateCallbacks(key: Any, callbacks: SettingsControlCallbacks, verticalGroup: Any?) {
-        val entry = entries.getOrPut(key) { SettingsControlEntry() }
-        entry.callbacks = callbacks
-        entry.verticalGroup = verticalGroup
-    }
-
-    fun updateY(key: Any, y: Float) {
-        val entry = entries.getOrPut(key) { SettingsControlEntry() }
-        entry.y = y
-    }
-
-    fun unregister(key: Any) {
-        entries.remove(key)
-        if (focusedKey == key) {
-            focusedKey = null
-        }
-    }
-
-    private fun sortedKeys(): List<Any> {
-        return entries.entries.sortedBy { it.value.y }.map { it.key }
-    }
-
-    fun moveDown() {
-        val group = entries[focusedKey]?.verticalGroup
-        val keys = sortedKeys().filter { it == focusedKey || group == null || entries[it]?.verticalGroup !== group }
-        if (keys.isEmpty()) return
-        val idx = keys.indexOf(focusedKey)
-        focusedKey = if (idx < 0) keys.first() else keys[(idx + 1).coerceAtMost(keys.lastIndex)]
-        hintVisible = true
-        interactionTick++
-    }
-
-    fun moveUp() {
-        val group = entries[focusedKey]?.verticalGroup
-        val keys = sortedKeys().filter { it == focusedKey || group == null || entries[it]?.verticalGroup !== group }
-        if (keys.isEmpty()) return
-        val idx = keys.indexOf(focusedKey)
-        focusedKey = if (idx < 0) keys.first() else keys[(idx - 1).coerceAtLeast(0)]
-        hintVisible = true
-        interactionTick++
-    }
-
-    fun hasPositionedEntry(skipKey: Any? = null): Boolean =
-        entries.any { (k, v) -> k != skipKey && v.y < Float.MAX_VALUE }
-
-    fun hasEntry(key: Any): Boolean = entries[key]?.let { it.y < Float.MAX_VALUE } == true
-
-    fun focusFirst(skipKey: Any? = null) {
-        val keys = sortedKeys().let { if (skipKey != null) it.filter { k -> k != skipKey } else it }
-        if (keys.isEmpty()) return
-        focusedKey = keys.first()
-        hintVisible = true
-        interactionTick++
-    }
-
-    fun focusLast() {
-        val keys = sortedKeys()
-        if (keys.isEmpty()) return
-        focusedKey = keys.last()
-        hintVisible = true
-        interactionTick++
-    }
-
-    fun clear() {
-        focusedKey = null
-        hintVisible = false
-    }
-
-    fun hideHint() {
-        hintVisible = false
-    }
-
-    fun focus(key: Any) {
-        if (key in entries) { focusedKey = key; hintVisible = true; interactionTick++ }
-    }
-
-    fun triggerActivate() {
-        hintVisible = true
-        interactionTick++
-        val keys = sortedKeys()
-        if (focusedKey == null && keys.isNotEmpty()) {
-            focusedKey = keys.first()
-            return
-        }
-        entries[focusedKey]?.callbacks?.onActivate?.invoke()
-    }
-
-    fun triggerLeft() {
-        hintVisible = true
-        interactionTick++
-        val keys = sortedKeys()
-        if (focusedKey == null && keys.isNotEmpty()) {
-            focusedKey = keys.first()
-            return
-        }
-        entries[focusedKey]?.callbacks?.onLeft?.invoke()
-    }
-
-    fun triggerRight() {
-        hintVisible = true
-        interactionTick++
-        val keys = sortedKeys()
-        if (focusedKey == null && keys.isNotEmpty()) {
-            focusedKey = keys.first()
-            return
-        }
-        entries[focusedKey]?.callbacks?.onRight?.invoke()
-    }
-}
-
-internal val SCOPE_SELECTOR_FOCUS_KEY = Any()
-
-private val LocalSettingsFocus = compositionLocalOf<SettingsFocusController?> { null }
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
-internal fun Modifier.settingsFocusable(
-    onActivate: (() -> Unit)? = null,
-    onLeft: (() -> Unit)? = null,
-    onRight: (() -> Unit)? = null,
-    focusKey: Any? = null,
-    verticalGroup: Any? = null
-): Modifier = composed {
-    val controller = LocalSettingsFocus.current ?: return@composed this
-    val key = focusKey ?: remember { Any() }
-    val callbacks = SettingsControlCallbacks(onActivate, onLeft, onRight)
-    SideEffect {
-        controller.updateCallbacks(key, callbacks, verticalGroup)
-    }
-    DisposableEffect(key) {
-        onDispose { controller.unregister(key) }
-    }
-    val bringIntoViewRequester = remember { BringIntoViewRequester() }
-    val isFocused = controller.focusedKey == key
-    val showFocusHighlight = isFocused && controller.hintVisible
-    val focusAlpha by animateFloatAsState(
-        targetValue = if (showFocusHighlight) 1f else 0f,
-        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(androidx.compose.animation.core.tween(if (showFocusHighlight) 140 else 380)),
-        label = "settingsFocusAlpha"
-    )
-    val density = LocalDensity.current
-    val focusSize = remember { arrayOf(androidx.compose.ui.unit.IntSize.Zero) }
-
-    LaunchedEffect(isFocused) {
-        if (isFocused) {
-            val margin = with(density) { 24.dp.toPx() }
-            val size = focusSize[0]
-            bringIntoViewRequester.bringIntoView(androidx.compose.ui.geometry.Rect(0f, -margin, size.width.toFloat(), size.height + margin))
-        }
-    }
-
-    this
-        .then(Modifier.onSizeChanged { focusSize[0] = it })
-        .onGloballyPositioned { coords ->
-            controller.updateY(key, coords.positionInWindow().y)
-        }
-        .bringIntoViewRequester(bringIntoViewRequester)
-        .then(
-            if (focusAlpha > 0.01f) {
-                Modifier
-                    .background(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f * focusAlpha),
-                        RoundedCornerShape(14.dp)
-                    )
-                    .border(
-                        2.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = focusAlpha),
-                        RoundedCornerShape(14.dp)
-                    )
-            } else {
-                Modifier
-            }
-        )
-        .padding(horizontal = 10.dp, vertical = 6.dp)
-}
 
 internal enum class SettingsPage(@StringRes val titleRes: Int) {
     MAIN(R.string.settings_title),
@@ -427,8 +241,8 @@ fun SettingsScreen(
     val maxBlurFadePx = with(density) { 260.dp.toPx() }
     val coroutineScope = rememberCoroutineScope()
     val pullAnim = remember { Animatable(0f) }
-    val scrollState = rememberScrollState()
-    var savedMainScroll by remember { mutableIntStateOf(0) }
+    val mainScrollState = rememberScrollState()
+    var activeScrollState by remember { mutableStateOf(mainScrollState) }
     var lastMainSubpage by remember { mutableStateOf<SettingsPage?>(null) }
     val focusController = remember { SettingsFocusController() }
     val dismissSettings = { focusController.clear(); onBack() }
@@ -443,18 +257,19 @@ fun SettingsScreen(
                 androidx.compose.runtime.withFrameNanos {}
                 frames++
             }
-            scrollState.scrollTo(savedMainScroll)
-            if (gamepadDispatcher?.usingGamepad == true) focusController.focus(targetKey)
-        } else {
-            scrollState.scrollTo(0)
-            if (gamepadDispatcher?.usingGamepad == true) {
-                var frames = 0
-                while (!focusController.hasPositionedEntry(SCOPE_SELECTOR_FOCUS_KEY) && frames < 20) {
-                    androidx.compose.runtime.withFrameNanos {}
-                    frames++
-                }
-                focusController.focusFirst(skipKey = SCOPE_SELECTOR_FOCUS_KEY)
+            if (gamepadDispatcher?.usingGamepad == true) focusController.focus(targetKey, bringIntoView = false)
+        } else if (currentPage != SettingsPage.MAIN && gamepadDispatcher?.usingGamepad == true) {
+            val hasScopeCard = currentPage != SettingsPage.SYSTEM &&
+                currentPage != SettingsPage.BOTTOM_HUB &&
+                prefs.isDualScreenActive(displayState.hasSecondaryDisplay)
+            val skipKey = if (hasScopeCard) SCOPE_SELECTOR_FOCUS_KEY else null
+            var frames = 0
+            while (!focusController.hasPositionedEntry(skipKey) && frames < 20) {
+                androidx.compose.runtime.withFrameNanos {}
+                frames++
             }
+            focusController.suppressNextBringIntoView = true
+            focusController.focusFirst(skipKey = skipKey)
         }
     }
 
@@ -560,12 +375,12 @@ fun SettingsScreen(
                 }
                 GamepadAction.FIRST_PAGE -> {
                     focusController.focusFirst()
-                    coroutineScope.launch { scrollState.animateScrollTo(0) }
+                    coroutineScope.launch { activeScrollState.animateScrollTo(0) }
                     true
                 }
                 GamepadAction.LAST_PAGE -> {
                     focusController.focusLast()
-                    coroutineScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
+                    coroutineScope.launch { activeScrollState.animateScrollTo(activeScrollState.maxValue) }
                     true
                 }
                 else -> true
@@ -765,74 +580,177 @@ fun SettingsScreen(
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Text(
-                            text = stringResource(if (currentPage == SettingsPage.HOME && prefs.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) R.string.settings_home_single_title else currentPage.titleRes),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        val animationsEnabled = LocalAnimationsEnabled.current
+                        AnimatedContent(
+                            targetState = currentPage,
+                            transitionSpec = {
+                                if (!animationsEnabled) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    val forward = targetState != SettingsPage.MAIN
+                                    (slideInHorizontally(
+                                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                        initialOffsetX = { if (forward) (it * 0.14f).toInt() else -(it * 0.14f).toInt() }
+                                    ) + fadeIn(
+                                        animationSpec = tween(220, easing = LinearOutSlowInEasing)
+                                    )) togetherWith (slideOutHorizontally(
+                                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                        targetOffsetX = { if (forward) -(it * 0.10f).toInt() else (it * 0.10f).toInt() }
+                                    ) + fadeOut(
+                                        animationSpec = tween(140, easing = FastOutLinearInEasing)
+                                    )) using SizeTransform(clip = false)
+                                }
+                            },
+                            label = "settingsHeaderTitle"
+                        ) { titlePage ->
+                            Text(
+                                text = stringResource(if (titlePage == SettingsPage.HOME && prefs.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) R.string.settings_home_single_title else titlePage.titleRes),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
 
-                CompositionLocalProvider(LocalSettingsFocus provides focusController) {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(bottom = gamepadHintBottomInset)) {
-                val trackHeightPx = with(density) { maxHeight.toPx() }
-                val thumbHeightDp = 46.dp
-                val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalFade(scrollState).verticalScroll(scrollState)
-                        .padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-            // Prominent Global vs Per-Screen selector (hidden on global System page or in single-screen mode)
-            if (currentPage != SettingsPage.SYSTEM && currentPage != SettingsPage.BOTTOM_HUB && isDualScreenActive) {
-                ScopeSelectorCard(
-                    syncScreens = prefs.syncScreens,
-                    editingSecondary = editingSecondary,
-                    onSyncChange = onSyncScreensChange,
-                    onSelectScreen = { editingSecondary = it }
-                )
-            }
-
-            val pageSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-            val pageEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-            AnimatedContent(
-                targetState = currentPage,
-                transitionSpec = {
-                    val forward = targetState != SettingsPage.MAIN
-                    val slideIn = slideInHorizontally(
-                        animationSpec = pageSpatialSpec,
-                        initialOffsetX = { if (forward) it / 4 else -it / 4 }
-                    ) + fadeIn(animationSpec = pageEffectsSpec)
-                    val slideOut = slideOutHorizontally(
-                        animationSpec = pageSpatialSpec,
-                        targetOffsetX = { if (forward) -it / 6 else it / 6 }
-                    ) + fadeOut(animationSpec = pageEffectsSpec)
-                    slideIn togetherWith slideOut
-                },
-                label = "settingsPageTransition"
-            ) { activePage ->
-            CompositionLocalProvider(LocalSettingsFocus provides if (activePage == currentPage) focusController else null) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-            when (activePage) {
-                SettingsPage.MAIN -> {
-                    SettingsMainPage(
-                        prefs = prefs,
-                        screenSettings = screenSettings,
-                        isDualScreenActive = isDualScreenActive,
-                        selectedPackLabel = selectedPackLabel,
-                        onSelectPage = { page ->
-                            savedMainScroll = scrollState.value
-                            lastMainSubpage = page
-                            currentPage = page
-                        }
-                    )
+                val animationsEnabled = LocalAnimationsEnabled.current
+                val isSubpageOpen = currentPage != SettingsPage.MAIN
+                var activeSubpage by remember {
+                    mutableStateOf<SettingsPage?>(if (initialOpenDrawerSettings) SettingsPage.DRAWER else null)
                 }
+                if (isSubpageOpen) {
+                    activeSubpage = currentPage
+                }
+                val subpageProgress by animateFloatAsState(
+                    targetValue = if (isSubpageOpen) 1f else 0f,
+                    animationSpec = if (animationsEnabled) {
+                        tween(300, easing = FastOutSlowInEasing)
+                    } else {
+                        androidx.compose.animation.core.snap()
+                    },
+                    label = "settingsSubpageProgress"
+                )
+                LaunchedEffect(isSubpageOpen, subpageProgress) {
+                    if (!isSubpageOpen && subpageProgress == 0f) {
+                        activeSubpage = null
+                    }
+                }
+                LaunchedEffect(currentPage) {
+                    if (currentPage == SettingsPage.MAIN) {
+                        activeScrollState = mainScrollState
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(bottom = gamepadHintBottomInset)
+                        .clipToBounds()
+                ) {
+                    // Base layer: MAIN remains mounted so mainScrollState is never detached or reset
+                    CompositionLocalProvider(LocalSettingsFocus provides if (!isSubpageOpen) focusController else null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationX = -size.width * 0.12f * subpageProgress
+                                    alpha = (1f - subpageProgress).coerceIn(0f, 1f)
+                                }
+                                .then(
+                                    if (subpageProgress > 0.01f) {
+                                        Modifier.pointerInput(Unit) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    awaitPointerEvent().changes.forEach { it.consume() }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalFade(mainScrollState)
+                                    .verticalScroll(mainScrollState)
+                                    .padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (isDualScreenActive) {
+                                    ScopeSelectorCard(
+                                        syncScreens = prefs.syncScreens,
+                                        editingSecondary = editingSecondary,
+                                        onSyncChange = onSyncScreensChange,
+                                        onSelectScreen = { editingSecondary = it }
+                                    )
+                                }
+                                SettingsMainPage(
+                                    prefs = prefs,
+                                    screenSettings = screenSettings,
+                                    isDualScreenActive = isDualScreenActive,
+                                    selectedPackLabel = selectedPackLabel,
+                                    onSelectPage = { page ->
+                                        lastMainSubpage = page
+                                        currentPage = page
+                                    }
+                                )
+                            }
+                            SettingsScrollbar(
+                                scrollState = mainScrollState,
+                                visible = !isSubpageOpen && subpageProgress == 0f,
+                                modifier = Modifier.align(Alignment.TopEnd)
+                            )
+                        }
+                    }
+
+                    // Top layer: Active subpage
+                    val displayedSubpage = if (isSubpageOpen) currentPage else activeSubpage
+                    if (displayedSubpage != null && (isSubpageOpen || subpageProgress > 0.001f)) {
+                        val subpageScrollState = remember(displayedSubpage) {
+                            androidx.compose.foundation.ScrollState(0)
+                        }
+                        if (isSubpageOpen) {
+                            LaunchedEffect(displayedSubpage, subpageScrollState) {
+                                activeScrollState = subpageScrollState
+                            }
+                        }
+                        CompositionLocalProvider(LocalSettingsFocus provides if (isSubpageOpen) focusController else null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationX = size.width * 0.18f * (1f - subpageProgress)
+                                        alpha = subpageProgress.coerceIn(0f, 1f)
+                                    }
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalFade(subpageScrollState)
+                                        .verticalScroll(subpageScrollState)
+                                        .padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (displayedSubpage != SettingsPage.SYSTEM &&
+                                        displayedSubpage != SettingsPage.BOTTOM_HUB &&
+                                        isDualScreenActive
+                                    ) {
+                                        ScopeSelectorCard(
+                                            syncScreens = prefs.syncScreens,
+                                            editingSecondary = editingSecondary,
+                                            onSyncChange = onSyncScreensChange,
+                                            onSelectScreen = { editingSecondary = it }
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        when (displayedSubpage) {
+                                            SettingsPage.MAIN -> Unit
 
                 SettingsPage.GESTURES -> {
                     SettingsGesturesPage(
@@ -1928,37 +1846,27 @@ fun SettingsScreen(
                         focusController = focusController
                     )
                 }
-            }
-            }
-            }
-            }
-            if (currentPage != SettingsPage.MAIN) {
-                val openReset = { confirmResetSection = true }
-                SettingsCard {
-                    Button(onClick = openReset, modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = openReset)) {
-                        Text(stringResource(if (currentPage == SettingsPage.SYSTEM) R.string.settings_reset_everything else R.string.settings_reset_section))
-                    }
-                }
-            }
-                } // end Column
-                if (scrollState.maxValue > 0 && trackHeightPx > thumbHeightPx) {
-                    val verticalPadPx = with(density) { 10.dp.toPx() }
-                    val travelPx = (trackHeightPx - thumbHeightPx - verticalPadPx * 2f).coerceAtLeast(0f)
-                    val fraction = (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
-                    val thumbOffsetY = (verticalPadPx + travelPx * fraction).toInt()
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(end = 6.dp)
-                            .offset { androidx.compose.ui.unit.IntOffset(0, thumbOffsetY) }
-                            .width(4.dp)
-                            .height(thumbHeightDp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-                } // end BoxWithConstraints
-                } // end CompositionLocalProvider
+                                        }
+                                    }
+                                    val openReset = { confirmResetSection = true }
+                                    SettingsCard {
+                                        Button(
+                                            onClick = openReset,
+                                            modifier = Modifier.fillMaxWidth().settingsFocusable(onActivate = openReset)
+                                        ) {
+                                            Text(stringResource(if (displayedSubpage == SettingsPage.SYSTEM) R.string.settings_reset_everything else R.string.settings_reset_section))
+                                        }
+                                    }
+                                } // end subpage Column
+                                SettingsScrollbar(
+                                    scrollState = subpageScrollState,
+                                    visible = isSubpageOpen && subpageProgress == 1f,
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                )
+                            } // end subpage Box
+                        } // end CompositionLocalProvider
+                    } // end if (displayedSubpage != null)
+                } // end two-layer Box
         } // end Column inside Surface
     } // end Surface
 
@@ -2010,4 +1918,5 @@ fun SettingsScreen(
     )
     } // end outer Box
 }
+
 
