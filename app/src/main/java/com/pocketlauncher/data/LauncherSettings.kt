@@ -81,7 +81,10 @@ data class ScreenSettings(
     val useDynamicColors: Boolean = true,
     val themeColor: Int = 0,
     val bottomScreenToolsEnabled: Boolean = false,
+    val hideDockInBottomHub: Boolean = true,
     val trackpadSensitivity: Float = 1.65f,
+    val trackpadHapticEnabled: Boolean = true,
+    val enabledBottomHubTabs: Set<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TABS,
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val contextualGamepadHintsEnabled: Boolean = true,
     val gridColumns: Int = 6,
@@ -161,7 +164,10 @@ data class LauncherPrefs(
     val useDynamicColors: Boolean = true,
     val themeColor: Int = 0,
     val bottomScreenToolsEnabled: Boolean = false,
+    val hideDockInBottomHub: Boolean = true,
     val trackpadSensitivity: Float = 1.65f,
+    val trackpadHapticEnabled: Boolean = true,
+    val enabledBottomHubTabs: Set<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TABS,
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val autoCheckUpdates: Boolean = true,
     val gamepadNavigationEnabled: Boolean = true,
@@ -217,7 +223,13 @@ object LauncherSettings {
     private const val KEY_GAMEPAD_LONG_BINDINGS = "gamepad_long_bindings"
     private const val KEY_SCREEN_SWAP_ENABLED = "screen_swap_enabled"
     private const val KEY_BOTTOM_SCREEN_TOOLS_ENABLED = "bottom_screen_tools_enabled"
+    private const val KEY_HIDE_DOCK_IN_BOTTOM_HUB = "hide_dock_in_bottom_hub"
     private const val KEY_TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
+    private const val KEY_TRACKPAD_HAPTIC_ENABLED = "trackpad_haptic_enabled"
+    private const val KEY_ENABLED_BOTTOM_HUB_TABS = "enabled_bottom_hub_tabs"
+    private const val KEY_BOTTOM_HUB_NOTES = "bottom_hub_notes"
+
+    val DEFAULT_BOTTOM_HUB_TABS = setOf("TRACKPAD", "MEDIA", "NOTES", "STOPWATCH", "SYSTEM")
     private const val KEY_SWAP_COMBO_FIRST = "swap_combo_first"
     private const val KEY_SWAP_COMBO_SECOND = "swap_combo_second"
     private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
@@ -319,7 +331,14 @@ object LauncherSettings {
             gamepadLongBindings = longBindings,
             screenSwapEnabled = sp.getBoolean(KEY_SCREEN_SWAP_ENABLED, true),
             bottomScreenToolsEnabled = sp.getBoolean(KEY_BOTTOM_SCREEN_TOOLS_ENABLED, false),
+            hideDockInBottomHub = sp.getBoolean(KEY_HIDE_DOCK_IN_BOTTOM_HUB, true),
             trackpadSensitivity = sp.getFloat(KEY_TRACKPAD_SENSITIVITY, 1.65f).coerceIn(0.8f, 3.0f),
+            trackpadHapticEnabled = sp.getBoolean(KEY_TRACKPAD_HAPTIC_ENABLED, true),
+            enabledBottomHubTabs = sp.getStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, null)
+                ?.filter { it in DEFAULT_BOTTOM_HUB_TABS }
+                ?.toSet()
+                ?.takeIf { it.isNotEmpty() }
+                ?: DEFAULT_BOTTOM_HUB_TABS,
             swapComboFirst = swapFirst,
             swapComboSecond = swapSecond,
             hasPromptedDefaultHome = promptedDefaultHome,
@@ -509,6 +528,7 @@ object LauncherSettings {
         }
         if (section == "BOTTOM_HUB") {
             setBottomScreenToolsEnabled(context, false)
+            setHideDockInBottomHub(context, true)
             setTrackpadSensitivity(context, 1.65f)
         }
         if (section == "APPEARANCE") { setHapticEnabled(context, true); setUiSoundsEnabled(context, false) }
@@ -833,6 +853,85 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(bottomScreenToolsEnabled = enabled)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_BOTTOM_SCREEN_TOOLS_ENABLED, enabled).apply()
+    }
+
+    fun setHideDockInBottomHub(context: Context, hide: Boolean) {
+        _prefs.value = _prefs.value.copy(hideDockInBottomHub = hide)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_HIDE_DOCK_IN_BOTTOM_HUB, hide).apply()
+    }
+
+    fun setTrackpadHapticEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(trackpadHapticEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_TRACKPAD_HAPTIC_ENABLED, enabled).apply()
+    }
+
+    fun setBottomHubTabEnabled(context: Context, tabKey: String, enabled: Boolean) {
+        if (tabKey !in DEFAULT_BOTTOM_HUB_TABS) return
+        val current = _prefs.value.enabledBottomHubTabs
+        val updated = if (enabled) {
+            current + tabKey
+        } else {
+            val next = current - tabKey
+            if (next.isEmpty()) return else next
+        }
+        _prefs.value = _prefs.value.copy(enabledBottomHubTabs = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, updated).apply()
+    }
+
+    fun getBottomHubNotes(context: Context): String =
+        getBottomHubNotesList(context).firstOrNull()?.content ?: ""
+
+    fun setBottomHubNotes(context: Context, notes: String) {
+        val list = getBottomHubNotesList(context).toMutableList()
+        if (list.isEmpty()) {
+            list.add(BottomHubNote(id = "note_1", content = notes))
+        } else {
+            list[0] = list[0].copy(content = notes)
+        }
+        saveBottomHubNotesList(context, list)
+    }
+
+    data class BottomHubNote(val id: String, val content: String)
+
+    private const val KEY_BOTTOM_HUB_NOTES_LIST = "bottom_hub_notes_list"
+
+    fun getBottomHubNotesList(context: Context): List<BottomHubNote> {
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = sp.getString(KEY_BOTTOM_HUB_NOTES_LIST, null)
+        if (!raw.isNullOrBlank()) {
+            val parsed = runCatching {
+                val arr = org.json.JSONArray(raw)
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").ifBlank { "note_${i + 1}" }
+                        val content = obj.optString("content", "")
+                        add(BottomHubNote(id = id, content = content))
+                    }
+                }
+            }.getOrNull()
+            if (!parsed.isNullOrEmpty()) return parsed
+        }
+        val legacy = sp.getString(KEY_BOTTOM_HUB_NOTES, "") ?: ""
+        return listOf(BottomHubNote(id = "note_1", content = legacy))
+    }
+
+    fun saveBottomHubNotesList(context: Context, notes: List<BottomHubNote>) {
+        val safe = notes.ifEmpty { listOf(BottomHubNote(id = "note_1", content = "")) }
+        val arr = org.json.JSONArray()
+        safe.forEach { note ->
+            arr.put(org.json.JSONObject().apply {
+                put("id", note.id)
+                put("content", note.content)
+            })
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_BOTTOM_HUB_NOTES_LIST, arr.toString())
+            .putString(KEY_BOTTOM_HUB_NOTES, safe.first().content)
+            .apply()
     }
 
     fun setTrackpadSensitivity(context: Context, sensitivity: Float) {

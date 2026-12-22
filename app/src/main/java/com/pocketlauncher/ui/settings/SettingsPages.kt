@@ -57,7 +57,12 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -229,13 +234,48 @@ internal fun SettingsMainPage(
         }
         if (isDualScreenActive) {
             SectionDivider()
+            val hubIconTint = MaterialTheme.colorScheme.onTertiaryContainer
+            val hubIconBg = MaterialTheme.colorScheme.tertiaryContainer
             SettingsCategoryRow(
                 icon = Icons.Rounded.AutoAwesome,
-                iconBg = MaterialTheme.colorScheme.tertiaryContainer,
-                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                iconBg = hubIconBg,
+                iconTint = hubIconTint,
                 title = stringResource(R.string.settings_bottom_hub_title),
                 subtitle = stringResource(R.string.settings_bottom_hub_subtitle),
                 focusKey = SettingsPage.BOTTOM_HUB,
+                iconContent = {
+                    Box(
+                        modifier = Modifier.size(22.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                            val w = size.width
+                            val h = size.height
+                            drawRoundRect(
+                                color = hubIconTint.copy(alpha = 0.78f),
+                                topLeft = androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.06f),
+                                size = androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.38f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = hubIconTint,
+                                topLeft = androidx.compose.ui.geometry.Offset(w * 0.21f, h * 0.54f),
+                                size = androidx.compose.ui.geometry.Size(w * 0.58f, h * 0.40f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = hubIconBg,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 1.dp)
+                                .size(9.dp)
+                        )
+                    }
+                },
                 onClick = { onSelectPage(SettingsPage.BOTTOM_HUB) }
             )
         }
@@ -329,94 +369,317 @@ internal fun SettingsBottomHubPage(
     context: android.content.Context,
     prefs: LauncherPrefs
 ) {
-    val serviceActive = com.pocketlauncher.service.SecondaryHomeAccessibilityService.isAvailable()
-    SettingsCard {
-        SwitchRow(
-            title = stringResource(R.string.settings_bottom_screen_tools),
-            subtitle = stringResource(R.string.settings_bottom_screen_tools_sub),
-            checked = prefs.bottomScreenToolsEnabled,
-            onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomScreenToolsEnabled(context, it) }
-        )
-        SectionDivider()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .settingsFocusable(
-                    onLeft = {
-                        com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(
-                            context,
-                            (prefs.trackpadSensitivity - 0.15f).coerceAtLeast(0.8f)
-                        )
-                    },
-                    onRight = {
-                        com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(
-                            context,
-                            (prefs.trackpadSensitivity + 0.15f).coerceAtMost(3.0f)
-                        )
-                    }
-                )
-                .padding(horizontal = 4.dp, vertical = 4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_trackpad_sensitivity),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${(prefs.trackpadSensitivity * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var serviceActive by remember {
+        mutableStateOf(com.pocketlauncher.service.SecondaryHomeAccessibilityService.isAvailable())
+    }
+    var mediaAccessActive by remember {
+        mutableStateOf(com.pocketlauncher.service.BottomHubMediaListenerService.isNotificationAccessEnabled(context))
+    }
+    var brightnessAccessActive by remember {
+        mutableStateOf(Settings.System.canWrite(context))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                serviceActive = com.pocketlauncher.service.SecondaryHomeAccessibilityService.isAvailable()
+                mediaAccessActive = com.pocketlauncher.service.BottomHubMediaListenerService.isNotificationAccessEnabled(context)
+                brightnessAccessActive = Settings.System.canWrite(context)
             }
-            Slider(
-                value = prefs.trackpadSensitivity,
-                onValueChange = { com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(context, it) },
-                valueRange = 0.8f..3.0f
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsCard {
+            SwitchRow(
+                title = stringResource(R.string.settings_bottom_screen_tools),
+                subtitle = stringResource(R.string.settings_bottom_screen_tools_sub),
+                checked = prefs.bottomScreenToolsEnabled,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomScreenToolsEnabled(context, it) }
+            )
+            SectionDivider()
+            SwitchRow(
+                title = stringResource(R.string.settings_hide_dock_in_bottom_hub),
+                subtitle = stringResource(R.string.settings_hide_dock_in_bottom_hub_sub),
+                checked = prefs.hideDockInBottomHub,
+                enabled = prefs.bottomScreenToolsEnabled,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setHideDockInBottomHub(context, it) }
             )
         }
-        SectionDivider()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = stringResource(
-                        if (serviceActive) R.string.settings_accessibility_status_active
-                        else R.string.settings_accessibility_status_inactive
-                    ),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (serviceActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                )
-                Text(
-                    text = stringResource(R.string.tools_accessibility_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (!serviceActive) {
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        SettingsCard {
+            Text(
+                text = stringResource(R.string.tools_tab_trackpad),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsFocusable(
+                        onLeft = {
+                            com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(
+                                context,
+                                (prefs.trackpadSensitivity - 0.15f).coerceAtLeast(0.8f)
+                            )
+                        },
+                        onRight = {
+                            com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(
+                                context,
+                                (prefs.trackpadSensitivity + 0.15f).coerceAtMost(3.0f)
                             )
                         }
-                    }
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.tools_accessibility_open))
+                    Text(
+                        text = stringResource(R.string.settings_trackpad_sensitivity),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${(prefs.trackpadSensitivity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
+                Slider(
+                    value = prefs.trackpadSensitivity,
+                    onValueChange = { com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(context, it) },
+                    valueRange = 0.8f..3.0f
+                )
+            }
+            SectionDivider()
+            SwitchRow(
+                title = stringResource(R.string.settings_trackpad_haptic),
+                subtitle = stringResource(R.string.settings_trackpad_haptic_sub),
+                checked = prefs.trackpadHapticEnabled,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setTrackpadHapticEnabled(context, it) }
+            )
+        }
+
+        val enabledTabs = prefs.enabledBottomHubTabs
+        SettingsCard {
+            Text(
+                text = stringResource(R.string.settings_bottom_hub_panels_section),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+            BottomHubPanelToggleRow(
+                icon = Icons.Rounded.Mouse,
+                title = stringResource(R.string.tools_tab_trackpad),
+                description = stringResource(R.string.settings_bottom_hub_panel_trackpad_desc),
+                checked = "TRACKPAD" in enabledTabs,
+                enabled = enabledTabs.size > 1 || "TRACKPAD" !in enabledTabs,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "TRACKPAD", it) }
+            )
+            SectionDivider()
+            BottomHubPanelToggleRow(
+                icon = Icons.Rounded.MusicNote,
+                title = stringResource(R.string.tools_tab_media),
+                description = stringResource(R.string.settings_bottom_hub_panel_media_desc),
+                checked = "MEDIA" in enabledTabs,
+                enabled = enabledTabs.size > 1 || "MEDIA" !in enabledTabs,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "MEDIA", it) }
+            )
+            SectionDivider()
+            BottomHubPanelToggleRow(
+                icon = Icons.Rounded.EditNote,
+                title = stringResource(R.string.tools_tab_notes),
+                description = stringResource(R.string.settings_bottom_hub_panel_notes_desc),
+                checked = "NOTES" in enabledTabs,
+                enabled = enabledTabs.size > 1 || "NOTES" !in enabledTabs,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "NOTES", it) }
+            )
+            SectionDivider()
+            BottomHubPanelToggleRow(
+                icon = Icons.Rounded.Timer,
+                title = stringResource(R.string.tools_tab_stopwatch),
+                description = stringResource(R.string.settings_bottom_hub_panel_stopwatch_desc),
+                checked = "STOPWATCH" in enabledTabs,
+                enabled = enabledTabs.size > 1 || "STOPWATCH" !in enabledTabs,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "STOPWATCH", it) }
+            )
+            SectionDivider()
+            BottomHubPanelToggleRow(
+                icon = Icons.Rounded.Tune,
+                title = stringResource(R.string.tools_tab_system),
+                description = stringResource(R.string.settings_bottom_hub_panel_system_desc),
+                checked = "SYSTEM" in enabledTabs,
+                enabled = enabledTabs.size > 1 || "SYSTEM" !in enabledTabs,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "SYSTEM", it) }
+            )
+        }
+
+        SettingsCard {
+            Text(
+                text = stringResource(R.string.settings_bottom_hub_permissions_section),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+            BottomHubPermissionRow(
+                title = stringResource(
+                    if (serviceActive) R.string.settings_accessibility_status_active
+                    else R.string.settings_accessibility_status_inactive
+                ),
+                description = stringResource(R.string.tools_accessibility_body),
+                isGranted = serviceActive,
+                buttonLabel = stringResource(R.string.tools_accessibility_open),
+                onAction = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+            )
+            SectionDivider()
+            BottomHubPermissionRow(
+                title = stringResource(
+                    if (mediaAccessActive) R.string.settings_bottom_hub_media_active
+                    else R.string.settings_bottom_hub_media_inactive
+                ),
+                description = stringResource(R.string.settings_bottom_hub_media_desc),
+                isGranted = mediaAccessActive,
+                buttonLabel = stringResource(R.string.settings_bottom_hub_grant),
+                onAction = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+            )
+            SectionDivider()
+            BottomHubPermissionRow(
+                title = stringResource(
+                    if (brightnessAccessActive) R.string.settings_bottom_hub_brightness_active
+                    else R.string.settings_bottom_hub_brightness_inactive
+                ),
+                description = stringResource(R.string.settings_bottom_hub_brightness_desc),
+                isGranted = brightnessAccessActive,
+                buttonLabel = stringResource(R.string.settings_bottom_hub_grant),
+                onAction = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                android.net.Uri.parse("package:${context.packageName}")
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomHubPermissionRow(
+    title: String,
+    description: String,
+    isGranted: Boolean,
+    buttonLabel: String,
+    onAction: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+                if (!isGranted) {
+                    Modifier
+                        .settingsFocusable(onActivate = onAction)
+                        .clickable(onClick = onAction)
+                } else Modifier
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (isGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (!isGranted) {
+            OutlinedButton(onClick = onAction) {
+                Text(buttonLabel)
             }
         }
+    }
+}
+
+@Composable
+private fun BottomHubPanelToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    description: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val toggle = {
+        if (enabled) onCheckedChange(!checked)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f)
+            .settingsFocusable(
+                onActivate = toggle,
+                onLeft = { if (enabled && checked) onCheckedChange(false) },
+                onRight = { if (enabled && !checked) onCheckedChange(true) }
+            )
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = toggle)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled
+        )
     }
 }
 

@@ -342,6 +342,7 @@ internal fun SettingsCategoryRow(
     title: String,
     subtitle: String,
     focusKey: Any? = null,
+    iconContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val badgeShape = remember {
@@ -363,12 +364,16 @@ internal fun SettingsCategoryRow(
                 .background(iconBg),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(22.dp)
-            )
+            if (iconContent != null) {
+                iconContent()
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
