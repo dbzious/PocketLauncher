@@ -1022,6 +1022,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        AppRepository.cancelPendingLaunchRetry(display?.displayId)
         setIntent(intent)
         excludeTaskFromRecents()
         if (intent.getBooleanExtra("open_welcome_tour", false)) {
@@ -1074,6 +1075,11 @@ open class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        AppRepository.cancelPendingLaunchRetry(display?.displayId)
     }
 
     override fun onStop() {

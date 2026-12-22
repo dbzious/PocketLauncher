@@ -170,6 +170,7 @@ internal fun HomePagerSection(
     isSecondaryScreen: Boolean,
     isDualScreenActive: Boolean,
     hasToolsPage: Boolean = false,
+    hideDockInBottomHub: Boolean = true,
     screenSwapEnabled: Boolean = true,
     trackpadSensitivity: Float = 1.65f,
     dockInsetPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
@@ -238,7 +239,8 @@ internal fun HomePagerSection(
                     isPageActive = pagerState.currentPage == 0,
                     hapticEnabled = hapticEnabled,
                     screenSwapEnabled = screenSwapEnabled,
-                    trackpadSensitivity = trackpadSensitivity
+                    trackpadSensitivity = trackpadSensitivity,
+                    modifier = if (hideDockInBottomHub) Modifier else Modifier.padding(dockInsetPadding)
                 )
             } else {
             val page = pagerPage - toolsPageOffset
@@ -479,15 +481,15 @@ internal fun HomePagerSection(
                                 val targetCol = displacedCell?.first ?: item.col
                                 val targetRow = displacedCell?.second ?: item.row
                                 val snapAfterDrop = item.id == homeAux.lastDroppedItemId && displacedCell == null
-                                val animOffsetX by animateDpAsState(
-                                    targetValue = cellWidthDp * targetCol,
+                                val animCol by animateFloatAsState(
+                                    targetValue = targetCol.toFloat(),
                                     animationSpec = if (snapAfterDrop) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                    label = "scX_${item.id}"
+                                    label = "scCol_${item.id}"
                                 )
-                                val animOffsetY by animateDpAsState(
-                                    targetValue = cellHeightDp * targetRow,
+                                val animRow by animateFloatAsState(
+                                    targetValue = targetRow.toFloat(),
                                     animationSpec = if (snapAfterDrop) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                    label = "scY_${item.id}"
+                                    label = "scRow_${item.id}"
                                 )
 
                                 val iconSwipeOffsetY = remember(item.id) { Animatable(0f) }
@@ -497,8 +499,8 @@ internal fun HomePagerSection(
                                 Box(
                                     modifier = Modifier
                                         .offset(
-                                            x = if (snapAfterDrop) cellWidthDp * targetCol else animOffsetX,
-                                            y = if (snapAfterDrop) cellHeightDp * targetRow else animOffsetY
+                                            x = cellWidthDp * (if (snapAfterDrop) targetCol.toFloat() else animCol),
+                                            y = cellHeightDp * (if (snapAfterDrop) targetRow.toFloat() else animRow)
                                         )
                                         .graphicsLayer {
                                             if (homeDrag.incomingTransferItemId == item.id) {
@@ -866,22 +868,22 @@ internal fun HomePagerSection(
                             val targetCol = displacedCell?.first ?: item.col
                             val targetRow = displacedCell?.second ?: item.row
                             val snapAfterDrop = item.id == homeAux.lastDroppedItemId && displacedCell == null
-                            val animOffsetX by animateDpAsState(
-                                targetValue = cellWidthDp * targetCol,
+                            val animCol by animateFloatAsState(
+                                targetValue = targetCol.toFloat(),
                                 animationSpec = if (snapAfterDrop) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                label = "fldX_${item.id}"
+                                label = "fldCol_${item.id}"
                             )
-                            val animOffsetY by animateDpAsState(
-                                targetValue = cellHeightDp * targetRow,
+                            val animRow by animateFloatAsState(
+                                targetValue = targetRow.toFloat(),
                                 animationSpec = if (snapAfterDrop) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                label = "fldY_${item.id}"
+                                label = "fldRow_${item.id}"
                             )
 
                             Box(
                                 modifier = Modifier
                                     .offset(
-                                        x = if (snapAfterDrop) cellWidthDp * targetCol else animOffsetX,
-                                        y = if (snapAfterDrop) cellHeightDp * targetRow else animOffsetY
+                                        x = cellWidthDp * (if (snapAfterDrop) targetCol.toFloat() else animCol),
+                                        y = cellHeightDp * (if (snapAfterDrop) targetRow.toFloat() else animRow)
                                     )
                                     .graphicsLayer {
                                         if (homeDrag.incomingTransferItemId == item.id) {
@@ -1089,8 +1091,8 @@ internal fun HomePagerSection(
                             val isSelectedInEdit = homeAux.isEditingUi && item.id in homeAux.selectedItemIds
                             val isResizingThis = item.id == homeAux.resizingWidgetId
                             val displacedByShortcut = tempDisplacements?.get(item.id)
-                            val widgetOffsetX by animateDpAsState(cellWidthDp * (displacedByShortcut?.first ?: item.col), animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), label = "widgetMoveX")
-                            val widgetOffsetY by animateDpAsState(cellHeightDp * (displacedByShortcut?.second ?: item.row), animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), label = "widgetMoveY")
+                            val widgetCol by animateFloatAsState((displacedByShortcut?.first ?: item.col).toFloat(), animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), label = "widgetMoveCol")
+                            val widgetRow by animateFloatAsState((displacedByShortcut?.second ?: item.row).toFloat(), animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), label = "widgetMoveRow")
                             val isBeingDragged = homeAux.draggingHomeItem?.id == item.id
                             val isFocusedWidget = homeAux.openFolderId == null &&
                                 activeGridPage == page &&
@@ -1110,7 +1112,7 @@ internal fun HomePagerSection(
                             Box(
                                 modifier = Modifier
                                     .zIndex(if (isResizingThis) 10f else 0f)
-                                    .offset(x = widgetOffsetX, y = widgetOffsetY)
+                                    .offset(x = cellWidthDp * widgetCol, y = cellHeightDp * widgetRow)
                                     .graphicsLayer {
                                         if (homeDrag.incomingTransferItemId == item.id) {
                                                 translationY = incomingTransferOffsetY
@@ -1439,15 +1441,15 @@ internal fun HomePagerSection(
                             val targetCol = displacedCell?.first ?: item.col
                             val targetRow = displacedCell?.second ?: item.row
                             val snapAfterDrop = item.id == homeAux.lastDroppedItemId && displacedCell == null
-                            val animOffsetX by animateDpAsState(
-                                targetValue = cellWidthDp * targetCol,
+                            val animCol by animateFloatAsState(
+                                targetValue = targetCol.toFloat(),
                                 animationSpec = if (snapAfterDrop) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                label = "pairX_${item.id}"
+                                label = "pairCol_${item.id}"
                             )
-                            val animOffsetY by animateDpAsState(
-                                targetValue = cellHeightDp * targetRow,
+                            val animRow by animateFloatAsState(
+                                targetValue = targetRow.toFloat(),
                                 animationSpec = if (snapAfterDrop) snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
-                                label = "pairY_${item.id}"
+                                label = "pairRow_${item.id}"
                             )
 
                             val pairSwipeOffsetY = remember(item.id) { Animatable(0f) }
@@ -1457,8 +1459,8 @@ internal fun HomePagerSection(
                             Box(
                                 modifier = Modifier
                                     .offset(
-                                        x = if (snapAfterDrop) cellWidthDp * targetCol else animOffsetX,
-                                        y = if (snapAfterDrop) cellHeightDp * targetRow else animOffsetY
+                                        x = cellWidthDp * (if (snapAfterDrop) targetCol.toFloat() else animCol),
+                                        y = cellHeightDp * (if (snapAfterDrop) targetRow.toFloat() else animRow)
                                     )
                                     .graphicsLayer {
                                         if (homeDrag.incomingTransferItemId == item.id) {
