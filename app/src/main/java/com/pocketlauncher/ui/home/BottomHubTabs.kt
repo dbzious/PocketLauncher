@@ -1,5 +1,6 @@
 package com.pocketlauncher.ui.home
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -14,6 +15,8 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +46,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,21 +69,26 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -119,6 +128,7 @@ import androidx.compose.ui.unit.dp
 import com.pocketlauncher.R
 import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.service.BottomHubMediaListenerService
+import com.pocketlauncher.service.SecondaryHomeAccessibilityService
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -1220,6 +1230,7 @@ internal fun BottomHubStopwatchTab(
 
 private enum class SystemScreenTarget { TOP, BOTH, BOTTOM }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BottomHubSystemTab(
     modifier: Modifier = Modifier
@@ -1292,26 +1303,86 @@ internal fun BottomHubSystemTab(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceEvenly
         ) {
-            ExpressiveThickBar(
-                fraction = (displayedVolume.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f),
-                icon = when {
-                    displayedVolume == 0 -> Icons.AutoMirrored.Rounded.VolumeOff
-                    displayedVolume <= maxVolume / 2 -> Icons.AutoMirrored.Rounded.VolumeDown
-                    else -> Icons.AutoMirrored.Rounded.VolumeUp
-                },
-                label = stringResource(R.string.tools_system_volume),
-                valueText = "${((displayedVolume * 100f) / maxVolume).toInt()}%",
-                onFractionChange = { frac ->
-                    val v = (frac * maxVolume).toInt().coerceIn(0, maxVolume)
-                    if (v != displayedVolume) {
-                        applyVolume(v)
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            // Top group: Animated screen picker + Brightness slider
+            val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+            val screenOptions = remember {
+                listOf(
+                    Triple(SystemScreenTarget.TOP, Icons.Rounded.ArrowUpward, R.string.tools_system_screen_top),
+                    Triple(SystemScreenTarget.BOTH, Icons.Rounded.Layers, R.string.tools_system_screen_both),
+                    Triple(SystemScreenTarget.BOTTOM, Icons.Rounded.ArrowDownward, R.string.tools_system_screen_bottom)
+                )
+            }
+            val selectedIdx = screenOptions.indexOfFirst { it.first == target }.coerceAtLeast(0)
+            val animatedIdx by animateFloatAsState(
+                targetValue = selectedIdx.toFloat(),
+                animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+                label = "systemScreenTargetIndicator"
+            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(3.dp)
+                ) {
+                    val slotWidth = maxWidth / screenOptions.size
+                    Box(
+                        modifier = Modifier
+                            .offset(x = slotWidth * animatedIdx)
+                            .width(slotWidth)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        screenOptions.forEach { (itemTarget, icon, labelRes) ->
+                            val selected = target == itemTarget
+                            val contentColor by animateColorAsState(
+                                targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                animationSpec = if (animationsEnabled) tween(160) else tween(0),
+                                label = "systemScreenTargetColor"
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                        target = itemTarget
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = contentColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
-            )
+            }
 
             if (canWriteSettings) {
                 ExpressiveThickBar(
@@ -1370,48 +1441,88 @@ internal fun BottomHubSystemTab(
                 }
             }
 
-            // Three screen target selector buttons: Top, Both, Bottom
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                thickness = 1.dp
+            )
+
+            ExpressiveThickBar(
+                fraction = (displayedVolume.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f),
+                icon = when {
+                    displayedVolume == 0 -> Icons.AutoMirrored.Rounded.VolumeOff
+                    displayedVolume <= maxVolume / 2 -> Icons.AutoMirrored.Rounded.VolumeDown
+                    else -> Icons.AutoMirrored.Rounded.VolumeUp
+                },
+                label = stringResource(R.string.tools_system_volume),
+                valueText = "${((displayedVolume * 100f) / maxVolume).toInt()}%",
+                onFractionChange = { frac ->
+                    val v = (frac * maxVolume).toInt().coerceIn(0, maxVolume)
+                    if (v != displayedVolume) {
+                        applyVolume(v)
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                }
+            )
+
+            // Squircle system action buttons: Notifications, Quick Settings, Screenshot, System Settings
+            val serviceAvailable = SecondaryHomeAccessibilityService.isAvailable()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                data class SysActionItem(
+                    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+                    val labelRes: Int,
+                    val enabled: Boolean,
+                    val action: () -> Unit
+                )
                 listOf(
-                    Triple(SystemScreenTarget.TOP, Icons.Rounded.ArrowUpward, R.string.tools_system_screen_top),
-                    Triple(SystemScreenTarget.BOTH, Icons.Rounded.Layers, R.string.tools_system_screen_both),
-                    Triple(SystemScreenTarget.BOTTOM, Icons.Rounded.ArrowDownward, R.string.tools_system_screen_bottom)
-                ).forEach { (itemTarget, icon, labelRes) ->
-                    val selected = target == itemTarget
+                    SysActionItem(Icons.Rounded.Notifications, R.string.tools_action_notifications, serviceAvailable) {
+                        SecondaryHomeAccessibilityService.openSystemPanel(quickSettings = false)
+                    },
+                    SysActionItem(Icons.Rounded.Tune, R.string.tools_action_quick_settings, serviceAvailable) {
+                        SecondaryHomeAccessibilityService.openSystemPanel(quickSettings = true)
+                    },
+                    SysActionItem(Icons.Rounded.CameraAlt, R.string.tools_action_screenshot, serviceAvailable) {
+                        SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+                    },
+                    SysActionItem(Icons.Rounded.Settings, R.string.tools_system_open_settings, true) {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                ).forEach { item ->
                     Surface(
-                        shape = CircleShape,
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        border = BorderStroke(
-                            width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (item.enabled) 0.92f else 0.40f),
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .weight(1f)
-                            .clip(CircleShape)
-                            .clickable {
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = item.enabled) {
                                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                target = itemTarget
+                                item.action()
                             }
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(
-                                imageVector = icon,
+                                imageVector = item.icon,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(17.dp)
                             )
                             Text(
-                                text = stringResource(labelRes),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1
+                                text = stringResource(item.labelRes),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1436,7 +1547,7 @@ private fun ExpressiveThickBar(
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(46.dp)
     ) {
         Box(
             modifier = Modifier

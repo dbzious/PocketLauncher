@@ -40,14 +40,12 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
@@ -268,33 +266,6 @@ internal fun BottomScreenToolsPage(
                     onClick = {
                         triggerHaptic()
                         SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
-                    }
-                )
-                GlobalActionChip(
-                    icon = Icons.Rounded.Notifications,
-                    label = stringResource(R.string.tools_action_notifications),
-                    enabled = serviceAvailable,
-                    onClick = {
-                        triggerHaptic()
-                        SecondaryHomeAccessibilityService.openSystemPanel(quickSettings = false)
-                    }
-                )
-                GlobalActionChip(
-                    icon = Icons.Rounded.Tune,
-                    label = stringResource(R.string.tools_action_quick_settings),
-                    enabled = serviceAvailable,
-                    onClick = {
-                        triggerHaptic()
-                        SecondaryHomeAccessibilityService.openSystemPanel(quickSettings = true)
-                    }
-                )
-                GlobalActionChip(
-                    icon = Icons.Rounded.CameraAlt,
-                    label = stringResource(R.string.tools_action_screenshot),
-                    enabled = serviceAvailable,
-                    onClick = {
-                        triggerHaptic()
-                        SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
                     }
                 )
                 if (screenSwapEnabled) {
