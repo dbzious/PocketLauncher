@@ -15,7 +15,12 @@ import android.widget.FrameLayout
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -23,6 +28,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,8 +61,10 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,9 +73,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
@@ -87,6 +98,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -486,9 +499,11 @@ fun AppDrawerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(42.dp)
+                            .height(44.dp)
                             .blur(menuBlur)
-                            .padding(start = 8.dp, end = 2.dp),
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f))
+                            .padding(start = 14.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -799,7 +814,7 @@ fun AppDrawerScreen(
                         NativeAppGrid(
                             menuAppComponent = menuAppComponent,
                             menuBlurDp = menuBlur.value,
-                            bottomInset = gamepadHintBottomInset,
+                            bottomInset = if (showCategoriesBottom || screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.BOTTOM) 0.dp else gamepadHintBottomInset,
                             apps = filteredApps,
                             columns = screenSettings.drawerColumns,
                             edgeScrollbar = isPhone,
@@ -841,7 +856,7 @@ fun AppDrawerScreen(
                     NativeAppGrid(
                         menuAppComponent = menuAppComponent,
                         menuBlurDp = menuBlur.value,
-                        bottomInset = gamepadHintBottomInset,
+                        bottomInset = if (showCategoriesBottom || screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.BOTTOM) 0.dp else gamepadHintBottomInset,
                         apps = filteredApps,
                         columns = screenSettings.drawerColumns,
                         edgeScrollbar = isPhone,
@@ -874,10 +889,10 @@ fun AppDrawerScreen(
                     )
                 }
                 if (showCategoriesBottom || screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.BOTTOM) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     if (showCategoriesBottom) horizontalCategories()
                     if (screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.BOTTOM) drawerSearchBar()
-                    Spacer(modifier = Modifier.height(if (isLandscape) 8.dp else 24.dp))
+                    Spacer(modifier = Modifier.height(if (gamepadHintBottomInset > 0.dp) (gamepadHintBottomInset - 6.dp).coerceAtLeast(0.dp) else if (isLandscape) 6.dp else 16.dp))
                 }
             }
         }
@@ -893,7 +908,8 @@ private fun CategoryItem(
     modifier: Modifier = Modifier
 ) {
     val bgColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f) else Color.Transparent,
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "catBg_${category.name}"
     )
@@ -928,6 +944,7 @@ private fun CategoryItem(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun NativeAppGrid(
     apps: List<AppInfo>,
@@ -957,12 +974,30 @@ private fun NativeAppGrid(
     val labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f).toArgb()
     val launcherPrefs by com.pocketlauncher.data.LauncherSettings.prefs.collectAsState()
     val preferredScreens = if (launcherPrefs.deviceType == com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) launcherPrefs.preferredScreenByPackage else emptyMap()
+    val hapticEnabled = launcherPrefs.hapticEnabled
     val materialBgColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
     val focusColor = MaterialTheme.colorScheme.primary.toArgb()
     var lastHandledScrollTick by remember { mutableStateOf(0) }
     var scrollFraction by remember { mutableFloatStateOf(0f) }
     var isScrollable by remember { mutableStateOf(false) }
     val bottomInsetDecoration = remember { DrawerBottomInsetDecoration() }
+    val alphabetSections = remember(apps) { buildAlphabetSections(apps.map { it.label }) }
+    val currentSections by rememberUpdatedState(alphabetSections)
+    var localRecyclerView by remember { mutableStateOf<RecyclerView?>(null) }
+    var isDraggingIndex by remember { mutableStateOf(false) }
+    var draggedLetter by remember { mutableStateOf<String?>(null) }
+    var dragYFraction by remember { mutableFloatStateOf(0f) }
+    var activeVisibleLetter by remember { mutableStateOf<String?>(alphabetSections.firstOrNull()?.letter) }
+    val currentIsDragging by rememberUpdatedState(isDraggingIndex)
+    val view = LocalView.current
+    val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+
+    LaunchedEffect(alphabetSections) {
+        if (!isDraggingIndex) {
+            val firstPos = (localRecyclerView?.layoutManager as? GridLayoutManager)?.findFirstVisibleItemPosition() ?: 0
+            activeVisibleLetter = activeLetterForPosition(firstPos, alphabetSections)
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -971,6 +1006,7 @@ private fun NativeAppGrid(
         val trackHeightPx = with(density) { maxHeight.toPx() }
         val thumbHeightDp = 46.dp
         val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
+        val showAlphabetBar = isScrollable && alphabetSections.size > 1
 
         if (apps.isEmpty()) {
             Text(
@@ -1032,6 +1068,19 @@ private fun NativeAppGrid(
                                     (rv.computeVerticalScrollOffset().toFloat() / maxScroll).coerceIn(0f, 1f)
                                 } else {
                                     0f
+                                }
+                                if (!currentIsDragging) {
+                                    val firstPos = (rv.layoutManager as? GridLayoutManager)?.findFirstVisibleItemPosition()
+                                        ?: RecyclerView.NO_POSITION
+                                    if (firstPos != RecyclerView.NO_POSITION) {
+                                        val nextLetter = activeLetterForPosition(firstPos, currentSections)
+                                        if (nextLetter != null && nextLetter != activeVisibleLetter) {
+                                            if (dy != 0 && rv.scrollState != RecyclerView.SCROLL_STATE_IDLE && hapticEnabled) {
+                                                rv.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
+                                            activeVisibleLetter = nextLetter
+                                        }
+                                    }
                                 }
                             }
                         })
@@ -1145,7 +1194,12 @@ private fun NativeAppGrid(
                     }
                 },
                 update = { recyclerView ->
+                    localRecyclerView = recyclerView
                     onRecyclerViewReady(recyclerView)
+                    val desiredRightPadding = with(density) { (if (showAlphabetBar) 24.dp else 10.dp).roundToPx() }
+                    if (recyclerView.paddingRight != desiredRightPadding) {
+                        recyclerView.setPadding(0, 0, desiredRightPadding, 0)
+                    }
                     val lm = recyclerView.layoutManager as? GridLayoutManager
                     if (lm != null && lm.spanCount != columns) {
                         lm.spanCount = columns
@@ -1200,8 +1254,121 @@ private fun NativeAppGrid(
                 }
             )
 
-            // Pixel-style slim accent scrollbar thumb on the right edge
-            if (isScrollable && trackHeightPx > thumbHeightPx) {
+            if (showAlphabetBar) {
+                val activeLetter = draggedLetter ?: activeVisibleLetter
+                var sidebarHeightPx by remember { mutableIntStateOf(1) }
+
+                fun jumpToY(yPx: Float) {
+                    val h = sidebarHeightPx.coerceAtLeast(1)
+                    val clampedFraction = (yPx / h).coerceIn(0f, 1f)
+                    dragYFraction = clampedFraction
+                    val idx = (clampedFraction * alphabetSections.size).toInt().coerceIn(0, alphabetSections.lastIndex)
+                    val section = alphabetSections[idx]
+                    if (section.letter != draggedLetter) {
+                        draggedLetter = section.letter
+                        activeVisibleLetter = section.letter
+                        if (hapticEnabled) {
+                            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        }
+                        localRecyclerView?.let { rv ->
+                            rv.stopScroll()
+                            (rv.layoutManager as? GridLayoutManager)?.scrollToPositionWithOffset(section.firstIndex, 0)
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(top = 6.dp, bottom = bottomInset + 6.dp, end = if (edgeScrollbar) 0.dp else 2.dp)
+                        .width(22.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(
+                            if (isDraggingIndex) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                            else Color.Transparent
+                        )
+                        .onSizeChanged { sidebarHeightPx = it.height }
+                        .pointerInput(alphabetSections, hapticEnabled) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                isDraggingIndex = true
+                                jumpToY(down.position.y)
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                    if (change == null || !change.pressed) {
+                                        change?.consume()
+                                        break
+                                    }
+                                    change.consume()
+                                    jumpToY(change.position.y)
+                                }
+                                isDraggingIndex = false
+                                draggedLetter = null
+                            }
+                        }
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    alphabetSections.forEach { section ->
+                        val isSelected = section.letter == activeLetter
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = section.letter,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    lineHeight = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                ),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                val bubbleSize = 56.dp
+                val bubbleSizePx = with(density) { bubbleSize.toPx() }
+                val bottomInsetPx = with(density) { bottomInset.toPx() }
+                val availableBubbleTravel = (trackHeightPx - bubbleSizePx - bottomInsetPx - with(density) { 12.dp.toPx() }).coerceAtLeast(0f)
+                val bubbleOffsetY = (with(density) { 6.dp.toPx() } + availableBubbleTravel * dragYFraction).roundToInt()
+                val bubbleShape = remember {
+                    com.pocketlauncher.ui.components.composeMaterialPolygonShape(MaterialShapes.Cookie9Sided)
+                }
+
+                AnimatedVisibility(
+                    visible = isDraggingIndex && draggedLetter != null,
+                    enter = if (animationsEnabled) fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.8f) else fadeIn(tween(0)),
+                    exit = if (animationsEnabled) fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.8f) else fadeOut(tween(0)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 34.dp)
+                        .offset { IntOffset(0, bubbleOffsetY) }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(bubbleSize)
+                            .clip(bubbleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = draggedLetter.orEmpty(),
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
+                }
+            } else if (isScrollable && trackHeightPx > thumbHeightPx) {
                 val verticalPadPx = with(density) { 10.dp.toPx() }
                 val travelPx = (trackHeightPx - thumbHeightPx - verticalPadPx * 2f).coerceAtLeast(0f)
                 val thumbOffsetY = (verticalPadPx + travelPx * scrollFraction).roundToInt()
