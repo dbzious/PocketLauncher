@@ -217,6 +217,7 @@ fun HomeScreen(
     widgetHostManager: WidgetHostManager,
     isSecondaryScreen: Boolean,
     hasToolsPage: Boolean = false,
+    hideDockInBottomHub: Boolean = true,
     screenSwapEnabled: Boolean = true,
     trackpadSensitivity: Float = 1.65f,
     isPreviewMode: Boolean = false,
@@ -306,7 +307,7 @@ fun HomeScreen(
     val homeScreenKey = if (isSecondaryScreen) "secondary" else "primary"
     val toolsPageOffset = if (hasToolsPage) 1 else 0
     val isOnToolsPage = hasToolsPage && pagerState.currentPage == 0
-    val toolsFraction = if (!hasToolsPage) 0f else {
+    val toolsFraction = if (!hasToolsPage || !hideDockInBottomHub) 0f else {
         (1f - (pagerState.currentPage + pagerState.currentPageOffsetFraction)).coerceIn(0f, 1f)
     }
     val currentGridPage = (pagerState.currentPage - toolsPageOffset).coerceAtLeast(0)
@@ -1303,8 +1304,8 @@ fun HomeScreen(
                     }
                 }
             }
-            .pointerInput(screenSettings.dockEnabled, homeDrag.dockBounds, homeDrag.dockSlotBounds, isAnyDragging, homeAux.openFolderId, homeAux.resizingWidgetId) {
-                if (!screenSettings.dockEnabled || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null) return@pointerInput
+            .pointerInput(isOnToolsPage, screenSettings.dockEnabled, homeDrag.dockBounds, homeDrag.dockSlotBounds, isAnyDragging, homeAux.openFolderId, homeAux.resizingWidgetId) {
+                if (isOnToolsPage || !screenSettings.dockEnabled || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val rootPoint = down.position + Offset(homeGeometry.rootOriginX, homeGeometry.rootOriginY)
@@ -1578,8 +1579,8 @@ fun HomeScreen(
                             }
                         }
                     }
-                    .pointerInput(!isAnyDragging && homeAux.openFolderId == null, homeAux.resizingWidgetId) {
-                        if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null) return@pointerInput
+                    .pointerInput(isOnToolsPage, !isAnyDragging && homeAux.openFolderId == null, homeAux.resizingWidgetId) {
+                        if (isOnToolsPage || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null) return@pointerInput
                         var totalUp = 0f
                         var triggered = false
                         detectVerticalDragGestures(
@@ -1711,6 +1712,7 @@ fun HomeScreen(
             isSecondaryScreen = isSecondaryScreen,
             isDualScreenActive = isDualScreenActive,
             hasToolsPage = hasToolsPage,
+            hideDockInBottomHub = hideDockInBottomHub,
             screenSwapEnabled = screenSwapEnabled,
             trackpadSensitivity = trackpadSensitivity,
             dockInsetPadding = dockInsetPadding,

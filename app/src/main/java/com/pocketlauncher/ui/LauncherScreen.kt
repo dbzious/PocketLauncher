@@ -585,6 +585,7 @@ fun LauncherScreen(
             widgetHostManager = widgetHostManager,
             isSecondaryScreen = isSecondaryScreen,
             hasToolsPage = hasToolsPage,
+            hideDockInBottomHub = prefs.hideDockInBottomHub,
             screenSwapEnabled = prefs.screenSwapEnabled,
             trackpadSensitivity = prefs.trackpadSensitivity,
             isPreviewMode = isPreviewMode,

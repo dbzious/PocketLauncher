@@ -152,6 +152,14 @@ class SecondaryActivity : ComponentActivity() {
                     }
                 }
 
+                val bottomBrightness = com.pocketlauncher.ui.home.BottomHubSessionState.bottomWindowBrightness
+                LaunchedEffect(bottomBrightness) {
+                    val lp = window.attributes
+                    lp.screenBrightness = bottomBrightness
+                        ?: android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    window.attributes = lp
+                }
+
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (screenSettings.wallpaperDim > 0.005f) {
                         Box(
@@ -684,8 +692,14 @@ class SecondaryActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        AppRepository.cancelPendingLaunchRetry(display?.displayId)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        AppRepository.cancelPendingLaunchRetry(display?.displayId)
         setIntent(intent)
         excludeTaskFromRecents()
         val panel = intent.getStringExtra(MainActivity.EXTRA_OPEN_PANEL)

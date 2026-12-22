@@ -16,25 +16,45 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mouse
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,19 +62,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,29 +136,7 @@ internal fun HomePageIndicator(
 
 internal enum class ResizeCorner { TOP_START, TOP_END, BOTTOM_START, BOTTOM_END }
 
-@Composable
-internal fun DockSlotAnimatedVisibility(
-    visible: Boolean,
-    vertical: Boolean,
-    content: @Composable () -> Unit
-) {
-    val animEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
-    androidx.compose.animation.AnimatedVisibility(
-        visible = visible,
-        enter = when {
-            !animEnabled -> androidx.compose.animation.EnterTransition.None
-            vertical -> androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn()
-            else -> androidx.compose.animation.expandHorizontally() + androidx.compose.animation.fadeIn()
-        },
-        exit = when {
-            !animEnabled -> androidx.compose.animation.ExitTransition.None
-            vertical -> androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
-            else -> androidx.compose.animation.shrinkHorizontally() + androidx.compose.animation.fadeOut()
-        }
-    ) {
-        content()
-    }
-}
+private enum class BottomHubTab { TRACKPAD, MEDIA, NOTES, STOPWATCH, SYSTEM }
 
 @Composable
 internal fun BottomScreenToolsPage(
@@ -148,26 +148,67 @@ internal fun BottomScreenToolsPage(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val prefs by com.pocketlauncher.data.LauncherSettings.prefs.collectAsState()
     var serviceAvailable by remember { mutableStateOf(SecondaryHomeAccessibilityService.isAvailable()) }
+    var activeTab by remember { mutableStateOf(BottomHubTab.TRACKPAD) }
+    var tabMenuExpanded by remember { mutableStateOf(false) }
+    val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
 
-    LaunchedEffect(isPageActive) {
+    val allTabItems = remember {
+        listOf(
+            Triple(BottomHubTab.TRACKPAD, Icons.Rounded.Mouse, R.string.tools_tab_trackpad),
+            Triple(BottomHubTab.MEDIA, Icons.Rounded.MusicNote, R.string.tools_tab_media),
+            Triple(BottomHubTab.NOTES, Icons.Rounded.EditNote, R.string.tools_tab_notes),
+            Triple(BottomHubTab.STOPWATCH, Icons.Rounded.Timer, R.string.tools_tab_stopwatch),
+            Triple(BottomHubTab.SYSTEM, Icons.Rounded.Tune, R.string.tools_tab_system)
+        )
+    }
+    val tabItems = remember(prefs.enabledBottomHubTabs) {
+        allTabItems.filter { it.first.name in prefs.enabledBottomHubTabs }.ifEmpty { allTabItems }
+    }
+    LaunchedEffect(tabItems) {
+        if (tabItems.none { it.first == activeTab }) {
+            activeTab = tabItems.first().first
+        }
+    }
+
+    LaunchedEffect(isPageActive, activeTab) {
         serviceAvailable = SecondaryHomeAccessibilityService.isAvailable()
-        SecondaryHomeAccessibilityService.setCursorVisible(isPageActive && serviceAvailable)
+        val showCursor = isPageActive && serviceAvailable && activeTab == BottomHubTab.TRACKPAD
+        SecondaryHomeAccessibilityService.setCursorVisible(showCursor)
         if (isPageActive && !serviceAvailable) {
             while (true) {
                 delay(1000)
                 val nowAvailable = SecondaryHomeAccessibilityService.isAvailable()
                 if (nowAvailable != serviceAvailable) {
                     serviceAvailable = nowAvailable
-                    SecondaryHomeAccessibilityService.setCursorVisible(nowAvailable)
+                    SecondaryHomeAccessibilityService.setCursorVisible(nowAvailable && activeTab == BottomHubTab.TRACKPAD)
                     if (nowAvailable) break
                 }
             }
         }
     }
 
-    DisposableEffect(Unit) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, isPageActive, activeTab) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    SecondaryHomeAccessibilityService.setCursorVisible(false)
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    serviceAvailable = SecondaryHomeAccessibilityService.isAvailable()
+                    SecondaryHomeAccessibilityService.setCursorVisible(
+                        isPageActive && serviceAvailable && activeTab == BottomHubTab.TRACKPAD
+                    )
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             SecondaryHomeAccessibilityService.setCursorVisible(false)
         }
     }
@@ -176,11 +217,17 @@ internal fun BottomScreenToolsPage(
         if (hapticEnabled) view.performHapticFeedback(type)
     }
 
+    fun triggerTrackpadClickHaptic(type: Int) {
+        if (hapticEnabled && prefs.trackpadHapticEnabled) {
+            view.performHapticFeedback(type)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Header + Global Top-Screen Actions (centered horizontally & vertically)
         val actionsScrollState = rememberScrollState()
@@ -196,243 +243,483 @@ internal fun BottomScreenToolsPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-            GlobalActionChip(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                label = stringResource(R.string.tools_action_back),
-                enabled = serviceAvailable,
-                onClick = {
-                    triggerHaptic()
-                    SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-                }
-            )
-            GlobalActionChip(
-                icon = Icons.Rounded.Home,
-                label = stringResource(R.string.tools_action_home),
-                enabled = serviceAvailable,
-                onClick = {
-                    triggerHaptic()
-                    SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-                }
-            )
-            GlobalActionChip(
-                icon = Icons.Rounded.Layers,
-                label = stringResource(R.string.tools_action_recents),
-                enabled = serviceAvailable,
-                onClick = {
-                    triggerHaptic()
-                    SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
-                }
-            )
-            GlobalActionChip(
-                icon = Icons.Rounded.Notifications,
-                label = stringResource(R.string.tools_action_notifications),
-                enabled = serviceAvailable,
-                onClick = {
-                    triggerHaptic()
-                    SecondaryHomeAccessibilityService.openSystemPanel(quickSettings = false)
-                }
-            )
-            GlobalActionChip(
-                icon = Icons.Rounded.Tune,
-                label = stringResource(R.string.tools_action_quick_settings),
-                enabled = serviceAvailable,
-                onClick = {
-                    triggerHaptic()
-                    SecondaryHomeAccessibilityService.openSystemPanel(quickSettings = true)
-                }
-            )
-            GlobalActionChip(
-                icon = Icons.Rounded.CameraAlt,
-                label = stringResource(R.string.tools_action_screenshot),
-                enabled = serviceAvailable,
-                onClick = {
-                    triggerHaptic()
-                    SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
-                }
-            )
-            if (screenSwapEnabled) {
                 GlobalActionChip(
-                    icon = Icons.Rounded.SwapVert,
-                    label = stringResource(R.string.tools_action_swap),
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    label = stringResource(R.string.tools_action_back),
                     enabled = serviceAvailable,
                     onClick = {
                         triggerHaptic()
-                        SecondaryHomeAccessibilityService.swapScreens()
+                        SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                     }
                 )
-            }
-        }
-        }
-
-        // Trackpad Surface (or Accessibility Prompt)
-        if (!serviceAvailable) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 32.dp, vertical = 12.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = stringResource(R.string.tools_accessibility_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.tools_accessibility_body),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.widthIn(max = 320.dp)
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Button(
+                GlobalActionChip(
+                    icon = Icons.Rounded.Home,
+                    label = stringResource(R.string.tools_action_home),
+                    enabled = serviceAvailable,
+                    onClick = {
+                        triggerHaptic()
+                        SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                    }
+                )
+                GlobalActionChip(
+                    icon = Icons.Rounded.Layers,
+                    label = stringResource(R.string.tools_action_recents),
+                    enabled = serviceAvailable,
+                    onClick = {
+                        triggerHaptic()
+                        SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
+                    }
+                )
+                GlobalActionChip(
+                    icon = Icons.Rounded.Notifications,
+                    label = stringResource(R.string.tools_action_notifications),
+                    enabled = serviceAvailable,
+                    onClick = {
+                        triggerHaptic()
+                        SecondaryHomeAccessibilityService.openSystemPanel(quickSettings = false)
+                    }
+                )
+                GlobalActionChip(
+                    icon = Icons.Rounded.Tune,
+                    label = stringResource(R.string.tools_action_quick_settings),
+                    enabled = serviceAvailable,
+                    onClick = {
+                        triggerHaptic()
+                        SecondaryHomeAccessibilityService.openSystemPanel(quickSettings = true)
+                    }
+                )
+                GlobalActionChip(
+                    icon = Icons.Rounded.CameraAlt,
+                    label = stringResource(R.string.tools_action_screenshot),
+                    enabled = serviceAvailable,
+                    onClick = {
+                        triggerHaptic()
+                        SecondaryHomeAccessibilityService.performTopGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
+                    }
+                )
+                if (screenSwapEnabled) {
+                    GlobalActionChip(
+                        icon = Icons.Rounded.SwapVert,
+                        label = stringResource(R.string.tools_action_swap),
+                        enabled = serviceAvailable,
                         onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            triggerHaptic()
+                            SecondaryHomeAccessibilityService.swapScreens()
+                        }
+                    )
+                }
+
+                // Panel mode dropdown button
+                val currentTabItem = tabItems.firstOrNull { it.first == activeTab } ?: tabItems.first()
+                val arrowRotation by animateFloatAsState(
+                    targetValue = if (tabMenuExpanded) 180f else 0f,
+                    animationSpec = if (animationsEnabled) tween(200) else tween(0),
+                    label = "hubTabArrow"
+                )
+                Box {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable {
+                                triggerHaptic()
+                                tabMenuExpanded = true
+                            }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    imageVector = currentTabItem.second,
+                                    contentDescription = stringResource(currentTabItem.third),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .graphicsLayer { rotationZ = arrowRotation }
                                 )
                             }
+                            Text(
+                                text = stringResource(currentTabItem.third),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                    }
+
+                    DropdownMenu(
+                        expanded = tabMenuExpanded,
+                        onDismissRequest = { tabMenuExpanded = false },
+                        shape = RoundedCornerShape(20.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
-                        Text(stringResource(R.string.tools_accessibility_open))
+                        tabItems.forEach { (tab, icon, labelRes) ->
+                            val selected = activeTab == tab
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                trailingIcon = if (selected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    triggerHaptic()
+                                    activeTab = tab
+                                    tabMenuExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
             }
-        } else {
-            val touchSlop = remember(context) { ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
-            var touchingTrackpad by remember { mutableStateOf(false) }
+        }
 
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 32.dp, vertical = 12.dp)
-                    .pointerInput(hapticEnabled, touchSlop, trackpadSensitivity) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            touchingTrackpad = true
-                            val downTime = down.uptimeMillis
-                            var lastPos = down.position
-                            var totalDist = 0f
-                            var longPressed = false
-                            var twoFingerMode = false
-                            var lastScrollDispatchMs = 0L
-                            var pendingScrollDy = 0f
-                            var lastTwoFingerY: Float? = null
+        val currentIdx = tabItems.indexOfFirst { it.first == activeTab }.coerceAtLeast(0)
+        val canGoPrev = currentIdx > 0
+        val canGoNext = currentIdx < tabItems.lastIndex
+        val arrowShape = RoundedCornerShape(14.dp)
 
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pressed = event.changes.filter { it.pressed }
-                                if (pressed.isEmpty()) {
-                                    event.changes.forEach { it.consume() }
-                                    break
-                                }
-                                event.changes.forEach { it.consume() }
-
-                                if (pressed.size >= 2) {
-                                    twoFingerMode = true
-                                    val avgY = (pressed[0].position.y + pressed[1].position.y) * 0.5f
-                                    val prevY = lastTwoFingerY
-                                    if (prevY != null) {
-                                        pendingScrollDy += (avgY - prevY) * 2.2f
-                                        val now = pressed[0].uptimeMillis
-                                        if (abs(pendingScrollDy) >= 18f && now - lastScrollDispatchMs >= 150L) {
-                                            SecondaryHomeAccessibilityService.scrollAtCursor(pendingScrollDy)
-                                            pendingScrollDy = 0f
-                                            lastScrollDispatchMs = now
-                                        }
-                                    }
-                                    lastTwoFingerY = avgY
-                                } else {
-                                    lastTwoFingerY = null
-                                    val change = pressed.first()
-                                    if (!twoFingerMode) {
-                                        val dx = change.position.x - lastPos.x
-                                        val dy = change.position.y - lastPos.y
-                                        totalDist += hypot(dx, dy)
-                                        if (dx != 0f || dy != 0f) {
-                                            SecondaryHomeAccessibilityService.moveCursorBy(dx * trackpadSensitivity, dy * trackpadSensitivity)
-                                        }
-                                        if (!longPressed && totalDist < touchSlop && (change.uptimeMillis - downTime) >= 460L) {
-                                            longPressed = true
-                                            triggerHaptic(HapticFeedbackConstants.LONG_PRESS)
-                                            SecondaryHomeAccessibilityService.longPressAtCursor()
-                                        }
-                                    }
-                                    lastPos = change.position
-                                }
-                            }
-
-                            if (!twoFingerMode && !longPressed && totalDist < touchSlop) {
-                                triggerHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
-                                SecondaryHomeAccessibilityService.tapAtCursor()
-                            } else if (twoFingerMode && abs(pendingScrollDy) >= 12f) {
-                                SecondaryHomeAccessibilityService.scrollAtCursor(pendingScrollDy)
-                            }
-                            touchingTrackpad = false
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (tabItems.size > 1) {
+                Surface(
+                    shape = arrowShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 56.dp)
+                        .alpha(if (canGoPrev) 1f else 0.30f)
+                        .clip(arrowShape)
+                        .clickable(enabled = canGoPrev) {
+                            triggerHaptic()
+                            activeTab = tabItems[currentIdx - 1].first
                         }
-                    },
-                shape = RoundedCornerShape(28.dp),
-                color = if (touchingTrackpad) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-                },
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (touchingTrackpad) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                    }
-                )
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 24.dp)
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.Mouse,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = if (touchingTrackpad) 0.9f else 0.55f),
-                            modifier = Modifier.size(30.dp)
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = stringResource(R.string.tools_panel_prev),
+                            modifier = Modifier.size(22.dp)
                         )
-                        Text(
-                            text = stringResource(R.string.tools_page_title),
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                    }
+                }
+            }
+
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    val initialIdx = tabItems.indexOfFirst { it.first == initialState }.coerceAtLeast(0)
+                    val targetIdx = tabItems.indexOfFirst { it.first == targetState }.coerceAtLeast(0)
+                    val forward = targetIdx >= initialIdx
+                    if (animationsEnabled) {
+                        (slideInHorizontally(tween(240)) { if (forward) it else -it } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(200)) { if (forward) -it else it } + fadeOut(tween(140)))
+                    } else {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                label = "bottomHubTabHorizontalTransition"
+            ) { tab ->
+                val contentModifier = Modifier.fillMaxSize()
+                when (tab) {
+                    BottomHubTab.MEDIA -> BottomHubMediaTab(hapticEnabled = hapticEnabled, modifier = contentModifier)
+                    BottomHubTab.NOTES -> BottomHubNotesTab(modifier = contentModifier)
+                    BottomHubTab.STOPWATCH -> BottomHubStopwatchTab(hapticEnabled = hapticEnabled, modifier = contentModifier)
+                    BottomHubTab.SYSTEM -> BottomHubSystemTab(modifier = contentModifier)
+                    BottomHubTab.TRACKPAD -> {
+                if (!serviceAvailable) {
+                    Surface(
+                        modifier = contentModifier,
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = stringResource(R.string.tools_accessibility_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.tools_accessibility_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.widthIn(max = 320.dp)
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text(stringResource(R.string.tools_accessibility_open))
+                            }
+                        }
+                    }
+                } else {
+                    val touchSlop = remember(context) { ViewConfiguration.get(context).scaledTouchSlop.toFloat() }
+                    var touchingTrackpad by remember { mutableStateOf(false) }
+                    var lastTapUpTimeMs by remember { mutableStateOf(0L) }
+
+                    Surface(
+                        modifier = contentModifier,
+                        shape = RoundedCornerShape(28.dp),
+                        color = if (touchingTrackpad) {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (touchingTrackpad) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+                            }
                         )
-                        Text(
-                            text = stringResource(R.string.tools_trackpad_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                            textAlign = TextAlign.Center
+                    ) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            // Main trackpad surface (tap, double-tap, double-tap & drag, long-press, 2-finger scroll)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .pointerInput(hapticEnabled, touchSlop, trackpadSensitivity) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            down.consume()
+                                            touchingTrackpad = true
+                                            val downTime = down.uptimeMillis
+                                            val isDoubleTapDragCandidate = (downTime - lastTapUpTimeMs) <= 280L
+                                            var dragHoldStarted = false
+                                            var lastPos = down.position
+                                            var totalDist = 0f
+                                            var longPressed = false
+                                            var twoFingerMode = false
+                                            var lastTwoFingerY: Float? = null
+
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val pressed = event.changes.filter { it.pressed }
+                                                if (pressed.isEmpty()) {
+                                                    event.changes.forEach { it.consume() }
+                                                    break
+                                                }
+                                                event.changes.forEach { it.consume() }
+
+                                                if (pressed.size >= 2) {
+                                                    if (dragHoldStarted) {
+                                                        dragHoldStarted = false
+                                                        SecondaryHomeAccessibilityService.setDragHold(false)
+                                                    }
+                                                    twoFingerMode = true
+                                                    val avgY = (pressed[0].position.y + pressed[1].position.y) * 0.5f
+                                                    val prevY = lastTwoFingerY
+                                                    if (prevY != null) {
+                                                        val dy = (avgY - prevY) * 2.8f
+                                                        if (abs(dy) >= 2f) {
+                                                            SecondaryHomeAccessibilityService.scrollAtCursor(dy)
+                                                        }
+                                                    }
+                                                    lastTwoFingerY = avgY
+                                                } else {
+                                                    if (lastTwoFingerY != null) {
+                                                        SecondaryHomeAccessibilityService.endCursorScroll()
+                                                        lastTwoFingerY = null
+                                                    }
+                                                    val change = pressed.first()
+                                                    if (!twoFingerMode) {
+                                                        val dx = change.position.x - lastPos.x
+                                                        val dy = change.position.y - lastPos.y
+                                                        totalDist += hypot(dx, dy)
+                                                        if (isDoubleTapDragCandidate && !dragHoldStarted && totalDist >= touchSlop * 0.5f) {
+                                                            dragHoldStarted = true
+                                                            triggerTrackpadClickHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+                                                            SecondaryHomeAccessibilityService.setDragHold(true)
+                                                        }
+                                                        if (dx != 0f || dy != 0f) {
+                                                            SecondaryHomeAccessibilityService.moveCursorBy(dx * trackpadSensitivity, dy * trackpadSensitivity)
+                                                        }
+                                                        if (!isDoubleTapDragCandidate && !longPressed && totalDist < touchSlop && (change.uptimeMillis - downTime) >= 460L) {
+                                                            longPressed = true
+                                                            triggerTrackpadClickHaptic(HapticFeedbackConstants.LONG_PRESS)
+                                                            SecondaryHomeAccessibilityService.longPressAtCursor()
+                                                        }
+                                                    }
+                                                    lastPos = change.position
+                                                }
+                                            }
+
+                                            if (twoFingerMode) {
+                                                SecondaryHomeAccessibilityService.endCursorScroll()
+                                            }
+                                            if (dragHoldStarted) {
+                                                SecondaryHomeAccessibilityService.setDragHold(false)
+                                                lastTapUpTimeMs = 0L
+                                            } else if (!twoFingerMode && !longPressed && totalDist < touchSlop) {
+                                                val now = android.os.SystemClock.uptimeMillis()
+                                                if (isDoubleTapDragCandidate) {
+                                                    lastTapUpTimeMs = 0L
+                                                    triggerTrackpadClickHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+                                                    SecondaryHomeAccessibilityService.doubleTapAtCursor()
+                                                } else {
+                                                    lastTapUpTimeMs = now
+                                                    triggerTrackpadClickHaptic(HapticFeedbackConstants.KEYBOARD_TAP)
+                                                    SecondaryHomeAccessibilityService.tapAtCursor()
+                                                }
+                                            } else {
+                                                lastTapUpTimeMs = 0L
+                                            }
+                                            touchingTrackpad = false
+                                        }
+                                    }
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(horizontal = 16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Mouse,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = if (touchingTrackpad) 0.9f else 0.55f),
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.tools_trackpad_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            // Lateral fine-scroll wheel strip
+                            Box(
+                                modifier = Modifier
+                                    .width(30.dp)
+                                    .fillMaxHeight()
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f))
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            down.consume()
+                                            var lastY = down.position.y
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                                if (change == null || !change.pressed) {
+                                                    change?.consume()
+                                                    break
+                                                }
+                                                change.consume()
+                                                val dy = (change.position.y - lastY) * 3.0f
+                                                lastY = change.position.y
+                                                if (abs(dy) >= 2f) {
+                                                    SecondaryHomeAccessibilityService.scrollAtCursor(dy)
+                                                }
+                                            }
+                                            SecondaryHomeAccessibilityService.endCursorScroll()
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.UnfoldMore,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            }
+            }
+
+            if (tabItems.size > 1) {
+                Surface(
+                    shape = arrowShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 56.dp)
+                        .alpha(if (canGoNext) 1f else 0.30f)
+                        .clip(arrowShape)
+                        .clickable(enabled = canGoNext) {
+                            triggerHaptic()
+                            activeTab = tabItems[currentIdx + 1].first
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.tools_panel_next),
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
