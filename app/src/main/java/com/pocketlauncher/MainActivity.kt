@@ -22,10 +22,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -76,6 +94,7 @@ open class MainActivity : ComponentActivity() {
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var homePressTick by mutableIntStateOf(0)
     private var tourRequested by mutableStateOf(false)
+    private var showBottomHubUpdatePopup by mutableStateOf(false)
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
     private val gamepadInputHandler = GamepadInputHandler()
@@ -211,13 +230,30 @@ open class MainActivity : ComponentActivity() {
         if (tourPreferences.all.isEmpty()) {
             tourPreferences.edit().putBoolean("new_install_defaults", true).putBoolean("default_home_pending", true).apply()
         }
-        if (!tourPreferences.contains("welcome_tour_initialized")) {
+        val isFreshTourInstall = !tourPreferences.contains("welcome_tour_initialized")
+        if (isFreshTourInstall) {
             // Installations from releases before the tour have no marker either.
             // Persist the pending state until the tour is first displayed.
             tourPreferences.edit().putBoolean("welcome_tour_initialized", true)
                 .putBoolean("welcome_tour_pending", true).apply()
         }
         LauncherSettings.load(applicationContext)
+        val currentVersionName = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull() ?: ""
+        val previousVersionName = tourPreferences.getString("last_seen_app_version", null)
+        val popupAlreadyShown = tourPreferences.getBoolean("v08_bottom_hub_popup_shown", false)
+        val isUpdateTo08 = !isFreshTourInstall &&
+            !tourPreferences.getBoolean("welcome_tour_pending", false) &&
+            currentVersionName.startsWith("0.8") &&
+            (previousVersionName == null || !previousVersionName.startsWith("0.8"))
+        if (isFreshTourInstall && currentVersionName.startsWith("0.8") && !popupAlreadyShown) {
+            tourPreferences.edit().putBoolean("v08_bottom_hub_popup_shown", true).apply()
+        }
+        if (currentVersionName.isNotBlank() && previousVersionName != currentVersionName) {
+            tourPreferences.edit().putString("last_seen_app_version", currentVersionName).apply()
+        }
+        showBottomHubUpdatePopup = !popupAlreadyShown && isUpdateTo08
         tourRequested = savedInstanceState?.getBoolean("welcome_tour_open") == true ||
             intent?.getBooleanExtra("open_welcome_tour", false) == true ||
             (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
@@ -707,6 +743,242 @@ open class MainActivity : ComponentActivity() {
                                 showAccessibilityPrompt = false
                             }
                         )
+                    } else if (showBottomHubUpdatePopup && isDualScreenActive) {
+                        val dismissPopup = {
+                            showBottomHubUpdatePopup = false
+                            tourPreferences.edit().putBoolean("v08_bottom_hub_popup_shown", true).apply()
+                        }
+                        androidx.compose.ui.window.Dialog(
+                            onDismissRequest = dismissPopup,
+                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            val colors = androidx.compose.material3.MaterialTheme.colorScheme
+                            val dialogFocusRequester = remember { FocusRequester() }
+                            LaunchedEffect(Unit) {
+                                runCatching { dialogFocusRequester.requestFocus() }
+                            }
+                            androidx.compose.material3.Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                                color = colors.surfaceContainerHigh,
+                                tonalElevation = 6.dp,
+                                shadowElevation = 12.dp,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth(0.88f)
+                                    .widthIn(max = 420.dp)
+                                    .focusRequester(dialogFocusRequester)
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        val native = keyEvent.nativeKeyEvent
+                                        when (native.keyCode) {
+                                            android.view.KeyEvent.KEYCODE_BUTTON_Y -> {
+                                                if (native.action == android.view.KeyEvent.ACTION_UP) {
+                                                    LauncherSettings.setBottomScreenToolsEnabled(
+                                                        applicationContext,
+                                                        !prefs.bottomScreenToolsEnabled
+                                                    )
+                                                }
+                                                true
+                                            }
+                                            android.view.KeyEvent.KEYCODE_BUTTON_B,
+                                            android.view.KeyEvent.KEYCODE_BACK -> {
+                                                if (native.action == android.view.KeyEvent.ACTION_UP) dismissPopup()
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    }
+                                    .focusable()
+                            ) {
+                                androidx.compose.foundation.layout.Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
+                                ) {
+                                    // Expressive hero banner with centered dual-screen star icon
+                                    androidx.compose.foundation.layout.Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(104.dp)
+                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                                    listOf(colors.primaryContainer, colors.tertiaryContainer)
+                                                )
+                                            ),
+                                        contentAlignment = androidx.compose.ui.Alignment.Center
+                                    ) {
+                                        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                                            drawCircle(
+                                                colors.primary.copy(alpha = 0.10f),
+                                                radius = size.minDimension * 0.55f,
+                                                center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.18f)
+                                            )
+                                            drawCircle(
+                                                colors.tertiary.copy(alpha = 0.12f),
+                                                radius = size.minDimension * 0.30f,
+                                                center = androidx.compose.ui.geometry.Offset(size.width * 0.12f, size.height * 0.85f)
+                                            )
+                                        }
+                                        androidx.compose.foundation.layout.Box(
+                                            modifier = Modifier.size(64.dp),
+                                            contentAlignment = androidx.compose.ui.Alignment.Center
+                                        ) {
+                                            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                                                val w = size.width; val h = size.height
+                                                drawRoundRect(
+                                                    colors.onPrimaryContainer.copy(alpha = 0.72f),
+                                                    androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.04f),
+                                                    androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.40f),
+                                                    androidx.compose.ui.geometry.CornerRadius(w * 0.09f),
+                                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.4.dp.toPx())
+                                                )
+                                                drawRoundRect(
+                                                    colors.onPrimaryContainer.copy(alpha = 0.94f),
+                                                    androidx.compose.ui.geometry.Offset(w * 0.21f, h * 0.54f),
+                                                    androidx.compose.ui.geometry.Size(w * 0.58f, h * 0.40f),
+                                                    androidx.compose.ui.geometry.CornerRadius(w * 0.09f)
+                                                )
+                                            }
+                                            androidx.compose.material3.Icon(
+                                                imageVector = Icons.Rounded.AutoAwesome,
+                                                contentDescription = null,
+                                                tint = colors.primaryContainer,
+                                                modifier = Modifier
+                                                    .align(androidx.compose.ui.Alignment.Center)
+                                                    .offset(y = 15.4.dp)
+                                                    .size(16.dp)
+                                            )
+                                        }
+                                        androidx.compose.material3.Surface(
+                                            shape = androidx.compose.foundation.shape.CircleShape,
+                                            color = colors.primary,
+                                            contentColor = colors.onPrimary,
+                                            modifier = Modifier
+                                                .align(androidx.compose.ui.Alignment.TopStart)
+                                                .padding(10.dp)
+                                        ) {
+                                            Text(
+                                                text = "v0.8",
+                                                style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+
+                                    androidx.compose.foundation.layout.Column(
+                                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.whats_new_08_bottom_hub_title),
+                                            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                                            color = colors.onSurface
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.tour_bottom_hub_body),
+                                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+
+                                    // Compact feature pills
+                                    androidx.compose.foundation.layout.Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(
+                                            R.string.tools_tab_trackpad,
+                                            R.string.tools_tab_media,
+                                            R.string.tools_tab_notes,
+                                            R.string.tools_tab_stopwatch,
+                                            R.string.tools_tab_system
+                                        ).forEach { labelRes ->
+                                            androidx.compose.material3.Surface(
+                                                shape = androidx.compose.foundation.shape.CircleShape,
+                                                color = colors.secondaryContainer
+                                            ) {
+                                                Text(
+                                                    text = stringResource(labelRes),
+                                                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Tactile toggle card
+                                    androidx.compose.material3.Surface(
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                                        color = colors.surfaceContainerLow,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                LauncherSettings.setBottomScreenToolsEnabled(
+                                                    applicationContext,
+                                                    !prefs.bottomScreenToolsEnabled
+                                                )
+                                            }
+                                    ) {
+                                        androidx.compose.foundation.layout.Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.settings_bottom_screen_tools),
+                                                style = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
+                                                color = colors.onSurface,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                            )
+                                            androidx.compose.material3.Surface(
+                                                shape = androidx.compose.foundation.shape.CircleShape,
+                                                color = colors.secondaryContainer,
+                                                modifier = Modifier.padding(end = 10.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.gamepad_btn_y),
+                                                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                                                    color = colors.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                            androidx.compose.material3.Switch(
+                                                checked = prefs.bottomScreenToolsEnabled,
+                                                onCheckedChange = {
+                                                    LauncherSettings.setBottomScreenToolsEnabled(applicationContext, it)
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    androidx.compose.foundation.layout.Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End
+                                    ) {
+                                        Button(onClick = dismissPopup) {
+                                            androidx.compose.material3.Surface(
+                                                shape = androidx.compose.foundation.shape.CircleShape,
+                                                color = colors.onPrimary.copy(alpha = 0.22f)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.gamepad_btn_b),
+                                                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                                                    color = colors.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                                            Text(stringResource(R.string.whats_new_08_bottom_hub_dismiss))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     } else if (showDefaultHomePrompt) {
                         com.pocketlauncher.ui.components.CompactDialog(
                             onDismissRequest = {
@@ -1022,6 +1294,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        AppRepository.cancelPendingLaunchRetry(display?.displayId)
         setIntent(intent)
         excludeTaskFromRecents()
         if (intent.getBooleanExtra("open_welcome_tour", false)) {
@@ -1074,6 +1347,11 @@ open class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        AppRepository.cancelPendingLaunchRetry(display?.displayId)
     }
 
     override fun onStop() {

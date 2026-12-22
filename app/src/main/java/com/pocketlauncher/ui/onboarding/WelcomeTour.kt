@@ -50,7 +50,7 @@ fun WelcomeTour(
 ) {
     var page by rememberSaveable { mutableIntStateOf(initialPage) }
     LaunchedEffect(page) { onPageChanged(page) }
-    val lastPage = if (isDualScreen) 6 else 5
+    val lastPage = if (isDualScreen) 7 else 5
     page = page.coerceIn(0, lastPage)
     val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
@@ -96,6 +96,7 @@ fun WelcomeTour(
                         page == 2 && accessibilityEnabled -> LauncherSettings.setAnimationsEnabled(context, !prefs.animationsEnabled)
                         page == 3 -> LauncherSettings.updateScreenSettings(context, false) { it.copy(contextualGamepadHintsEnabled = !prefs.primary.contextualGamepadHintsEnabled) }
                         isDualPage && accessibilityEnabled -> LauncherSettings.setScreenSwapEnabled(context, !prefs.screenSwapEnabled)
+                        isDualScreen && page == 5 -> LauncherSettings.setBottomScreenToolsEnabled(context, !prefs.bottomScreenToolsEnabled)
                     }
                 }
             }
@@ -149,6 +150,7 @@ fun WelcomeTour(
                 slide == 2 -> R.string.tour_accessibility_title
                 slide == 3 -> R.string.tour_controller_title
                 isDualScreen && slide == 4 -> R.string.tour_dual_title
+                isDualScreen && slide == 5 -> R.string.tour_bottom_hub_title
                 slide == lastPage -> R.string.tour_ready_title
                 else -> R.string.tour_home_title
             }
@@ -161,6 +163,7 @@ fun WelcomeTour(
                 slide == 2 -> if (isDualScreen) R.string.tour_accessibility_dual else R.string.tour_accessibility_single
                 slide == 3 -> R.string.tour_controller_body
                 isDualScreen && slide == 4 -> R.string.tour_dual_body
+                isDualScreen && slide == 5 -> R.string.tour_bottom_hub_body
                 slide == lastPage -> R.string.tour_ready_body
                 else -> R.string.tour_home_body
             }
@@ -199,6 +202,13 @@ fun WelcomeTour(
                     TourToggle(title = stringResource(R.string.tour_swap_toggle), checked = prefs.screenSwapEnabled, enabled = accessibilityEnabled,
                         onCheckedChange = { LauncherSettings.setScreenSwapEnabled(context, it) })
                     if (!accessibilityEnabled) Text(stringResource(R.string.tour_swap_accessibility_needed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (isDualScreen && slide == 5) {
+                    TourToggle(
+                        title = stringResource(R.string.settings_bottom_screen_tools),
+                        checked = prefs.bottomScreenToolsEnabled,
+                        onCheckedChange = { LauncherSettings.setBottomScreenToolsEnabled(context, it) }
+                    )
                 }
             }
         },

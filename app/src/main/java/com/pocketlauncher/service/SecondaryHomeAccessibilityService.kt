@@ -3,7 +3,12 @@ package com.pocketlauncher.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.view.Display
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -37,6 +42,63 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     companion object {
         private var activeInstance: java.lang.ref.WeakReference<SecondaryHomeAccessibilityService>? = null
+
+        fun isAvailable(): Boolean = activeInstance?.get() != null
+
+        fun setCursorVisible(visible: Boolean) {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.setCursorOverlayVisible(visible) }
+        }
+
+        fun moveCursorBy(dx: Float, dy: Float) {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.moveCursorOverlayBy(dx, dy) }
+        }
+
+        fun tapAtCursor() {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.dispatchCursorTap(durationMs = 45L) }
+        }
+
+        fun longPressAtCursor() {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.dispatchCursorTap(durationMs = 550L) }
+        }
+
+        fun doubleTapAtCursor() {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.dispatchCursorDoubleTap() }
+        }
+
+        fun setDragHold(active: Boolean) {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.setCursorDragHold(active) }
+        }
+
+        fun scrollAtCursor(dy: Float) {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.enqueueCursorScroll(dy) }
+        }
+
+        fun endCursorScroll() {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.finishCursorScroll() }
+        }
+
+        fun performTopGlobalAction(action: Int): Boolean {
+            val service = activeInstance?.get() ?: return false
+            return service.performGlobalAction(action)
+        }
+
+        fun swapScreens(): Boolean {
+            val service = activeInstance?.get() ?: return false
+            service.handler.post { service.setCursorOverlayVisible(false) }
+            return ScreenSwapHelper.swapScreens(
+                service.applicationContext,
+                service.windowsOnAllDisplays,
+                service.observedWindowPackages
+            )
+        }
 
         fun openSystemPanel(quickSettings: Boolean): Boolean {
             val service = activeInstance?.get() ?: return false
@@ -128,6 +190,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        removeCursorOverlay()
         activeInstance = null
         handler.removeCallbacks(swapComboRunnable)
         handler.removeCallbacks(restoreSecondaryAfterSwap)
@@ -237,5 +300,299 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var cursorWindowManager: WindowManager? = null
+    private var cursorView: View? = null
+    private var cursorLayoutParams: WindowManager.LayoutParams? = null
+    private var cursorX = -1f
+    private var cursorY = -1f
+    private var topDisplayWidth = 1080
+    private var topDisplayHeight = 1920
+    private var cursorSizePx = 72
+    private var activeHoldStroke: GestureDescription.StrokeDescription? = null
+    private var holdGestureInFlight = false
+    private var activeScrollStroke: GestureDescription.StrokeDescription? = null
+    private var scrollGestureInFlight = false
+    private var scrollCurrentX = 0f
+    private var scrollCurrentY = 0f
+    private var pendingScrollDy = 0f
+
+    private fun ensureTopDisplayMetrics() {
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(metrics)
+        if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+            topDisplayWidth = metrics.widthPixels
+            topDisplayHeight = metrics.heightPixels
+        }
+        cursorSizePx = (24 * resources.displayMetrics.density).toInt().coerceAtLeast(28)
+        if (cursorX < 0f || cursorY < 0f) {
+            cursorX = topDisplayWidth * 0.5f
+            cursorY = topDisplayHeight * 0.5f
+        }
+    }
+
+    private fun setCursorOverlayVisible(visible: Boolean) {
+        if (!visible) {
+            setCursorDragHold(false)
+            removeCursorOverlay()
+            return
+        }
+        ensureTopDisplayMetrics()
+        if (cursorView != null) {
+            cursorView?.visibility = View.VISIBLE
+            return
+        }
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val displayContext = createDisplayContext(display)
+        val wm = displayContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        val view = ImageView(displayContext).apply {
+            setImageResource(com.pocketlauncher.R.drawable.ic_cursor_arrow)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val lp = WindowManager.LayoutParams(
+            cursorSizePx,
+            cursorSizePx,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val hotSpotX = (cursorSizePx * (4.6f / 24f)).toInt()
+            val hotSpotY = (cursorSizePx * (3.4f / 24f)).toInt()
+            x = cursorX.toInt() - hotSpotX
+            y = cursorY.toInt() - hotSpotY
+        }
+        runCatching {
+            wm.addView(view, lp)
+            cursorWindowManager = wm
+            cursorView = view
+            cursorLayoutParams = lp
+        }
+    }
+
+    private fun moveCursorOverlayBy(dx: Float, dy: Float) {
+        ensureTopDisplayMetrics()
+        if (cursorView == null) setCursorOverlayVisible(true)
+        val prevX = cursorX.coerceIn(1f, (topDisplayWidth - 2).toFloat())
+        val prevY = cursorY.coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        cursorX = (cursorX + dx).coerceIn(1f, (topDisplayWidth - 2).toFloat())
+        cursorY = (cursorY + dy).coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        val wm = cursorWindowManager ?: return
+        val view = cursorView ?: return
+        val lp = cursorLayoutParams ?: return
+        val hotSpotX = (cursorSizePx * (4.6f / 24f)).toInt()
+        val hotSpotY = (cursorSizePx * (3.4f / 24f)).toInt()
+        lp.x = cursorX.toInt() - hotSpotX
+        lp.y = cursorY.toInt() - hotSpotY
+        runCatching { wm.updateViewLayout(view, lp) }
+        val hold = activeHoldStroke
+        if (hold != null && !holdGestureInFlight && (prevX != cursorX || prevY != cursorY)) {
+            val path = Path().apply {
+                moveTo(prevX, prevY)
+                lineTo(cursorX, cursorY)
+            }
+            val nextStroke = hold.continueStroke(path, 0L, 16L, true)
+            activeHoldStroke = nextStroke
+            holdGestureInFlight = true
+            val gesture = GestureDescription.Builder()
+                .setDisplayId(Display.DEFAULT_DISPLAY)
+                .addStroke(nextStroke)
+                .build()
+            runCatching {
+                dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) { holdGestureInFlight = false }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        holdGestureInFlight = false
+                        activeHoldStroke = null
+                    }
+                }, handler)
+            }.onFailure {
+                holdGestureInFlight = false
+                activeHoldStroke = null
+            }
+        }
+    }
+
+    private fun removeCursorOverlay() {
+        val wm = cursorWindowManager
+        val view = cursorView
+        if (wm != null && view != null) {
+            runCatching { wm.removeViewImmediate(view) }
+        }
+        cursorWindowManager = null
+        cursorView = null
+        cursorLayoutParams = null
+    }
+
+    private fun dispatchCursorTap(durationMs: Long) {
+        ensureTopDisplayMetrics()
+        val x = cursorX.coerceIn(1f, (topDisplayWidth - 2).toFloat())
+        val y = cursorY.coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .setDisplayId(Display.DEFAULT_DISPLAY)
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+            .build()
+        runCatching { dispatchGesture(gesture, null, null) }
+    }
+
+    private fun dispatchCursorDoubleTap() {
+        ensureTopDisplayMetrics()
+        val x = cursorX.coerceIn(1f, (topDisplayWidth - 2).toFloat())
+        val y = cursorY.coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .setDisplayId(Display.DEFAULT_DISPLAY)
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 40L))
+            .addStroke(GestureDescription.StrokeDescription(path, 110L, 40L))
+            .build()
+        runCatching { dispatchGesture(gesture, null, null) }
+    }
+
+    private fun setCursorDragHold(active: Boolean) {
+        ensureTopDisplayMetrics()
+        val x = cursorX.coerceIn(1f, (topDisplayWidth - 2).toFloat())
+        val y = cursorY.coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        if (!active) {
+            val hold = activeHoldStroke ?: return
+            activeHoldStroke = null
+            val releaseStroke = hold.continueStroke(Path().apply { moveTo(x, y) }, 0L, 20L, false)
+            val gesture = GestureDescription.Builder()
+                .setDisplayId(Display.DEFAULT_DISPLAY)
+                .addStroke(releaseStroke)
+                .build()
+            runCatching { dispatchGesture(gesture, null, null) }
+            return
+        }
+        if (activeHoldStroke != null) return
+        val stroke = GestureDescription.StrokeDescription(Path().apply { moveTo(x, y) }, 0L, 16L, true)
+        activeHoldStroke = stroke
+        holdGestureInFlight = true
+        val gesture = GestureDescription.Builder()
+            .setDisplayId(Display.DEFAULT_DISPLAY)
+            .addStroke(stroke)
+            .build()
+        runCatching {
+            dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) { holdGestureInFlight = false }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    holdGestureInFlight = false
+                    activeHoldStroke = null
+                }
+            }, handler)
+        }.onFailure {
+            holdGestureInFlight = false
+            activeHoldStroke = null
+        }
+    }
+
+    private fun enqueueCursorScroll(dy: Float) {
+        pendingScrollDy += dy
+        if (!scrollGestureInFlight) {
+            flushPendingScroll()
+        }
+    }
+
+    private fun flushPendingScroll() {
+        val dy = pendingScrollDy
+        if (kotlin.math.abs(dy) < 4f) {
+            pendingScrollDy = 0f
+            return
+        }
+        pendingScrollDy = 0f
+        ensureTopDisplayMetrics()
+        val existing = activeScrollStroke
+        if (existing == null) {
+            val x = cursorX.coerceIn(1f, (topDisplayWidth - 2).toFloat())
+            val startY = cursorY.coerceIn(1f, (topDisplayHeight - 2).toFloat())
+            val nextY = (startY + dy).coerceIn(1f, (topDisplayHeight - 2).toFloat())
+            if (kotlin.math.abs(nextY - startY) < 2f) return
+            scrollCurrentX = x
+            scrollCurrentY = nextY
+            scrollGestureInFlight = true
+            val path = Path().apply {
+                moveTo(x, startY)
+                lineTo(x, nextY)
+            }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, 24L, true)
+            activeScrollStroke = stroke
+            val gesture = GestureDescription.Builder()
+                .setDisplayId(Display.DEFAULT_DISPLAY)
+                .addStroke(stroke)
+                .build()
+            runCatching {
+                dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        scrollGestureInFlight = false
+                        if (kotlin.math.abs(pendingScrollDy) >= 4f && activeScrollStroke != null) flushPendingScroll()
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        scrollGestureInFlight = false
+                        activeScrollStroke = null
+                        pendingScrollDy = 0f
+                    }
+                }, handler)
+            }.onFailure {
+                scrollGestureInFlight = false
+                activeScrollStroke = null
+                pendingScrollDy = 0f
+            }
+        } else {
+            val prevY = scrollCurrentY
+            val nextY = (prevY + dy).coerceIn(1f, (topDisplayHeight - 2).toFloat())
+            scrollCurrentY = nextY
+            scrollGestureInFlight = true
+            val path = Path().apply {
+                moveTo(scrollCurrentX, prevY)
+                lineTo(scrollCurrentX, nextY)
+            }
+            val nextStroke = existing.continueStroke(path, 0L, 20L, true)
+            activeScrollStroke = nextStroke
+            val gesture = GestureDescription.Builder()
+                .setDisplayId(Display.DEFAULT_DISPLAY)
+                .addStroke(nextStroke)
+                .build()
+            runCatching {
+                dispatchGesture(gesture, object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        scrollGestureInFlight = false
+                        if (kotlin.math.abs(pendingScrollDy) >= 4f && activeScrollStroke != null) flushPendingScroll()
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        scrollGestureInFlight = false
+                        activeScrollStroke = null
+                        pendingScrollDy = 0f
+                    }
+                }, handler)
+            }.onFailure {
+                scrollGestureInFlight = false
+                activeScrollStroke = null
+                pendingScrollDy = 0f
+            }
+        }
+    }
+
+    private fun finishCursorScroll() {
+        pendingScrollDy = 0f
+        val existing = activeScrollStroke ?: return
+        activeScrollStroke = null
+        val path = Path().apply { moveTo(scrollCurrentX, scrollCurrentY) }
+        val endStroke = existing.continueStroke(path, 0L, 16L, false)
+        val gesture = GestureDescription.Builder()
+            .setDisplayId(Display.DEFAULT_DISPLAY)
+            .addStroke(endStroke)
+            .build()
+        runCatching { dispatchGesture(gesture, null, null) }
+    }
+
     override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        removeCursorOverlay()
+        return super.onUnbind(intent)
+    }
 }

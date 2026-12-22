@@ -148,6 +148,11 @@ object AppRepository {
         }
     }
 
+    fun cancelPendingLaunchRetry(displayId: Int?) {
+        val key = displayId ?: android.view.Display.DEFAULT_DISPLAY
+        pendingLaunchRetries.remove(key)?.let { mainHandler.removeCallbacks(it) }
+    }
+
     fun launchApp(context: Context, app: AppInfo, targetDisplayId: Int? = null): Result<Unit> {
         LauncherSettings.recordRecentLaunch(context.applicationContext, app.componentKey)
         return launchComponent(context, ComponentName(app.packageName, app.activityName), targetDisplayId)
