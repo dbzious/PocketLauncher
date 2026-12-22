@@ -3,7 +3,12 @@ package com.pocketlauncher.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.view.Display
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -37,6 +42,47 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
 
     companion object {
         private var activeInstance: java.lang.ref.WeakReference<SecondaryHomeAccessibilityService>? = null
+
+        fun isAvailable(): Boolean = activeInstance?.get() != null
+
+        fun setCursorVisible(visible: Boolean) {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.setCursorOverlayVisible(visible) }
+        }
+
+        fun moveCursorBy(dx: Float, dy: Float) {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.moveCursorOverlayBy(dx, dy) }
+        }
+
+        fun tapAtCursor() {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.dispatchCursorTap(durationMs = 45L) }
+        }
+
+        fun longPressAtCursor() {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.dispatchCursorTap(durationMs = 550L) }
+        }
+
+        fun scrollAtCursor(dy: Float) {
+            val service = activeInstance?.get() ?: return
+            service.handler.post { service.dispatchCursorScroll(dy) }
+        }
+
+        fun performTopGlobalAction(action: Int): Boolean {
+            val service = activeInstance?.get() ?: return false
+            return service.performGlobalAction(action)
+        }
+
+        fun swapScreens(): Boolean {
+            val service = activeInstance?.get() ?: return false
+            return ScreenSwapHelper.swapScreens(
+                service.applicationContext,
+                service.windowsOnAllDisplays,
+                service.observedWindowPackages
+            )
+        }
 
         fun openSystemPanel(quickSettings: Boolean): Boolean {
             val service = activeInstance?.get() ?: return false
@@ -128,6 +174,7 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        removeCursorOverlay()
         activeInstance = null
         handler.removeCallbacks(swapComboRunnable)
         handler.removeCallbacks(restoreSecondaryAfterSwap)
@@ -237,5 +284,131 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var cursorWindowManager: WindowManager? = null
+    private var cursorView: View? = null
+    private var cursorLayoutParams: WindowManager.LayoutParams? = null
+    private var cursorX = -1f
+    private var cursorY = -1f
+    private var topDisplayWidth = 1080
+    private var topDisplayHeight = 1920
+    private var cursorSizePx = 72
+
+    private fun ensureTopDisplayMetrics() {
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(metrics)
+        if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+            topDisplayWidth = metrics.widthPixels
+            topDisplayHeight = metrics.heightPixels
+        }
+        cursorSizePx = (24 * resources.displayMetrics.density).toInt().coerceAtLeast(28)
+        if (cursorX < 0f || cursorY < 0f) {
+            cursorX = topDisplayWidth * 0.5f
+            cursorY = topDisplayHeight * 0.5f
+        }
+    }
+
+    private fun setCursorOverlayVisible(visible: Boolean) {
+        if (!visible) {
+            removeCursorOverlay()
+            return
+        }
+        ensureTopDisplayMetrics()
+        if (cursorView != null) {
+            cursorView?.visibility = View.VISIBLE
+            return
+        }
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val displayContext = createDisplayContext(display)
+        val wm = displayContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        val view = ImageView(displayContext).apply {
+            setImageResource(com.pocketlauncher.R.drawable.ic_cursor_arrow)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val lp = WindowManager.LayoutParams(
+            cursorSizePx,
+            cursorSizePx,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            val hotSpotX = (cursorSizePx * (4.6f / 24f)).toInt()
+            val hotSpotY = (cursorSizePx * (3.4f / 24f)).toInt()
+            x = cursorX.toInt() - hotSpotX
+            y = cursorY.toInt() - hotSpotY
+        }
+        runCatching {
+            wm.addView(view, lp)
+            cursorWindowManager = wm
+            cursorView = view
+            cursorLayoutParams = lp
+        }
+    }
+
+    private fun moveCursorOverlayBy(dx: Float, dy: Float) {
+        ensureTopDisplayMetrics()
+        if (cursorView == null) setCursorOverlayVisible(true)
+        cursorX = (cursorX + dx).coerceIn(1f, (topDisplayWidth - 2).toFloat())
+        cursorY = (cursorY + dy).coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        val wm = cursorWindowManager ?: return
+        val view = cursorView ?: return
+        val lp = cursorLayoutParams ?: return
+        val hotSpotX = (cursorSizePx * (4.6f / 24f)).toInt()
+        val hotSpotY = (cursorSizePx * (3.4f / 24f)).toInt()
+        lp.x = cursorX.toInt() - hotSpotX
+        lp.y = cursorY.toInt() - hotSpotY
+        runCatching { wm.updateViewLayout(view, lp) }
+    }
+
+    private fun removeCursorOverlay() {
+        val wm = cursorWindowManager
+        val view = cursorView
+        if (wm != null && view != null) {
+            runCatching { wm.removeViewImmediate(view) }
+        }
+        cursorWindowManager = null
+        cursorView = null
+        cursorLayoutParams = null
+    }
+
+    private fun dispatchCursorTap(durationMs: Long) {
+        ensureTopDisplayMetrics()
+        val x = cursorX.coerceIn(1f, (topDisplayWidth - 2).toFloat())
+        val y = cursorY.coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .setDisplayId(Display.DEFAULT_DISPLAY)
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+            .build()
+        runCatching { dispatchGesture(gesture, null, null) }
+    }
+
+    private fun dispatchCursorScroll(dy: Float) {
+        ensureTopDisplayMetrics()
+        val x = cursorX.coerceIn(1f, (topDisplayWidth - 2).toFloat())
+        val startY = cursorY.coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        val endY = (startY + dy).coerceIn(1f, (topDisplayHeight - 2).toFloat())
+        if (kotlin.math.abs(endY - startY) < 2f) return
+        val path = Path().apply {
+            moveTo(x, startY)
+            lineTo(x, endY)
+        }
+        val gesture = GestureDescription.Builder()
+            .setDisplayId(Display.DEFAULT_DISPLAY)
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 140L))
+            .build()
+        runCatching { dispatchGesture(gesture, null, null) }
+    }
+
     override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        removeCursorOverlay()
+        return super.onUnbind(intent)
+    }
 }

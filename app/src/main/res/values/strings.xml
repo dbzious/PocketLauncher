@@ -205,9 +205,9 @@
     <string name="icon_shape_default">Default</string>
     <string name="shape_teardrop">Teardrop</string>
     <string name="shape_leaf">Leaf</string>
-    <string name="shape_clover">Clover</string>
-    <string name="shape_flower">Flower</string>
-    <string name="shape_burst">Burst</string>
+    <string name="shape_sunny">Sunny</string>
+    <string name="shape_cookie_9">Cookie</string>
+    <string name="shape_cookie_12">Scallop</string>
     <string name="settings_dynamic_colors">Dynamic colors (Material You)</string>
     <string name="settings_dynamic_colors_sub">Adapt palette to your wallpaper</string>
     <string name="settings_haptic">Haptic feedback</string>
@@ -474,4 +474,23 @@
     <string name="settings_reset_everything_confirm">All settings and home pages will be reset, including their widgets and items. This cannot be undone.</string>
     <string name="uninstall_failed_title">Unable to uninstall</string>
     <string name="uninstall_failed_message">%1$s cannot be uninstalled. Would you like to hide it from the app drawer instead?</string>
+    <string name="settings_bottom_hub_title">Bottom screen hub</string>
+    <string name="settings_bottom_hub_subtitle">Top-screen trackpad and global quick actions</string>
+    <string name="settings_bottom_screen_tools">Enable bottom screen hub</string>
+    <string name="settings_bottom_screen_tools_sub">Adds an extra left page on the bottom screen with a top-screen trackpad and global buttons</string>
+    <string name="settings_trackpad_sensitivity">Trackpad sensitivity</string>
+    <string name="settings_accessibility_status_active">Accessibility service active</string>
+    <string name="settings_accessibility_status_inactive">Accessibility service inactive</string>
+    <string name="tools_page_title">Top screen hub</string>
+    <string name="tools_trackpad_hint">Slide to move cursor · Tap to click · Hold to long-press · 2 fingers to scroll</string>
+    <string name="tools_action_back">Back</string>
+    <string name="tools_action_home">Home</string>
+    <string name="tools_action_recents">Recents</string>
+    <string name="tools_action_notifications">Notifications</string>
+    <string name="tools_action_quick_settings">Quick Settings</string>
+    <string name="tools_action_screenshot">Screenshot</string>
+    <string name="tools_action_swap">Swap</string>
+    <string name="tools_accessibility_title">Accessibility service required</string>
+    <string name="tools_accessibility_body">Enable PocketLauncher in Accessibility Settings to control the top-screen cursor and global actions.</string>
+    <string name="tools_accessibility_open">Open Accessibility</string>
 </resources>

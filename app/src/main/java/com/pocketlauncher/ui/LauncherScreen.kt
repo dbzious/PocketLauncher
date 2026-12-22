@@ -150,11 +150,22 @@ fun LauncherScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val hasToolsPage = isSecondaryScreen && prefs.isDualScreenActive() && displayState.hasSecondaryDisplay && prefs.bottomScreenToolsEnabled
+    val toolsPageOffset = if (hasToolsPage) 1 else 0
     var homeEditPageEnabled by remember { mutableStateOf(false) }
     val horizontalPagerState = rememberPagerState(
-        initialPage = 0,
-        pageCount = { pageCount.coerceAtLeast(1) + if (homeEditPageEnabled && pageCount < HomeGridRepository.MAX_PAGES) 1 else 0 }
+        initialPage = toolsPageOffset,
+        pageCount = { toolsPageOffset + pageCount.coerceAtLeast(1) + if (homeEditPageEnabled && pageCount < HomeGridRepository.MAX_PAGES) 1 else 0 }
     )
+    var prevToolsPageOffset by remember { mutableStateOf(toolsPageOffset) }
+    LaunchedEffect(toolsPageOffset, pageCount) {
+        if (prevToolsPageOffset != toolsPageOffset) {
+            val delta = toolsPageOffset - prevToolsPageOffset
+            prevToolsPageOffset = toolsPageOffset
+            val maxPage = (toolsPageOffset + pageCount - 1).coerceAtLeast(0)
+            horizontalPagerState.scrollToPage((horizontalPagerState.currentPage + delta).coerceIn(0, maxPage))
+        }
+    }
     val coroutineScope = rememberCoroutineScope()
     val homeScreenKey = if (isSecondaryScreen) "secondary" else "primary"
     val scrollRequests by HomeGridRepository.scrollRequestByScreen.collectAsState()
@@ -178,15 +189,15 @@ fun LauncherScreen(
     val blurAnim = remember { Animatable(0f) }
     var overlayPullFraction by remember { mutableStateOf(0f) }
     val blurMotionSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    LaunchedEffect(homeScreenKey, horizontalPagerState.currentPage, pageCount) {
-        HomeGridRepository.setCurrentPage(homeScreenKey, horizontalPagerState.currentPage.coerceAtMost((pageCount - 1).coerceAtLeast(0)))
+    LaunchedEffect(homeScreenKey, horizontalPagerState.currentPage, pageCount, toolsPageOffset) {
+        HomeGridRepository.setCurrentPage(homeScreenKey, (horizontalPagerState.currentPage - toolsPageOffset).coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
     }
 
-    LaunchedEffect(homeScreenKey, scrollRequests[homeScreenKey], pageCount) {
+    LaunchedEffect(homeScreenKey, scrollRequests[homeScreenKey], pageCount, toolsPageOffset) {
         val request = scrollRequests[homeScreenKey] ?: return@LaunchedEffect
         if (lastHandledHomeScrollRequest == request.second) return@LaunchedEffect
         val requestedPage = request.first
-        val targetPage = requestedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+        val targetPage = requestedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)) + toolsPageOffset
         if (horizontalPagerState.currentPage != targetPage) {
             horizontalPagerState.animateScrollToPage(targetPage)
         }
@@ -205,8 +216,8 @@ fun LauncherScreen(
             showDrawer = false
             showWidgetPicker = false
             drawerMenuTarget = null
-            if (horizontalPagerState.currentPage != 0) {
-                horizontalPagerState.animateScrollToPage(0)
+            if (horizontalPagerState.currentPage != toolsPageOffset) {
+                horizontalPagerState.animateScrollToPage(toolsPageOffset)
             }
         }
     }
@@ -527,9 +538,9 @@ fun LauncherScreen(
                 add(com.pocketlauncher.input.GamepadHint(GamepadAction.PREV_PAGE, R.string.gamepad_hint_previous_page))
                 if (horizontalPagerState.currentPage > 1) add(com.pocketlauncher.input.GamepadHint(GamepadAction.FIRST_PAGE, R.string.gamepad_hint_first_page))
             }
-            if (horizontalPagerState.currentPage < pageCount - 1) {
+            if (horizontalPagerState.currentPage < toolsPageOffset + pageCount - 1) {
                 add(com.pocketlauncher.input.GamepadHint(GamepadAction.NEXT_PAGE, R.string.gamepad_hint_next_page))
-                if (horizontalPagerState.currentPage < pageCount - 2) add(com.pocketlauncher.input.GamepadHint(GamepadAction.LAST_PAGE, R.string.gamepad_hint_last_page))
+                if (horizontalPagerState.currentPage < toolsPageOffset + pageCount - 2) add(com.pocketlauncher.input.GamepadHint(GamepadAction.LAST_PAGE, R.string.gamepad_hint_last_page))
             }
         }
         if (isDualScreenActive) {
@@ -573,6 +584,9 @@ fun LauncherScreen(
             swipeDownTwoFingers = screenSettings.swipeDownTwoFingers,
             widgetHostManager = widgetHostManager,
             isSecondaryScreen = isSecondaryScreen,
+            hasToolsPage = hasToolsPage,
+            screenSwapEnabled = prefs.screenSwapEnabled,
+            trackpadSensitivity = prefs.trackpadSensitivity,
             isPreviewMode = isPreviewMode,
             homePressTick = homePressTick,
             preferredDialogApp = preferredScreenEditTarget,
@@ -623,7 +637,7 @@ fun LauncherScreen(
             onAddPage = onAddPage,
             onRemovePage = { pageToRemove ->
                 onRemovePage(pageToRemove)
-                val targetAfterDelete = (pageToRemove - 1).coerceAtLeast(0)
+                val targetAfterDelete = (pageToRemove - 1).coerceAtLeast(0) + toolsPageOffset
                 coroutineScope.launch {
                     horizontalPagerState.animateScrollToPage(targetAfterDelete)
                 }
@@ -787,7 +801,7 @@ fun LauncherScreen(
                 isDraggingWidgetOut = externalDraggedWidget != null || widgetPickerClosedByDrag,
                 onSelectWidgetAuto = { option ->
                     showWidgetPicker = false
-                    onSelectWidgetAuto(option, horizontalPagerState.currentPage)
+                    onSelectWidgetAuto(option, (horizontalPagerState.currentPage - toolsPageOffset).coerceAtLeast(0))
                 },
                 onDragWidgetOutStart = { option, rootPos ->
                     externalDraggedWidget = option
@@ -949,7 +963,7 @@ fun LauncherScreen(
                     runCatching { context.startActivity(intent) }
                 },
                 onCreateShortcut = {
-                    onCreateShortcut(app, horizontalPagerState.currentPage)
+                    onCreateShortcut(app, (horizontalPagerState.currentPage - toolsPageOffset).coerceAtLeast(0))
                     showDrawer = false
                 },
                 onOpenOppositeScreen = {

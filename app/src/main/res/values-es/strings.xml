@@ -205,9 +205,9 @@
     <string name="icon_shape_default">Por defecto</string>
     <string name="shape_teardrop">Lágrima</string>
     <string name="shape_leaf">Hoja</string>
-    <string name="shape_clover">Trébol</string>
-    <string name="shape_flower">Flor</string>
-    <string name="shape_burst">Estrella</string>
+    <string name="shape_sunny">Sol</string>
+    <string name="shape_cookie_9">Galleta</string>
+    <string name="shape_cookie_12">Onda</string>
     <string name="settings_dynamic_colors">Colores dinámicos (Material You)</string>
     <string name="settings_dynamic_colors_sub">Adaptar la paleta al fondo de pantalla</string>
     <string name="settings_haptic">Respuesta háptica</string>
@@ -474,4 +474,23 @@
     <string name="settings_reset_everything_confirm">Se restablecerán todos los ajustes y se eliminarán los elementos y páginas de inicio, incluidos los widgets. Esta acción no se puede deshacer.</string>
     <string name="uninstall_failed_title">No se puede desinstalar</string>
     <string name="uninstall_failed_message">No se puede desinstalar %1$s. ¿Quieres ocultarla del cajón de aplicaciones?</string>
+    <string name="settings_bottom_hub_title">Panel de pantalla inferior</string>
+    <string name="settings_bottom_hub_subtitle">Trackpad para la pantalla superior y acciones globales</string>
+    <string name="settings_bottom_screen_tools">Activar panel de pantalla inferior</string>
+    <string name="settings_bottom_screen_tools_sub">Añade una página extra a la izquierda con trackpad para la pantalla superior y botones globales</string>
+    <string name="settings_trackpad_sensitivity">Sensibilidad del trackpad</string>
+    <string name="settings_accessibility_status_active">Servicio de accesibilidad activo</string>
+    <string name="settings_accessibility_status_inactive">Servicio de accesibilidad inactivo</string>
+    <string name="tools_page_title">Control de pantalla superior</string>
+    <string name="tools_trackpad_hint">Desliza para mover · Toca para pulsar · Mantén para pulsación larga · 2 dedos para scroll</string>
+    <string name="tools_action_back">Atrás</string>
+    <string name="tools_action_home">Inicio</string>
+    <string name="tools_action_recents">Recientes</string>
+    <string name="tools_action_notifications">Notif.</string>
+    <string name="tools_action_quick_settings">Ajustes</string>
+    <string name="tools_action_screenshot">Captura</string>
+    <string name="tools_action_swap">Cambiar</string>
+    <string name="tools_accessibility_title">Servicio de accesibilidad requerido</string>
+    <string name="tools_accessibility_body">Activa PocketLauncher en Ajustes de accesibilidad para controlar el puntero superior y las acciones globales.</string>
+    <string name="tools_accessibility_open">Abrir Accesibilidad</string>
 </resources>

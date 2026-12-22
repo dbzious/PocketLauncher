@@ -694,26 +694,12 @@ internal fun buildAndroidIconShapePath(
                 android.graphics.Path.Direction.CW
             )
         }
-        com.pocketlauncher.data.IconShape.CLOVER,
-        com.pocketlauncher.data.IconShape.FLOWER,
-        com.pocketlauncher.data.IconShape.BURST -> {
-            val (petals, base, amp) = when (iconShape) {
-                com.pocketlauncher.data.IconShape.CLOVER -> Triple(4, 0.86f, 0.14f)
-                com.pocketlauncher.data.IconShape.FLOWER -> Triple(8, 0.89f, 0.11f)
-                else -> Triple(12, 0.91f, 0.09f)
-            }
-            val cx = width / 2f
-            val cy = height / 2f
-            val maxR = minSide / 2f
-            val steps = petals * 18
-            for (i in 0..steps) {
-                val theta = (2.0 * kotlin.math.PI * i / steps) - kotlin.math.PI / 2.0
-                val r = maxR * (base + amp * kotlin.math.cos(petals * theta).toFloat())
-                val x = cx + r * kotlin.math.cos(theta).toFloat()
-                val y = cy + r * kotlin.math.sin(theta).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            path.close()
+        com.pocketlauncher.data.IconShape.SUNNY,
+        com.pocketlauncher.data.IconShape.COOKIE_9,
+        com.pocketlauncher.data.IconShape.COOKIE_12 -> {
+            val polygon = com.pocketlauncher.ui.components.materialPolygonForIconShape(iconShape)
+                ?: return null
+            return com.pocketlauncher.ui.components.buildFittedAndroidPolygonPath(polygon, width, height)
         }
     }
     return path
@@ -728,11 +714,11 @@ internal fun composeIconShape(iconShape: com.pocketlauncher.data.IconShape): and
         com.pocketlauncher.data.IconShape.ROUNDED -> RoundedCornerShape(14)
         com.pocketlauncher.data.IconShape.TEARDROP -> RoundedCornerShape(topStartPercent = 50, topEndPercent = 50, bottomEndPercent = 10, bottomStartPercent = 50)
         com.pocketlauncher.data.IconShape.LEAF -> RoundedCornerShape(topStartPercent = 50, topEndPercent = 14, bottomEndPercent = 50, bottomStartPercent = 14)
-        com.pocketlauncher.data.IconShape.CLOVER,
-        com.pocketlauncher.data.IconShape.FLOWER,
-        com.pocketlauncher.data.IconShape.BURST -> androidx.compose.foundation.shape.GenericShape { size, _ ->
-            buildAndroidIconShapePath(iconShape, size.width, size.height)?.let { androidPath ->
-                addPath(androidPath.asComposePath())
+        com.pocketlauncher.data.IconShape.SUNNY,
+        com.pocketlauncher.data.IconShape.COOKIE_9,
+        com.pocketlauncher.data.IconShape.COOKIE_12 -> {
+            com.pocketlauncher.ui.components.materialPolygonForIconShape(iconShape)?.let {
+                com.pocketlauncher.ui.components.composeMaterialPolygonShape(it)
             }
         }
     }

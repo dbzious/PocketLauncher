@@ -374,6 +374,7 @@ internal enum class SettingsPage(@StringRes val titleRes: Int) {
     APPEARANCE(R.string.settings_appearance_title),
     GESTURES(R.string.settings_gestures_title),
     CONTROLLER(R.string.settings_controller_navigation_title),
+    BOTTOM_HUB(R.string.settings_bottom_hub_title),
     SYSTEM(R.string.settings_system_title)
 }
 
@@ -786,7 +787,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
             // Prominent Global vs Per-Screen selector (hidden on global System page or in single-screen mode)
-            if (currentPage != SettingsPage.SYSTEM && isDualScreenActive) {
+            if (currentPage != SettingsPage.SYSTEM && currentPage != SettingsPage.BOTTOM_HUB && isDualScreenActive) {
                 ScopeSelectorCard(
                     syncScreens = prefs.syncScreens,
                     editingSecondary = editingSecondary,
@@ -1481,11 +1482,22 @@ fun SettingsScreen(
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = stringResource(R.string.settings_icon_shape),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_icon_shape),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(screenSettings.iconShape.labelRes),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1505,7 +1517,7 @@ fun SettingsScreen(
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .height(54.dp)
-                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .clip(RoundedCornerShape(16.dp))
                                                         .background(
                                                             if (selected) MaterialTheme.colorScheme.primaryContainer
                                                             else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1515,7 +1527,7 @@ fun SettingsScreen(
                                                                 Modifier.border(
                                                                     2.dp,
                                                                     MaterialTheme.colorScheme.primary,
-                                                                    RoundedCornerShape(14.dp)
+                                                                    RoundedCornerShape(16.dp)
                                                                 )
                                                             } else {
                                                                 Modifier
@@ -1548,6 +1560,9 @@ fun SettingsScreen(
                                                         )
                                                     }
                                                 }
+                                            }
+                                            repeat(5 - rowShapes.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
                                             }
                                         }
                                     }
@@ -1899,6 +1914,9 @@ fun SettingsScreen(
                         onOpenSwapCombo = { showSwapComboDialog = true },
                         onOpenShortcutPicker = { shortcutPickerTarget = it }
                     )
+                }
+                SettingsPage.BOTTOM_HUB -> {
+                    SettingsBottomHubPage(context = context, prefs = prefs)
                 }
                 SettingsPage.SYSTEM -> {
                     SettingsSystemPage(

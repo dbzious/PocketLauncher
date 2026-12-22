@@ -51,9 +51,9 @@ enum class IconShape(@StringRes val labelRes: Int) {
     ROUNDED(R.string.shape_rounded),
     TEARDROP(R.string.shape_teardrop),
     LEAF(R.string.shape_leaf),
-    CLOVER(R.string.shape_clover),
-    FLOWER(R.string.shape_flower),
-    BURST(R.string.shape_burst)
+    SUNNY(R.string.shape_sunny),
+    COOKIE_9(R.string.shape_cookie_9),
+    COOKIE_12(R.string.shape_cookie_12)
 }
 
 enum class SearchBarPosition(@StringRes val labelRes: Int) {
@@ -80,6 +80,8 @@ enum class StatusBarMode(@StringRes val labelRes: Int) {
 data class ScreenSettings(
     val useDynamicColors: Boolean = true,
     val themeColor: Int = 0,
+    val bottomScreenToolsEnabled: Boolean = false,
+    val trackpadSensitivity: Float = 1.65f,
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val contextualGamepadHintsEnabled: Boolean = true,
     val gridColumns: Int = 6,
@@ -158,6 +160,8 @@ data class LauncherPrefs(
     val uiSoundsEnabled: Boolean = false,
     val useDynamicColors: Boolean = true,
     val themeColor: Int = 0,
+    val bottomScreenToolsEnabled: Boolean = false,
+    val trackpadSensitivity: Float = 1.65f,
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val autoCheckUpdates: Boolean = true,
     val gamepadNavigationEnabled: Boolean = true,
@@ -212,6 +216,8 @@ object LauncherSettings {
     private const val KEY_GAMEPAD_SHORT_BINDINGS = "gamepad_short_bindings"
     private const val KEY_GAMEPAD_LONG_BINDINGS = "gamepad_long_bindings"
     private const val KEY_SCREEN_SWAP_ENABLED = "screen_swap_enabled"
+    private const val KEY_BOTTOM_SCREEN_TOOLS_ENABLED = "bottom_screen_tools_enabled"
+    private const val KEY_TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
     private const val KEY_SWAP_COMBO_FIRST = "swap_combo_first"
     private const val KEY_SWAP_COMBO_SECOND = "swap_combo_second"
     private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
@@ -312,6 +318,8 @@ object LauncherSettings {
             gamepadShortBindings = shortBindings,
             gamepadLongBindings = longBindings,
             screenSwapEnabled = sp.getBoolean(KEY_SCREEN_SWAP_ENABLED, true),
+            bottomScreenToolsEnabled = sp.getBoolean(KEY_BOTTOM_SCREEN_TOOLS_ENABLED, false),
+            trackpadSensitivity = sp.getFloat(KEY_TRACKPAD_SENSITIVITY, 1.65f).coerceIn(0.8f, 3.0f),
             swapComboFirst = swapFirst,
             swapComboSecond = swapSecond,
             hasPromptedDefaultHome = promptedDefaultHome,
@@ -498,6 +506,10 @@ object LauncherSettings {
             saveScreen(sp, "primary", primary); saveScreen(sp, "secondary", secondary)
         } else {
             updateScreenSettings(context, isSecondary) { resetScreen(it, isSecondary) }
+        }
+        if (section == "BOTTOM_HUB") {
+            setBottomScreenToolsEnabled(context, false)
+            setTrackpadSensitivity(context, 1.65f)
         }
         if (section == "APPEARANCE") { setHapticEnabled(context, true); setUiSoundsEnabled(context, false) }
         if (section == "CONTROLLER") {
@@ -815,6 +827,19 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(screenSwapEnabled = enabled)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_SCREEN_SWAP_ENABLED, enabled).apply()
+    }
+
+    fun setBottomScreenToolsEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(bottomScreenToolsEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_BOTTOM_SCREEN_TOOLS_ENABLED, enabled).apply()
+    }
+
+    fun setTrackpadSensitivity(context: Context, sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(0.8f, 3.0f)
+        _prefs.value = _prefs.value.copy(trackpadSensitivity = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_TRACKPAD_SENSITIVITY, clamped).apply()
     }
 
     fun setSwapCombo(

@@ -54,6 +54,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.FileDownload
@@ -226,6 +227,18 @@ internal fun SettingsMainPage(
                 onClick = { onSelectPage(SettingsPage.CONTROLLER) }
             )
         }
+        if (isDualScreenActive) {
+            SectionDivider()
+            SettingsCategoryRow(
+                icon = Icons.Rounded.AutoAwesome,
+                iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                title = stringResource(R.string.settings_bottom_hub_title),
+                subtitle = stringResource(R.string.settings_bottom_hub_subtitle),
+                focusKey = SettingsPage.BOTTOM_HUB,
+                onClick = { onSelectPage(SettingsPage.BOTTOM_HUB) }
+            )
+        }
         SectionDivider()
         SettingsCategoryRow(
             icon = Icons.Rounded.TabletAndroid,
@@ -305,6 +318,102 @@ internal fun SettingsGesturesPage(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsBottomHubPage(
+    context: android.content.Context,
+    prefs: LauncherPrefs
+) {
+    val serviceActive = com.pocketlauncher.service.SecondaryHomeAccessibilityService.isAvailable()
+    SettingsCard {
+        SwitchRow(
+            title = stringResource(R.string.settings_bottom_screen_tools),
+            subtitle = stringResource(R.string.settings_bottom_screen_tools_sub),
+            checked = prefs.bottomScreenToolsEnabled,
+            onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomScreenToolsEnabled(context, it) }
+        )
+        SectionDivider()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .settingsFocusable(
+                    onLeft = {
+                        com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(
+                            context,
+                            (prefs.trackpadSensitivity - 0.15f).coerceAtLeast(0.8f)
+                        )
+                    },
+                    onRight = {
+                        com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(
+                            context,
+                            (prefs.trackpadSensitivity + 0.15f).coerceAtMost(3.0f)
+                        )
+                    }
+                )
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_trackpad_sensitivity),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${(prefs.trackpadSensitivity * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = prefs.trackpadSensitivity,
+                onValueChange = { com.pocketlauncher.data.LauncherSettings.setTrackpadSensitivity(context, it) },
+                valueRange = 0.8f..3.0f
+            )
+        }
+        SectionDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = stringResource(
+                        if (serviceActive) R.string.settings_accessibility_status_active
+                        else R.string.settings_accessibility_status_inactive
+                    ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (serviceActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+                Text(
+                    text = stringResource(R.string.tools_accessibility_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (!serviceActive) {
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.tools_accessibility_open))
                 }
             }
         }
