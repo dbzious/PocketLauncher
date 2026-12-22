@@ -50,6 +50,40 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
             service.handler.post { service.setCursorOverlayVisible(visible) }
         }
 
+        fun showKeyboard(view: android.view.View) {
+            val service = activeInstance?.get()
+            if (service != null) {
+                runCatching {
+                    service.softKeyboardController.showMode = SHOW_MODE_AUTO
+                }
+                val focusedInput = runCatching {
+                    service.windows
+                        .filter { it.displayId == Display.DEFAULT_DISPLAY }
+                        .firstNotNullOfOrNull { win ->
+                            win.root?.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+                        }
+                }.getOrNull()
+                if (focusedInput != null) {
+                    val rect = android.graphics.Rect()
+                    focusedInput.getBoundsInScreen(rect)
+                    if (!rect.isEmpty) {
+                        service.handler.post {
+                            service.dispatchTapAt(rect.centerX().toFloat(), rect.centerY().toFloat())
+                        }
+                    } else {
+                        runCatching {
+                            focusedInput.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS)
+                            focusedInput.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+                        }
+                    }
+                    return
+                }
+            }
+            val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            @Suppress("DEPRECATION")
+            imm?.toggleSoftInput(android.view.inputmethod.InputMethodManager.SHOW_FORCED, 0)
+        }
+
         fun moveCursorBy(dx: Float, dy: Float) {
             val service = activeInstance?.get() ?: return
             service.handler.post { service.moveCursorOverlayBy(dx, dy) }
@@ -415,6 +449,15 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
                 activeHoldStroke = null
             }
         }
+    }
+
+    private fun dispatchTapAt(x: Float, y: Float) {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .setDisplayId(Display.DEFAULT_DISPLAY)
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 45L))
+            .build()
+        runCatching { dispatchGesture(gesture, null, handler) }
     }
 
     private fun removeCursorOverlay() {
