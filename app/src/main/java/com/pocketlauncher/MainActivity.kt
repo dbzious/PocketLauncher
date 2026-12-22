@@ -280,8 +280,8 @@ open class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(prefs.deviceType) {
                 val orientation = if (prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE)
-                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
-                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 if (requestedOrientation != orientation) requestedOrientation = orientation
             }
 

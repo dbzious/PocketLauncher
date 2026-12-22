@@ -111,7 +111,7 @@ class SecondaryActivity : ComponentActivity() {
             return
         }
         HomeGridRepository.loadItems(applicationContext, SCREEN_KEY)
-        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
 
         setContent {
             val prefs by LauncherSettings.prefs.collectAsState()
