@@ -25,8 +25,8 @@ android {
         applicationId = "com.pocketlauncher"
         minSdk = 31
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.8"
+        versionCode = 9
+        versionName = "0.9"
     }
 
     val releaseStoreFile = signingProp("RELEASE_STORE_FILE")
