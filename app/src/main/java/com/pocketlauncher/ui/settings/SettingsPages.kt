@@ -270,8 +270,8 @@ internal fun SettingsMainPage(
                             contentDescription = null,
                             tint = hubIconBg,
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 1.dp)
+                                .align(Alignment.Center)
+                                .offset(y = 5.3.dp)
                                 .size(9.dp)
                         )
                     }

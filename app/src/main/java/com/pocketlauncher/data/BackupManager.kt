@@ -19,7 +19,8 @@ object BackupManager {
         !key.startsWith("welcome_tour_") && key !in setOf(
             "device_type", "dual_screen_mode_enabled", "defaults_version",
             "new_install_defaults", "default_home_pending",
-            "prompted_default_home", "prompted_categories", "prompted_accessibility"
+            "prompted_default_home", "prompted_categories", "prompted_accessibility",
+            "last_seen_app_version", "v08_bottom_hub_popup_shown"
         )
 
     private fun identity(context: Context): String {

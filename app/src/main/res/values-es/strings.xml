@@ -464,6 +464,10 @@
     <string name="tour_swap_toggle">Intercambiar pantallas</string>
     <string name="tour_swap_toggle_sub">Permite intercambiar las aplicaciones de pantalla con el mando</string>
     <string name="tour_swap_accessibility_needed">Para usar esta función, activa el servicio de accesibilidad.</string>
+    <string name="tour_bottom_hub_title">Panel de pantalla inferior</string>
+    <string name="tour_bottom_hub_body">Añade una página extra a la izquierda en la pantalla inferior con trackpad, controles multimedia, notas rápidas, cronómetro y ajustes de brillo/volumen.</string>
+    <string name="whats_new_08_bottom_hub_title">Novedad en 0.8: Panel inferior</string>
+    <string name="whats_new_08_bottom_hub_dismiss">Cerrar</string>
     <string name="tour_ready_revisit">Puedes volver a este tour de bienvenida cuando quieras desde los ajustes de Sistema.</string>
     <string name="settings_controller_info_hint">Ver información</string>
     <string name="settings_controller_info_start">Start</string>
@@ -541,6 +545,7 @@
     <string name="tools_counter_label_rounds">Rondas</string>
     <string name="tools_system_mute">Silenciar</string>
     <string name="tools_system_display_settings">Pantalla</string>
+    <string name="tools_system_open_settings">Aj. sistema</string>
     <string name="tools_system_screen_top">Arriba</string>
     <string name="tools_system_screen_both">Ambas</string>
     <string name="tools_system_screen_bottom">Abajo</string>

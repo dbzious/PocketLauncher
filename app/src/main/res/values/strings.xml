@@ -464,6 +464,10 @@
     <string name="tour_swap_toggle">Swap screens</string>
     <string name="tour_swap_toggle_sub">Allow the controller shortcut to swap apps between screens</string>
     <string name="tour_swap_accessibility_needed">To use this feature, enable the accessibility service.</string>
+    <string name="tour_bottom_hub_title">Bottom screen hub</string>
+    <string name="tour_bottom_hub_body">Adds an extra left page on the bottom screen with a trackpad, media controls, quick notes, timer, and brightness/volume controls.</string>
+    <string name="whats_new_08_bottom_hub_title">New in 0.8: Bottom screen hub</string>
+    <string name="whats_new_08_bottom_hub_dismiss">Dismiss</string>
     <string name="tour_ready_revisit">You can revisit this tour anytime from System settings.</string>
     <string name="settings_controller_info_hint">Show info</string>
     <string name="settings_controller_info_start">Start</string>
@@ -541,6 +545,7 @@
     <string name="tools_counter_label_rounds">Rounds</string>
     <string name="tools_system_mute">Mute</string>
     <string name="tools_system_display_settings">Display</string>
+    <string name="tools_system_open_settings">Sys. Settings</string>
     <string name="tools_system_screen_top">Top</string>
     <string name="tools_system_screen_both">Both</string>
     <string name="tools_system_screen_bottom">Bottom</string>

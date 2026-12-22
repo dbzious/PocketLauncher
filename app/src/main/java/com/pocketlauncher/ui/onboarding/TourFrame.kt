@@ -161,7 +161,7 @@ internal fun TourFrame(
 @Composable
 private fun TourIllustration(page: Int, lastPage: Int, dual: Boolean, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val artKey = when { dual -> 4; page == lastPage -> 6; page >= 4 -> 5; else -> page }
+    val artKey = when { dual -> 4; page == lastPage -> 6; lastPage == 7 && page == 5 -> 7; page >= 4 -> 5; else -> page }
     Box(
         modifier.background(Brush.linearGradient(listOf(colors.primaryContainer, colors.secondaryContainer, colors.tertiaryContainer)), RoundedCornerShape(22.dp)),
         contentAlignment = Alignment.Center
@@ -189,6 +189,34 @@ private fun TourIllustration(page: Int, lastPage: Int, dual: Boolean, modifier: 
                     Surface(shape = CircleShape, color = colors.tertiary, contentColor = colors.onTertiary) {
                         Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.padding(7.dp).size(27.dp))
                     }
+                }
+            } else if (key == 7) {
+                Box(Modifier.size(width = 112.dp, height = 112.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val w = size.width; val h = size.height
+                        drawRoundRect(
+                            colors.onPrimaryContainer.copy(alpha = .75f),
+                            Offset(w * .15f, h * .04f),
+                            Size(w * .70f, h * .40f),
+                            CornerRadius(w * .08f),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
+                        )
+                        drawRoundRect(
+                            colors.onPrimaryContainer.copy(alpha = .92f),
+                            Offset(w * .22f, h * .56f),
+                            Size(w * .56f, h * .40f),
+                            CornerRadius(w * .08f)
+                        )
+                    }
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = colors.primaryContainer,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .offset(y = 29.dp)
+                            .size(22.dp)
+                    )
                 }
             } else {
                 val icon = when (key) {
