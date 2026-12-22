@@ -59,8 +59,12 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.FileUpload
@@ -459,6 +463,55 @@ internal fun SettingsBottomHubPage(
                 )
             }
             SectionDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsFocusable(
+                        onLeft = {
+                            com.pocketlauncher.data.LauncherSettings.setTrackpadScrollSensitivity(
+                                context,
+                                (prefs.trackpadScrollSensitivity - 0.15f).coerceAtLeast(0.4f)
+                            )
+                        },
+                        onRight = {
+                            com.pocketlauncher.data.LauncherSettings.setTrackpadScrollSensitivity(
+                                context,
+                                (prefs.trackpadScrollSensitivity + 0.15f).coerceAtMost(2.5f)
+                            )
+                        }
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_trackpad_scroll_sensitivity),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${(prefs.trackpadScrollSensitivity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = prefs.trackpadScrollSensitivity,
+                    onValueChange = { com.pocketlauncher.data.LauncherSettings.setTrackpadScrollSensitivity(context, it) },
+                    valueRange = 0.4f..2.5f
+                )
+            }
+            SectionDivider()
+            SwitchRow(
+                title = stringResource(R.string.settings_trackpad_invert_scroll),
+                subtitle = stringResource(R.string.settings_trackpad_invert_scroll_sub),
+                checked = prefs.trackpadInvertScroll,
+                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setTrackpadInvertScroll(context, it) }
+            )
+            SectionDivider()
             SwitchRow(
                 title = stringResource(R.string.settings_trackpad_haptic),
                 subtitle = stringResource(R.string.settings_trackpad_haptic_sub),
@@ -468,6 +521,7 @@ internal fun SettingsBottomHubPage(
         }
 
         val enabledTabs = prefs.enabledBottomHubTabs
+        val orderedTabs = com.pocketlauncher.data.LauncherSettings.normalizeBottomHubOrder(prefs.bottomHubTabOrder)
         SettingsCard {
             Text(
                 text = stringResource(R.string.settings_bottom_hub_panels_section),
@@ -475,50 +529,33 @@ internal fun SettingsBottomHubPage(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
-            BottomHubPanelToggleRow(
-                icon = Icons.Rounded.Mouse,
-                title = stringResource(R.string.tools_tab_trackpad),
-                description = stringResource(R.string.settings_bottom_hub_panel_trackpad_desc),
-                checked = "TRACKPAD" in enabledTabs,
-                enabled = enabledTabs.size > 1 || "TRACKPAD" !in enabledTabs,
-                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "TRACKPAD", it) }
-            )
-            SectionDivider()
-            BottomHubPanelToggleRow(
-                icon = Icons.Rounded.MusicNote,
-                title = stringResource(R.string.tools_tab_media),
-                description = stringResource(R.string.settings_bottom_hub_panel_media_desc),
-                checked = "MEDIA" in enabledTabs,
-                enabled = enabledTabs.size > 1 || "MEDIA" !in enabledTabs,
-                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "MEDIA", it) }
-            )
-            SectionDivider()
-            BottomHubPanelToggleRow(
-                icon = Icons.Rounded.EditNote,
-                title = stringResource(R.string.tools_tab_notes),
-                description = stringResource(R.string.settings_bottom_hub_panel_notes_desc),
-                checked = "NOTES" in enabledTabs,
-                enabled = enabledTabs.size > 1 || "NOTES" !in enabledTabs,
-                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "NOTES", it) }
-            )
-            SectionDivider()
-            BottomHubPanelToggleRow(
-                icon = Icons.Rounded.Timer,
-                title = stringResource(R.string.tools_tab_stopwatch),
-                description = stringResource(R.string.settings_bottom_hub_panel_stopwatch_desc),
-                checked = "STOPWATCH" in enabledTabs,
-                enabled = enabledTabs.size > 1 || "STOPWATCH" !in enabledTabs,
-                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "STOPWATCH", it) }
-            )
-            SectionDivider()
-            BottomHubPanelToggleRow(
-                icon = Icons.Rounded.Tune,
-                title = stringResource(R.string.tools_tab_system),
-                description = stringResource(R.string.settings_bottom_hub_panel_system_desc),
-                checked = "SYSTEM" in enabledTabs,
-                enabled = enabledTabs.size > 1 || "SYSTEM" !in enabledTabs,
-                onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, "SYSTEM", it) }
-            )
+            orderedTabs.forEachIndexed { idx, tabKey ->
+                if (idx > 0) SectionDivider()
+                val (icon, titleRes, descRes) = when (tabKey) {
+                    "TRACKPAD" -> Triple(Icons.Rounded.Mouse, R.string.tools_tab_trackpad, R.string.settings_bottom_hub_panel_trackpad_desc)
+                    "MEDIA" -> Triple(Icons.Rounded.MusicNote, R.string.tools_tab_media, R.string.settings_bottom_hub_panel_media_desc)
+                    "NOTES" -> Triple(Icons.Rounded.EditNote, R.string.tools_tab_notes, R.string.settings_bottom_hub_panel_notes_desc)
+                    "STOPWATCH" -> Triple(Icons.Rounded.Timer, R.string.tools_tab_stopwatch, R.string.settings_bottom_hub_panel_stopwatch_desc)
+                    else -> Triple(Icons.Rounded.Tune, R.string.tools_tab_system, R.string.settings_bottom_hub_panel_system_desc)
+                }
+                val isChecked = tabKey in enabledTabs
+                BottomHubPanelToggleRow(
+                    icon = icon,
+                    title = stringResource(titleRes),
+                    description = stringResource(descRes),
+                    checked = isChecked,
+                    enabled = enabledTabs.size > 1 || !isChecked,
+                    isDefault = prefs.bottomHubDefaultTab == tabKey,
+                    canMoveUp = idx > 0,
+                    canMoveDown = idx < orderedTabs.lastIndex,
+                    onSetDefault = {
+                        if (isChecked) com.pocketlauncher.data.LauncherSettings.setBottomHubDefaultTab(context, tabKey)
+                    },
+                    onMoveUp = { com.pocketlauncher.data.LauncherSettings.moveBottomHubTab(context, tabKey, -1) },
+                    onMoveDown = { com.pocketlauncher.data.LauncherSettings.moveBottomHubTab(context, tabKey, 1) },
+                    onCheckedChange = { com.pocketlauncher.data.LauncherSettings.setBottomHubTabEnabled(context, tabKey, it) }
+                )
+            }
         }
 
         SettingsCard {
@@ -637,6 +674,12 @@ private fun BottomHubPanelToggleRow(
     description: String,
     checked: Boolean,
     enabled: Boolean,
+    isDefault: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onSetDefault: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
     onCheckedChange: (Boolean) -> Unit
 ) {
     val toggle = {
@@ -655,7 +698,7 @@ private fun BottomHubPanelToggleRow(
             .clickable(enabled = enabled, onClick = toggle)
             .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
             imageVector = icon,
@@ -673,6 +716,40 @@ private fun BottomHubPanelToggleRow(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        IconButton(
+            onClick = onSetDefault,
+            enabled = checked,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = if (isDefault) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                contentDescription = stringResource(R.string.settings_bottom_hub_default_panel),
+                tint = if (isDefault && checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(
+            onClick = onMoveUp,
+            enabled = canMoveUp,
+            modifier = Modifier.size(30.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.settings_bottom_hub_move_up),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = canMoveDown,
+            modifier = Modifier.size(30.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.settings_bottom_hub_move_down),
+                modifier = Modifier.size(18.dp)
             )
         }
         Switch(

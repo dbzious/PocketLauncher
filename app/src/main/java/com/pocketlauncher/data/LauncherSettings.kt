@@ -84,7 +84,11 @@ data class ScreenSettings(
     val hideDockInBottomHub: Boolean = true,
     val trackpadSensitivity: Float = 1.65f,
     val trackpadHapticEnabled: Boolean = true,
+    val trackpadScrollSensitivity: Float = 1.0f,
+    val trackpadInvertScroll: Boolean = false,
     val enabledBottomHubTabs: Set<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TABS,
+    val bottomHubDefaultTab: String = "TRACKPAD",
+    val bottomHubTabOrder: List<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TAB_ORDER,
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val contextualGamepadHintsEnabled: Boolean = true,
     val gridColumns: Int = 6,
@@ -167,7 +171,11 @@ data class LauncherPrefs(
     val hideDockInBottomHub: Boolean = true,
     val trackpadSensitivity: Float = 1.65f,
     val trackpadHapticEnabled: Boolean = true,
+    val trackpadScrollSensitivity: Float = 1.0f,
+    val trackpadInvertScroll: Boolean = false,
     val enabledBottomHubTabs: Set<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TABS,
+    val bottomHubDefaultTab: String = "TRACKPAD",
+    val bottomHubTabOrder: List<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TAB_ORDER,
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val autoCheckUpdates: Boolean = true,
     val gamepadNavigationEnabled: Boolean = true,
@@ -226,10 +234,30 @@ object LauncherSettings {
     private const val KEY_HIDE_DOCK_IN_BOTTOM_HUB = "hide_dock_in_bottom_hub"
     private const val KEY_TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
     private const val KEY_TRACKPAD_HAPTIC_ENABLED = "trackpad_haptic_enabled"
+    private const val KEY_TRACKPAD_SCROLL_SENSITIVITY = "trackpad_scroll_sensitivity"
+    private const val KEY_TRACKPAD_INVERT_SCROLL = "trackpad_invert_scroll"
     private const val KEY_ENABLED_BOTTOM_HUB_TABS = "enabled_bottom_hub_tabs"
+    private const val KEY_BOTTOM_HUB_DEFAULT_TAB = "bottom_hub_default_tab"
+    private const val KEY_BOTTOM_HUB_TAB_ORDER = "bottom_hub_tab_order"
     private const val KEY_BOTTOM_HUB_NOTES = "bottom_hub_notes"
 
-    val DEFAULT_BOTTOM_HUB_TABS = setOf("TRACKPAD", "MEDIA", "NOTES", "STOPWATCH", "SYSTEM")
+    val DEFAULT_BOTTOM_HUB_TAB_ORDER = listOf("TRACKPAD", "MEDIA", "NOTES", "STOPWATCH", "SYSTEM")
+    val DEFAULT_BOTTOM_HUB_TABS = DEFAULT_BOTTOM_HUB_TAB_ORDER.toSet()
+
+    fun normalizeBottomHubOrder(rawOrder: List<String>): List<String> {
+        val valid = rawOrder.filter { it in DEFAULT_BOTTOM_HUB_TABS }.distinct()
+        return valid + DEFAULT_BOTTOM_HUB_TAB_ORDER.filter { it !in valid }
+    }
+
+    fun resolveOrderedEnabledTabs(order: List<String>, enabled: Set<String>): List<String> {
+        val normalized = normalizeBottomHubOrder(order)
+        return normalized.filter { it in enabled }.ifEmpty { normalized }
+    }
+
+    fun resolveDefaultBottomHubTab(defaultTab: String, order: List<String>, enabled: Set<String>): String {
+        val orderedEnabled = resolveOrderedEnabledTabs(order, enabled)
+        return if (defaultTab in orderedEnabled) defaultTab else orderedEnabled.first()
+    }
     private const val KEY_SWAP_COMBO_FIRST = "swap_combo_first"
     private const val KEY_SWAP_COMBO_SECOND = "swap_combo_second"
     private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
@@ -334,11 +362,37 @@ object LauncherSettings {
             hideDockInBottomHub = sp.getBoolean(KEY_HIDE_DOCK_IN_BOTTOM_HUB, true),
             trackpadSensitivity = sp.getFloat(KEY_TRACKPAD_SENSITIVITY, 1.65f).coerceIn(0.8f, 3.0f),
             trackpadHapticEnabled = sp.getBoolean(KEY_TRACKPAD_HAPTIC_ENABLED, true),
+            trackpadScrollSensitivity = sp.getFloat(KEY_TRACKPAD_SCROLL_SENSITIVITY, 1.0f).coerceIn(0.4f, 2.5f),
+            trackpadInvertScroll = sp.getBoolean(KEY_TRACKPAD_INVERT_SCROLL, false),
             enabledBottomHubTabs = sp.getStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, null)
                 ?.filter { it in DEFAULT_BOTTOM_HUB_TABS }
                 ?.toSet()
                 ?.takeIf { it.isNotEmpty() }
                 ?: DEFAULT_BOTTOM_HUB_TABS,
+            bottomHubTabOrder = normalizeBottomHubOrder(
+                sp.getString(KEY_BOTTOM_HUB_TAB_ORDER, null)
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?: DEFAULT_BOTTOM_HUB_TAB_ORDER
+            ),
+            bottomHubDefaultTab = run {
+                val enabled = sp.getStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, null)
+                    ?.filter { it in DEFAULT_BOTTOM_HUB_TABS }
+                    ?.toSet()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: DEFAULT_BOTTOM_HUB_TABS
+                val order = normalizeBottomHubOrder(
+                    sp.getString(KEY_BOTTOM_HUB_TAB_ORDER, null)
+                        ?.split(',')
+                        ?.map { it.trim() }
+                        ?: DEFAULT_BOTTOM_HUB_TAB_ORDER
+                )
+                resolveDefaultBottomHubTab(
+                    sp.getString(KEY_BOTTOM_HUB_DEFAULT_TAB, "TRACKPAD") ?: "TRACKPAD",
+                    order,
+                    enabled
+                )
+            },
             swapComboFirst = swapFirst,
             swapComboSecond = swapSecond,
             hasPromptedDefaultHome = promptedDefaultHome,
@@ -867,6 +921,38 @@ object LauncherSettings {
             .putBoolean(KEY_TRACKPAD_HAPTIC_ENABLED, enabled).apply()
     }
 
+    fun setTrackpadScrollSensitivity(context: Context, sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(0.4f, 2.5f)
+        _prefs.value = _prefs.value.copy(trackpadScrollSensitivity = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_TRACKPAD_SCROLL_SENSITIVITY, clamped).apply()
+    }
+
+    fun setTrackpadInvertScroll(context: Context, invert: Boolean) {
+        _prefs.value = _prefs.value.copy(trackpadInvertScroll = invert)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_TRACKPAD_INVERT_SCROLL, invert).apply()
+    }
+
+    fun setBottomHubDefaultTab(context: Context, tabKey: String) {
+        val resolved = resolveDefaultBottomHubTab(tabKey, _prefs.value.bottomHubTabOrder, _prefs.value.enabledBottomHubTabs)
+        _prefs.value = _prefs.value.copy(bottomHubDefaultTab = resolved)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_BOTTOM_HUB_DEFAULT_TAB, resolved).apply()
+    }
+
+    fun moveBottomHubTab(context: Context, tabKey: String, delta: Int) {
+        val current = normalizeBottomHubOrder(_prefs.value.bottomHubTabOrder).toMutableList()
+        val idx = current.indexOf(tabKey)
+        val target = idx + delta
+        if (idx < 0 || target !in current.indices) return
+        val item = current.removeAt(idx)
+        current.add(target, item)
+        _prefs.value = _prefs.value.copy(bottomHubTabOrder = current)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_BOTTOM_HUB_TAB_ORDER, current.joinToString(",")).apply()
+    }
+
     fun setBottomHubTabEnabled(context: Context, tabKey: String, enabled: Boolean) {
         if (tabKey !in DEFAULT_BOTTOM_HUB_TABS) return
         val current = _prefs.value.enabledBottomHubTabs
@@ -876,9 +962,15 @@ object LauncherSettings {
             val next = current - tabKey
             if (next.isEmpty()) return else next
         }
-        _prefs.value = _prefs.value.copy(enabledBottomHubTabs = updated)
+        val nextDefault = resolveDefaultBottomHubTab(_prefs.value.bottomHubDefaultTab, _prefs.value.bottomHubTabOrder, updated)
+        _prefs.value = _prefs.value.copy(
+            enabledBottomHubTabs = updated,
+            bottomHubDefaultTab = nextDefault
+        )
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, updated).apply()
+            .putStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, updated)
+            .putString(KEY_BOTTOM_HUB_DEFAULT_TAB, nextDefault)
+            .apply()
     }
 
     fun getBottomHubNotes(context: Context): String =

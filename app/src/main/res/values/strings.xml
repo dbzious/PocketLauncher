@@ -485,6 +485,16 @@
     <string name="settings_trackpad_sensitivity">Trackpad sensitivity</string>
     <string name="settings_trackpad_haptic">Trackpad haptic feedback</string>
     <string name="settings_trackpad_haptic_sub">Vibrate on left-click (tap) and right-click (long press)</string>
+    <string name="settings_trackpad_scroll_sensitivity">Scroll sensitivity</string>
+    <string name="settings_trackpad_invert_scroll">Invert scroll (natural)</string>
+    <string name="settings_trackpad_invert_scroll_sub">Reverse vertical scroll direction for 2-finger and edge gestures</string>
+    <string name="settings_bottom_hub_default_panel">Set as default panel</string>
+    <string name="settings_bottom_hub_move_up">Move up</string>
+    <string name="settings_bottom_hub_move_down">Move down</string>
+    <string name="tools_trackpad_keyboard">Show keyboard</string>
+    <string name="tools_mode_stopwatch">Stopwatch</string>
+    <string name="tools_mode_timer">Timer</string>
+    <string name="tools_timer_done">Time is up!</string>
     <string name="settings_accessibility_status_active">Accessibility service active</string>
     <string name="settings_accessibility_status_inactive">Accessibility service inactive</string>
     <string name="tools_page_title">Top screen hub</string>

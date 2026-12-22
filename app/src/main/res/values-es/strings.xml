@@ -485,6 +485,16 @@
     <string name="settings_trackpad_sensitivity">Sensibilidad del trackpad</string>
     <string name="settings_trackpad_haptic">Respuesta háptica del trackpad</string>
     <string name="settings_trackpad_haptic_sub">Vibra al hacer clic izquierdo (toque) y clic derecho (pulsación larga)</string>
+    <string name="settings_trackpad_scroll_sensitivity">Sensibilidad del scroll</string>
+    <string name="settings_trackpad_invert_scroll">Invertir scroll (natural)</string>
+    <string name="settings_trackpad_invert_scroll_sub">Invierte la dirección del scroll vertical con 2 dedos y en el borde</string>
+    <string name="settings_bottom_hub_default_panel">Fijar como panel inicial</string>
+    <string name="settings_bottom_hub_move_up">Subir</string>
+    <string name="settings_bottom_hub_move_down">Bajar</string>
+    <string name="tools_trackpad_keyboard">Mostrar teclado</string>
+    <string name="tools_mode_stopwatch">Crono</string>
+    <string name="tools_mode_timer">Temporizador</string>
+    <string name="tools_timer_done">¡Tiempo cumplido!</string>
     <string name="settings_accessibility_status_active">Servicio de accesibilidad activo</string>
     <string name="settings_accessibility_status_inactive">Servicio de accesibilidad inactivo</string>
     <string name="tools_page_title">Control de pantalla superior</string>
