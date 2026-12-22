@@ -38,6 +38,39 @@ private fun Modifier.verticalFade(canScrollBack: () -> Boolean, canScrollForward
 
 fun Modifier.verticalFade(state: ScrollState): Modifier = verticalFade({ state.canScrollBackward }, { state.canScrollForward })
 fun Modifier.verticalFade(state: androidx.compose.foundation.lazy.grid.LazyGridState): Modifier = verticalFade({ state.canScrollBackward }, { state.canScrollForward })
+fun Modifier.horizontalFade(state: ScrollState, glowColor: Color = Color.Transparent): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val edge = 32.dp.toPx().coerceAtMost(size.width / 2f)
+        if (edge > 0f && state.canScrollBackward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, edge),
+                size = Size(edge, size.height),
+                blendMode = BlendMode.DstIn
+            )
+            if (glowColor.alpha > 0f) {
+                drawRect(
+                    Brush.horizontalGradient(listOf(glowColor, Color.Transparent), 0f, edge * 0.7f),
+                    size = Size(edge * 0.7f, size.height)
+                )
+            }
+        }
+        if (edge > 0f && state.canScrollForward) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - edge, size.width),
+                topLeft = Offset(size.width - edge, 0f),
+                size = Size(edge, size.height),
+                blendMode = BlendMode.DstIn
+            )
+            if (glowColor.alpha > 0f) {
+                drawRect(
+                    Brush.horizontalGradient(listOf(Color.Transparent, glowColor), size.width - edge * 0.7f, size.width),
+                    topLeft = Offset(size.width - edge * 0.7f, 0f),
+                    size = Size(edge * 0.7f, size.height)
+                )
+            }
+        }
+    }
 fun Modifier.fadingVerticalScroll(enabled: Boolean = true): Modifier = composed {
     val state = rememberScrollState()
     verticalFade(state).verticalScroll(state, enabled = enabled)

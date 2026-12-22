@@ -443,7 +443,35 @@ fun WidgetPickerSheet(
                                                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                if (widget.preview != null) {
+                                                val previewLayoutId = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                                    widget.providerInfo.previewLayout
+                                                } else {
+                                                    0
+                                                }
+                                                if (previewLayoutId != 0 && widget.providerInfo.previewImage == 0) {
+                                                    val pkg = widget.providerInfo.provider.packageName
+                                                    androidx.compose.ui.viewinterop.AndroidView(
+                                                        factory = { ctx ->
+                                                            android.widget.FrameLayout(ctx).apply {
+                                                                val previewView = runCatching {
+                                                                    android.widget.RemoteViews(pkg, previewLayoutId).apply(ctx, this)
+                                                                }.getOrNull()
+                                                                if (previewView != null) {
+                                                                    addView(
+                                                                        previewView,
+                                                                        android.widget.FrameLayout.LayoutParams(
+                                                                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                                                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                                                                        )
+                                                                    )
+                                                                }
+                                                            }
+                                                        },
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .padding(6.dp)
+                                                    )
+                                                } else if (widget.preview != null) {
                                                     Image(
                                                         bitmap = widget.preview,
                                                         contentDescription = widget.label,

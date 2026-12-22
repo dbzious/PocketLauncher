@@ -42,8 +42,8 @@ fun CompactDialog(
     ) {
         if (!dimBehind) NoDialogDim()
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.primaryContainer, 0.18f),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
             modifier = modifier
