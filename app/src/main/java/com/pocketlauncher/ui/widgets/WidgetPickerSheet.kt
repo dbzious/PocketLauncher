@@ -185,8 +185,9 @@ fun WidgetPickerSheet(
             ),
         contentAlignment = if (isPhone) Alignment.BottomCenter else Alignment.Center
     ) {
+        val pickerShape = com.pocketlauncher.ui.components.drawerShape
         Surface(
-            shape = com.pocketlauncher.ui.components.drawerShape,
+            shape = pickerShape,
             color = com.pocketlauncher.ui.components.drawerSurfaceColor(drawerTransparency),
             tonalElevation = 0.dp,
             modifier = (if (isPhone) Modifier.fillMaxWidth().fillMaxHeight(0.75f) else Modifier.fillMaxWidth(0.75f).fillMaxHeight())
@@ -324,8 +325,10 @@ fun WidgetPickerSheet(
                                 ) { widget ->
                                     var cardOriginInRoot by remember { mutableStateOf(Offset.Zero) }
                                     Surface(
-                                        shape = RoundedCornerShape(20.dp),
+                                        shape = RoundedCornerShape(24.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        tonalElevation = 2.dp,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                         modifier = Modifier
                                             .width(152.dp)
                                             .onGloballyPositioned { coords ->

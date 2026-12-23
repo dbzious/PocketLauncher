@@ -189,6 +189,7 @@ internal enum class SettingsPage(@StringRes val titleRes: Int) {
     GESTURES(R.string.settings_gestures_title),
     CONTROLLER(R.string.settings_controller_navigation_title),
     BOTTOM_HUB(R.string.settings_bottom_hub_title),
+    GAME_HUB(R.string.settings_game_hub_title),
     SYSTEM(R.string.settings_system_title)
 }
 
@@ -200,6 +201,7 @@ fun SettingsScreen(
     displayState: DisplayState,
     initialEditingSecondary: Boolean,
     initialOpenDrawerSettings: Boolean = false,
+    initialOpenGameHubSettings: Boolean = false,
     onSyncScreensChange: (Boolean) -> Unit,
     onUpdateScreenSettings: (isSecondary: Boolean, (ScreenSettings) -> ScreenSettings) -> Unit,
     onHapticToggle: (Boolean) -> Unit,
@@ -216,8 +218,14 @@ fun SettingsScreen(
     val packVersion by IconPackManager.packVersion.collectAsState()
     val materialBgColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
 
-    var currentPage by remember(initialOpenDrawerSettings) {
-        mutableStateOf(if (initialOpenDrawerSettings) SettingsPage.DRAWER else SettingsPage.MAIN)
+    var currentPage by remember(initialOpenDrawerSettings, initialOpenGameHubSettings) {
+        mutableStateOf(
+            when {
+                initialOpenGameHubSettings -> SettingsPage.GAME_HUB
+                initialOpenDrawerSettings -> SettingsPage.DRAWER
+                else -> SettingsPage.MAIN
+            }
+        )
     }
     var editingSecondary by remember { mutableStateOf(initialEditingSecondary) }
     var showIconPackDialog by remember { mutableStateOf(false) }
@@ -261,6 +269,7 @@ fun SettingsScreen(
         } else if (currentPage != SettingsPage.MAIN && gamepadDispatcher?.usingGamepad == true) {
             val hasScopeCard = currentPage != SettingsPage.SYSTEM &&
                 currentPage != SettingsPage.BOTTOM_HUB &&
+                currentPage != SettingsPage.GAME_HUB &&
                 prefs.isDualScreenActive(displayState.hasSecondaryDisplay)
             val skipKey = if (hasScopeCard) SCOPE_SELECTOR_FOCUS_KEY else null
             var frames = 0
@@ -368,6 +377,7 @@ fun SettingsScreen(
                 GamepadAction.BACK -> {
                     when (currentPage) {
                         SettingsPage.DRAWER -> if (initialOpenDrawerSettings) dismissSettings() else currentPage = SettingsPage.MAIN
+                        SettingsPage.GAME_HUB -> if (initialOpenGameHubSettings) dismissSettings() else currentPage = SettingsPage.MAIN
                         SettingsPage.MAIN -> dismissSettings()
                         else -> currentPage = SettingsPage.MAIN
                     }
@@ -443,6 +453,7 @@ fun SettingsScreen(
     fun navigateBack() {
         when (currentPage) {
             SettingsPage.DRAWER -> if (initialOpenDrawerSettings) dismissSettings() else currentPage = SettingsPage.MAIN
+            SettingsPage.GAME_HUB -> if (initialOpenGameHubSettings) dismissSettings() else currentPage = SettingsPage.MAIN
             SettingsPage.MAIN -> dismissSettings()
             else -> currentPage = SettingsPage.MAIN
         }
@@ -735,6 +746,7 @@ fun SettingsScreen(
                                 ) {
                                     if (displayedSubpage != SettingsPage.SYSTEM &&
                                         displayedSubpage != SettingsPage.BOTTOM_HUB &&
+                                        displayedSubpage != SettingsPage.GAME_HUB &&
                                         isDualScreenActive
                                     ) {
                                         ScopeSelectorCard(
@@ -1835,6 +1847,9 @@ fun SettingsScreen(
                 }
                 SettingsPage.BOTTOM_HUB -> {
                     SettingsBottomHubPage(context = context, prefs = prefs)
+                }
+                SettingsPage.GAME_HUB -> {
+                    SettingsGameHubPage(context = context, prefs = prefs)
                 }
                 SettingsPage.SYSTEM -> {
                     SettingsSystemPage(

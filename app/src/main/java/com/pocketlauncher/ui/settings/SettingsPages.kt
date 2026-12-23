@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.VideogameAsset
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Home
@@ -285,6 +286,16 @@ internal fun SettingsMainPage(
         }
         SectionDivider()
         SettingsCategoryRow(
+            icon = Icons.Rounded.VideogameAsset,
+            iconBg = MaterialTheme.colorScheme.secondaryContainer,
+            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+            title = stringResource(R.string.settings_game_hub_title),
+            subtitle = stringResource(R.string.settings_game_hub_subtitle),
+            focusKey = SettingsPage.GAME_HUB,
+            onClick = { onSelectPage(SettingsPage.GAME_HUB) }
+        )
+        SectionDivider()
+        SettingsCategoryRow(
             icon = Icons.Rounded.TabletAndroid,
             iconBg = MaterialTheme.colorScheme.surfaceContainerHighest,
             iconTint = MaterialTheme.colorScheme.onSurface,
@@ -352,7 +363,9 @@ internal fun SettingsGesturesPage(
                             Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
                         }
                         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                            com.pocketlauncher.data.SwipeDownAction.entries.forEach { action ->
+                            com.pocketlauncher.data.SwipeDownAction.entries
+                                .filter { prefs.gameHubEnabled || it != com.pocketlauncher.data.SwipeDownAction.POCKET_HUB }
+                                .forEach { action ->
                                 DropdownMenuItem(text = { Text(stringResource(action.labelRes)) }, onClick = {
                                     applySetting(actionDiff, false) { current ->
                                         if (twoFingers) current.copy(swipeDownTwoFingers = action) else current.copy(swipeDownOneFinger = action)

@@ -396,17 +396,25 @@ internal fun SettingsCategoryRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsCard(content: @Composable () -> Unit) {
+    val cardShape = RoundedCornerShape(26.dp)
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f),
-        contentColor = MaterialTheme.colorScheme.onSurface
+        shape = cardShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .let { if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) it.animateContentSize() else it }
+                .then(com.pocketlauncher.ui.components.etchedGlass())
+                .let {
+                    if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                        it.animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
+                    } else it
+                }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

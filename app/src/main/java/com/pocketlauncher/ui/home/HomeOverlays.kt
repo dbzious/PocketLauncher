@@ -614,13 +614,19 @@ internal fun HomeDialogsHost(
     )
 
     homeAux.dockPickerSlot?.let { slot ->
+        val existingPairs = remember(homeItems) { homeItems.filterIsInstance<HomeItem.AppPair>() }
         DockAppPickerDialog(
             apps = apps,
+            existingPairs = existingPairs,
             iconPackPackage = screenSettings.iconPackPackage,
             materialBgColor = materialBgColor,
             packVersion = packVersion,
             onSelectApp = { app ->
                 onSetDockItem(slot, app)
+                homeAux.dockPickerSlot = null
+            },
+            onSelectSpecialRef = { ref ->
+                com.pocketlauncher.data.HomeGridRepository.setDockRef(context, homeScreenKey, slot, ref)
                 homeAux.dockPickerSlot = null
             },
             onDismiss = { homeAux.dockPickerSlot = null }

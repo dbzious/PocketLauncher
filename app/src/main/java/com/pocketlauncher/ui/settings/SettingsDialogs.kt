@@ -922,8 +922,11 @@ private fun EditButtonSlotDialog(
             }
         },
         content = {
+            val hubEnabled = LauncherSettings.prefs.value.gameHubEnabled
             val availableCommands = GamepadCommand.entries.filter {
-                it.isUserAssignable && (!it.dualScreenOnly || isDualScreenActive)
+                it.isUserAssignable &&
+                    (!it.dualScreenOnly || isDualScreenActive) &&
+                    (hubEnabled || it != GamepadCommand.OPEN_POCKET_HUB)
             }
             LazyColumn(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),

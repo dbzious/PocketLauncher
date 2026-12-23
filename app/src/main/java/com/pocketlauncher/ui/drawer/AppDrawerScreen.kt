@@ -58,6 +58,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -147,6 +148,7 @@ fun AppDrawerScreen(
     onHideCategory: (AppCategory) -> Unit = {},
     onReorderCategories: (List<AppCategory>) -> Unit = {},
     onOpenDrawerSettings: () -> Unit = {},
+    onOpenGameHub: () -> Unit = {},
     gamepadDispatcher: GamepadDispatcher? = null,
     gamepadHintBottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     onPullFractionChange: (Float) -> Unit = {},
@@ -501,8 +503,9 @@ fun AppDrawerScreen(
                             .fillMaxWidth()
                             .height(44.dp)
                             .blur(menuBlur)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
                             .padding(start = 14.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -551,6 +554,17 @@ fun AppDrawerScreen(
                             }
                         }
                         IconButton(
+                            onClick = onOpenGameHub,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SportsEsports,
+                                contentDescription = stringResource(R.string.game_hub_title),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
                             onClick = onOpenDrawerSettings,
                             modifier = Modifier.size(36.dp)
                         ) {
@@ -594,16 +608,60 @@ fun AppDrawerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .blur(menuBlur)
-                            .padding(top = 6.dp, bottom = 10.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(top = 6.dp, bottom = 10.dp)
                     ) {
                         Box(
                             modifier = Modifier
+                                .align(Alignment.Center)
                                 .width(32.dp)
                                 .height(3.5.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f))
                         )
+                        if (screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.HIDDEN) {
+                            Row(
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(onClick = onOpenGameHub)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SportsEsports,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.game_hub_title),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = onOpenDrawerSettings,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = stringResource(R.string.settings_title),
+                                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (screenSettings.drawerSearchPosition == com.pocketlauncher.data.SearchBarPosition.TOP) drawerSearchBar()
