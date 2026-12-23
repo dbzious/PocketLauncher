@@ -1,0 +1,468 @@
+package com.pocketlauncher.data.games
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+
+class GameHubFeaturesTest {
+
+    @Test
+    fun gamelistXmlParser_parsesEsDeFieldsCorrectly() {
+        val xml = """
+            <?xml version="1.0"?>
+            <gameList>
+              <game>
+                <path>./Super Metroid (Japan, USA) (En,Ja).sfc</path>
+                <name>Super Metroid</name>
+                <desc>Samus Aran returns to Planet Zebes to recover the last Metroid.</desc>
+                <rating>0.95</rating>
+                <releasedate>19940319T000000</releasedate>
+                <developer>Nintendo R&amp;D1</developer>
+                <publisher>Nintendo</publisher>
+                <genre>Action-Adventure</genre>
+                <players>1</players>
+                <favorite>true</favorite>
+                <playcount>7</playcount>
+                <lastplayed>20250115T183000</lastplayed>
+              </game>
+              <game>
+                <path>./Chrono Trigger (USA).sfc</path>
+                <name>Chrono Trigger</name>
+                <releasedate>1995-03-11</releasedate>
+                <favorite>false</favorite>
+              </game>
+            </gameList>
+        """.trimIndent()
+
+        val parsed = GamelistXmlParser.parse(xml)
+        assertEquals(2, parsed.size)
+
+        val metroid = parsed["super metroid (japan, usa) (en,ja)"]
+        assertNotNull(metroid)
+        assertEquals("Super Metroid", metroid!!.name)
+        assertEquals("Samus Aran returns to Planet Zebes to recover the last Metroid.", metroid.description)
+        assertEquals("Nintendo R&D1", metroid.developer)
+        assertEquals("Nintendo", metroid.publisher)
+        assertEquals("Action-Adventure", metroid.genre)
+        assertEquals("1994", metroid.releaseYear)
+        assertEquals("1", metroid.players)
+        assertEquals(0.95f, metroid.rating!!, 0.001f)
+        assertTrue(metroid.isFavorite)
+        assertEquals(7, metroid.playCount)
+        assertTrue(metroid.lastPlayedMs > 0L)
+
+        val chrono = parsed["chrono trigger (usa)"]
+        assertNotNull(chrono)
+        assertEquals("1995", chrono!!.releaseYear)
+        assertFalse(chrono.isFavorite)
+    }
+
+    @Test
+    fun gameHubStorage_formatsDefaultAndCustomPaths() {
+        val defaultAbs = "/storage/emulated/0/Android/data/com.pocketlauncher/files/GameHub"
+        assertEquals(
+            "Android/data/com.pocketlauncher/files/GameHub",
+            GameHubStorage.formatDisplayPath(defaultAbs, null)
+        )
+        assertEquals(
+            "Games/PocketGameHub",
+            GameHubStorage.formatDisplayPath(defaultAbs, "content://com.android.externalstorage.documents/tree/primary%3AGames%2FPocketGameHub")
+        )
+        assertEquals(
+            "media/snes/covers/Super_Metroid.png",
+            GameHubStorage.resolveMediaRelativePath("snes", GameHubStorage.MEDIA_COVERS, "Super:Metroid", ".PNG")
+        )
+    }
+
+    @Test
+    fun gameLibraryUtils_formatsPlayTimeAndNormalizesMetadata() {
+        assertEquals("0m", GameLibraryUtils.formatPlayTime(0L))
+        assertEquals("< 1m", GameLibraryUtils.formatPlayTime(42L))
+        assertEquals("15m", GameLibraryUtils.formatPlayTime(15 * 60L))
+        assertEquals("2h", GameLibraryUtils.formatPlayTime(2 * 3600L))
+        assertEquals("2h 35m", GameLibraryUtils.formatPlayTime(2 * 3600L + 35 * 60L))
+
+        assertEquals("1998", GameLibraryUtils.extractYear("19981121T000000"))
+        assertEquals("2001", GameLibraryUtils.extractYear("2001-09-14"))
+        assertNull(GameLibraryUtils.extractYear("unknown"))
+
+        assertEquals(0.9f, GameLibraryUtils.normalizeRating(0.9f)!!, 0.001f)
+        assertEquals(0.8f, GameLibraryUtils.normalizeRating(4.0f)!!, 0.001f)
+        assertEquals(0.85f, GameLibraryUtils.normalizeRating(17f)!!, 0.001f)
+        assertEquals(0.75f, GameLibraryUtils.normalizeRating(75f)!!, 0.001f)
+        assertNull(GameLibraryUtils.normalizeRating(0f))
+    }
+
+    @Test
+    fun gameScraper_parsesScreenScraperJsonAndBuildsLibretroFallback() {
+        val ssJson = """
+            {
+              "response": {
+                "jeu": {
+                  "noms": [
+                    { "region": "jp", "text": "Super Metroid JP" },
+                    { "region": "us", "text": "Super Metroid" }
+                  ],
+                  "synopsis": [
+                    { "langue": "en", "text": "English synopsis" },
+                    { "langue": "es", "text": "Sinopsis en español" }
+                  ],
+                  "developpeur": { "text": "Nintendo" },
+                  "editeur": { "text": "Nintendo" },
+                  "joueurs": { "text": "1" },
+                  "note": { "text": "19" },
+                  "dates": [
+                    { "region": "us", "text": "1994-04-18" }
+                  ],
+                  "genres": [
+                    { "noms": [ { "langue": "es", "text": "Aventura" }, { "langue": "en", "text": "Adventure" } ] }
+                  ],
+                  "medias": [
+                    { "type": "box-2D", "region": "us", "url": "https://ss.example/box2d.png" },
+                    { "type": "ss", "region": "wor", "url": "https://ss.example/ss.png" },
+                    { "type": "fanart", "region": "wor", "url": "https://ss.example/fanart.jpg" },
+                    { "type": "wheel-hd", "region": "us", "url": "https://ss.example/marquee.png" },
+                    { "type": "support-2D", "region": "us", "url": "https://ss.example/cart.png" }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val parsed = GameScraper.parseScreenScraperResponse(ssJson, preferredLang = "es")
+        assertNotNull(parsed)
+        assertEquals("Super Metroid", parsed!!.title)
+        assertEquals("Sinopsis en español", parsed.description)
+        assertEquals("Nintendo", parsed.developer)
+        assertEquals("Aventura", parsed.genre)
+        assertEquals("1994", parsed.releaseYear)
+        assertEquals(0.95f, parsed.rating!!, 0.001f)
+        assertEquals("https://ss.example/box2d.png", parsed.coverUrl)
+        assertEquals("https://ss.example/ss.png", parsed.screenshotUrl)
+        assertEquals("https://ss.example/fanart.jpg", parsed.fanartUrl)
+        assertEquals("https://ss.example/marquee.png", parsed.marqueeUrl)
+        assertEquals("https://ss.example/cart.png", parsed.physicalMediaUrl)
+
+        val fallback = GameScraper.buildLibretroFallback(
+            "Nintendo - Super Nintendo Entertainment System",
+            GameEntry(
+                id = "rom:snes:1",
+                title = "Super Metroid (USA)",
+                cleanTitle = "Super Metroid",
+                systemId = "snes",
+                fileName = "Super Metroid (USA).sfc"
+            )
+        )
+        assertTrue(fallback.coverUrl!!.contains("raw.githubusercontent.com/libretro-thumbnails"))
+        assertEquals(
+            "Ace Attorney (Europe).png",
+            GameScraper.pickBestLibretroMatch(
+                listOf("Ace Attorney (Japan).png", "Ace Attorney (USA).png", "Ace Attorney (Europe).png"),
+                preferredRegion = "eu"
+            )
+        )
+        assertEquals(
+            "castlevania dawn of sorrow",
+            GameScraper.normalizeMatchKey("Castlevania - Dawn of Sorrow (D-Pad patched)")
+        )
+        assertEquals(
+            "pokemon platinum version",
+            GameScraper.normalizeMatchKey("Pokémon Platinum Version (USA)")
+        )
+        assertTrue(fallback.coverUrl!!.contains("Named_Boxarts"))
+        assertTrue(fallback.screenshotUrl!!.contains("Named_Snaps"))
+    }
+
+    @Test
+    fun retroAchievements_parsesApiResponsesAndComputesNormalizedHashes() {
+        assertEquals(1446, RetroAchievementsService.parseGameIdResponse("""{"Success":true,"GameID":1446}"""))
+        assertNull(RetroAchievementsService.parseGameIdResponse("""{"Success":true,"GameID":0}"""))
+
+        val raJson = """
+            {
+              "ID": 1446,
+              "Title": "Super Metroid",
+              "ImageIcon": "/Images/012345.png",
+              "NumAchievements": 4,
+              "NumAwardedToUser": 2,
+              "NumAwardedToUserHardcore": 2,
+              "Achievements": {
+                "101": {
+                  "ID": 101,
+                  "Title": "First Morph",
+                  "Description": "Collect the Morph Ball",
+                  "Points": 5,
+                  "BadgeName": "11111",
+                  "DateEarned": "2025-02-01 12:00:00",
+                  "DateEarnedHardcore": "2025-02-01 12:00:00"
+                },
+                "102": {
+                  "ID": 102,
+                  "Title": "Ridley Defeated",
+                  "Description": "Defeat Ridley in Norfair",
+                  "Points": 25,
+                  "BadgeName": "22222"
+                }
+              }
+            }
+        """.trimIndent()
+
+        val summary = RetroAchievementsService.parseGameProgressJson(raJson)
+        assertNotNull(summary)
+        assertEquals(1446, summary!!.gameId)
+        assertEquals("Super Metroid", summary.title)
+        assertEquals("https://media.retroachievements.org/Images/012345.png", summary.iconUrl)
+        assertEquals(2, summary.numAwarded)
+        assertEquals(4, summary.numTotal)
+        assertEquals(50, summary.completionPercent)
+        assertEquals(5, summary.pointsEarned)
+        assertEquals(30, summary.pointsTotal)
+        assertTrue(summary.isHardcore)
+        assertEquals(2, summary.achievements.size)
+        assertTrue(summary.achievements.first().earned)
+        assertFalse(summary.achievements.last().earned)
+
+        // NES iNES header stripping produces the same MD5 as headerless ROM
+        val payload = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+        val inesHeader = byteArrayOf('N'.code.toByte(), 'E'.code.toByte(), 'S'.code.toByte(), 0x1A, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        val hashWithHeader = RetroAchievementsService.computeRaCompatibleMd5(
+            ByteArrayInputStream(inesHeader + payload),
+            GameSystem.NES.id
+        )
+        val hashWithoutHeader = RetroAchievementsService.computeRaCompatibleMd5(
+            ByteArrayInputStream(payload),
+            GameSystem.NES.id
+        )
+        assertEquals(hashWithoutHeader, hashWithHeader)
+    }
+
+    @Test
+    fun sortGamesAlphabetically_supportsFavoritesFirst() {
+        val g1 = GameEntry(id = "1", title = "Zelda", cleanTitle = "Zelda", systemId = "snes", fileName = "z.sfc", isFavorite = true)
+        val g2 = GameEntry(id = "2", title = "Aladdin", cleanTitle = "Aladdin", systemId = "snes", fileName = "a.sfc", isFavorite = false)
+        val g3 = GameEntry(id = "3", title = "Chrono Trigger", cleanTitle = "Chrono Trigger", systemId = "snes", fileName = "c.sfc", isFavorite = true)
+        val g4 = GameEntry(id = "4", title = "Mario", cleanTitle = "Mario", systemId = "snes", fileName = "m.sfc", isFavorite = false)
+
+        val alphaOnly = GameLibraryUtils.sortGamesAlphabetically(listOf(g1, g2, g3, g4), favoritesFirst = false)
+        assertEquals(listOf("Aladdin", "Chrono Trigger", "Mario", "Zelda"), alphaOnly.map { it.cleanTitle })
+
+        val favFirst = GameLibraryUtils.sortGamesAlphabetically(listOf(g1, g2, g3, g4), favoritesFirst = true)
+        assertEquals(listOf("Chrono Trigger", "Zelda", "Aladdin", "Mario"), favFirst.map { it.cleanTitle })
+    }
+
+    @Test
+    fun customCollections_serializeAndDeserializeRoundTrip() {
+        val cols = listOf(
+            GameCollection(id = "c1", name = "RPG Classics", gameIds = setOf("rom:snes:1", "rom:psx:2")),
+            GameCollection(id = "c2", name = "Co-op", gameIds = emptySet())
+        )
+        val json = GameLibraryRepository.serializeCollectionsJson(cols)
+        val restored = GameLibraryRepository.parseCollectionsJson(json)
+        assertEquals(2, restored.size)
+        assertEquals("RPG Classics", restored[0].name)
+        assertEquals(setOf("rom:snes:1", "rom:psx:2"), restored[0].gameIds)
+        assertEquals("Co-op", restored[1].name)
+        assertTrue(restored[1].gameIds.isEmpty())
+    }
+
+    @Test
+    fun slideshowUrisAndViewMode_behaveAsExpected() {
+        val gamesWithShots = listOf(
+            GameEntry(id = "1", title = "A", cleanTitle = "A", systemId = "snes", fileName = "a.sfc", coverUri = "c1", screenshotUri = "s1", fanartUri = "f1"),
+            GameEntry(id = "2", title = "B", cleanTitle = "B", systemId = "snes", fileName = "b.sfc", coverUri = "c2", screenshotUri = "s2")
+        )
+        assertEquals(listOf("s1", "f1", "s2"), GameLibraryUtils.collectSlideshowUris(gamesWithShots))
+
+        val gamesOnlyCovers = listOf(
+            GameEntry(id = "1", title = "A", cleanTitle = "A", systemId = "snes", fileName = "a.sfc", coverUri = "c1")
+        )
+        assertEquals(listOf("c1"), GameLibraryUtils.collectSlideshowUris(gamesOnlyCovers))
+
+        assertEquals(GameHubViewMode.GRID, GameHubViewMode.fromName("GRID"))
+        assertEquals(GameHubViewMode.LIST, GameHubViewMode.fromName("list"))
+        assertEquals(GameHubViewMode.CAROUSEL, GameHubViewMode.fromName("unknown"))
+    }
+
+    @Test
+    fun pocketHubStorage_preservesLegacyGameHubFolderWhenNonEmpty() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("pockethub_test").toFile()
+        try {
+            // Fresh install resolves to PocketHub
+            val fresh = GameHubStorage.resolveDefaultRootDir(tempRoot)
+            assertEquals("PocketHub", fresh.name)
+
+            // Existing non-empty legacy GameHub folder is preserved for backward compatibility
+            val legacy = java.io.File(tempRoot, "GameHub").apply { mkdirs() }
+            java.io.File(legacy, "marker.json").writeText("{}")
+            val resolvedLegacy = GameHubStorage.resolveDefaultRootDir(tempRoot)
+            assertEquals("GameHub", resolvedLegacy.name)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pocketHubLaunchEntrypoints_existInCommandsAndGestures() {
+        assertEquals(
+            com.pocketlauncher.input.GamepadAction.OPEN_POCKET_HUB,
+            com.pocketlauncher.input.GamepadCommand.OPEN_POCKET_HUB.action
+        )
+        assertTrue(com.pocketlauncher.input.GamepadCommand.OPEN_POCKET_HUB.isUserAssignable)
+        assertTrue(com.pocketlauncher.data.SwipeDownAction.POCKET_HUB in com.pocketlauncher.data.SwipeDownAction.entries)
+    }
+
+    @Test
+    fun dockSpecialRef_andEsDeThemeSystemResolution_workAsExpected() {
+        val hubRef = com.pocketlauncher.data.DockSpecialRef.pocketHub("Pocket Hub")
+        assertTrue(com.pocketlauncher.data.DockSpecialRef.isPocketHub(hubRef))
+        assertTrue(com.pocketlauncher.data.DockSpecialRef.isSpecial(hubRef))
+
+        val smartRef = com.pocketlauncher.data.DockSpecialRef.smartFolder(com.pocketlauncher.data.AppCategory.GAMES, "Games")
+        assertTrue(com.pocketlauncher.data.DockSpecialRef.isSmartFolder(smartRef))
+        assertEquals(com.pocketlauncher.data.AppCategory.GAMES, com.pocketlauncher.data.DockSpecialRef.parseSmartCategory(smartRef))
+
+        val pairRef = com.pocketlauncher.data.DockSpecialRef.pocketPair("pkg.a/A", "pkg.b/B", "A + B")
+        assertTrue(com.pocketlauncher.data.DockSpecialRef.isPocketPair(pairRef))
+        assertEquals("pkg.a/A" to "pkg.b/B", com.pocketlauncher.data.DockSpecialRef.parsePairKeys(pairRef))
+
+        assertEquals("snes", EsDeThemeLoader.resolveThemeSystemId("snes"))
+        assertEquals("psx", EsDeThemeLoader.resolveThemeSystemId("ps1"))
+        assertEquals("android", EsDeThemeLoader.resolveThemeSystemId("android"))
+    }
+
+    @Test
+    fun esDeThemeLoader_extractsZipArchiveAndNormalizesThemeName() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("esde_zip_test").toFile()
+        try {
+            val baos = java.io.ByteArrayOutputStream()
+            java.util.zip.ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(java.util.zip.ZipEntry("art-book-next-es-de-main/_inc/systems/logos/snes.svg"))
+                zos.write("<svg></svg>".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(java.util.zip.ZipEntry("art-book-next-es-de-main/_inc/systems/backgrounds/snes.jpg"))
+                zos.write(byteArrayOf(1, 2, 3, 4))
+                zos.closeEntry()
+            }
+            val importedName = EsDeThemeLoader.extractThemeZipToDir(
+                ByteArrayInputStream(baos.toByteArray()),
+                tempRoot,
+                "fallback"
+            )
+            assertEquals("art-book-next-es-de", importedName)
+            val dest = java.io.File(tempRoot, importedName)
+            assertTrue(java.io.File(dest, "_inc/systems/logos/snes.svg").isFile)
+            assertTrue(java.io.File(dest, "_inc/systems/backgrounds/snes.jpg").isFile)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun esDeThemeLoader_matchesVariantLogoFoldersAndAutoCollections() {
+        assertTrue(EsDeThemeLoader.isLogoFolderName("logo-white"))
+        assertTrue(EsDeThemeLoader.isLogoFolderName("logos-color"))
+        assertTrue(EsDeThemeLoader.isLogoFolderName("system-logos"))
+        assertTrue(EsDeThemeLoader.isBackgroundFolderName("background-art"))
+        assertEquals("all", EsDeThemeLoader.resolveThemeSystemId("auto-allgames"))
+        assertEquals("favorites", EsDeThemeLoader.resolveThemeSystemId("auto-favorites"))
+        assertEquals("recents", EsDeThemeLoader.resolveThemeSystemId("auto-lastplayed"))
+        assertEquals("android", EsDeThemeLoader.resolveThemeSystemId("androidgames"))
+    }
+
+    @Test
+    fun esDeThemeLoader_parsesBackgroundSubsetsFromThemeXml() {
+        val tempDir = java.nio.file.Files.createTempDirectory("esde_subsets_test").toFile()
+        try {
+            java.io.File(tempDir, "theme.xml").writeText(
+                """
+                <theme>
+                  <subset name="background-art" displayName="Art Style: ">
+                    <include name="blue" displayName="Blue Goo">./_inc/subsets/backgrounds/background-art-blue.xml</include>
+                  </subset>
+                </theme>
+                """.trimIndent()
+            )
+            val subDir = java.io.File(tempDir, "_inc/subsets/backgrounds").apply { mkdirs() }
+            java.io.File(subDir, "background-art-blue.xml").writeText(
+                """
+                <theme>
+                  <view name="system">
+                    <image name="staticBackground" extra="true">
+                      <path>./_inc/systems/default/fullscreen-blue.png</path>
+                    </image>
+                  </view>
+                </theme>
+                """.trimIndent()
+            )
+            val defDir = java.io.File(tempDir, "_inc/systems/default").apply { mkdirs() }
+            java.io.File(defDir, "fullscreen-blue.png").writeBytes(ByteArray(12_000) { 1 })
+
+            val variants = EsDeThemeLoader.parseBackgroundSubsets(tempDir)
+            assertEquals(1, variants.size)
+            assertEquals("blue", variants[0].id)
+            assertEquals("Blue Goo", variants[0].displayName)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun retroAchievements_matchesConsoleGameListByNormalizedTitle() {
+        val json = """
+            [
+              {"ID": 1001, "Title": "Castlevania: Dawn of Sorrow"},
+              {"ID": 1002, "Title": "~Hack~ Castlevania: Dawn of Sorrow Definitive"},
+              {"ID": 1003, "Title": "Pokemon Platinum Version"},
+              {"ID": 1004, "Title": "~Hack~ Pokémon Unbound"}
+            ]
+        """.trimIndent()
+        val list = RetroAchievementsService.parseConsoleGameListJson(json)
+        assertEquals(1001, RetroAchievementsService.matchGameIdByTitle("Castlevania - Dawn of Sorrow (D-Pad patched)", list))
+        assertEquals(1003, RetroAchievementsService.matchGameIdByTitle("Pokemon Platinum", list))
+        assertEquals(1004, RetroAchievementsService.matchGameIdByTitle("Pokemon Unbound v2.1.1.1", list))
+    }
+
+    @Test
+    fun gameScraper_parsesTheGamesDbJsonResponse() {
+        val json = """
+            {
+              "data": {
+                "games": [
+                  {
+                    "id": 4242,
+                    "game_title": "Chrono Trigger",
+                    "release_date": "1995-03-11",
+                    "players": 1,
+                    "overview": "A classic time-travel RPG."
+                  }
+                ]
+              },
+              "include": {
+                "boxart": {
+                  "base_url": { "large": "https://cdn.thegamesdb.net/images/large/" },
+                  "data": {
+                    "4242": [
+                      { "type": "boxart", "side": "front", "filename": "boxart/front/4242.jpg" },
+                      { "type": "fanart", "side": "", "filename": "fanart/4242.jpg" },
+                      { "type": "clearlogo", "side": "", "filename": "clearlogo/4242.png" }
+                    ]
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = GameScraper.parseTheGamesDbResponse(json, "Chrono Trigger")
+        assertNotNull(parsed)
+        assertEquals("Chrono Trigger", parsed!!.title)
+        assertEquals("A classic time-travel RPG.", parsed.description)
+        assertEquals("1995", parsed.releaseYear)
+        assertEquals("1", parsed.players)
+        assertEquals("https://cdn.thegamesdb.net/images/large/boxart/front/4242.jpg", parsed.coverUrl)
+        assertEquals("https://cdn.thegamesdb.net/images/large/fanart/4242.jpg", parsed.fanartUrl)
+        assertEquals("https://cdn.thegamesdb.net/images/large/clearlogo/4242.png", parsed.marqueeUrl)
+    }
+}
