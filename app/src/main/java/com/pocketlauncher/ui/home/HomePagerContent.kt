@@ -170,6 +170,8 @@ internal fun HomePagerSection(
     isSecondaryScreen: Boolean,
     isDualScreenActive: Boolean,
     hasToolsPage: Boolean = false,
+    hasPocketHubPage: Boolean = false,
+    pocketHubContent: (@Composable () -> Unit)? = null,
     hideDockInBottomHub: Boolean = true,
     screenSwapEnabled: Boolean = true,
     trackpadSensitivity: Float = 1.65f,
@@ -228,9 +230,13 @@ internal fun HomePagerSection(
     onUninstallApp: (AppInfo) -> Unit
 ) {
         val toolsPageOffset = if (hasToolsPage) 1 else 0
+        val homeBottomInset = LocalHomeBottomLegendInset.current
+        val homeGridOuterBottomPad = (if (pagerState.pageCount > 1) 12.dp else 8.dp) + homeBottomInset
+        val hubPageIndex = if (hasPocketHubPage) toolsPageOffset + pageCount else -1
+        val lastHomePageIndex = toolsPageOffset + pageCount - 1
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = HomeGridRepository.MAX_PAGES + toolsPageOffset,
+            beyondViewportPageCount = HomeGridRepository.MAX_PAGES + toolsPageOffset + if (hasPocketHubPage) 1 else 0,
             userScrollEnabled = !isAnyDragging && homeAux.openFolderId == null && homeAux.resizingWidgetId == null,
             modifier = Modifier.fillMaxSize()
         ) { pagerPage ->
@@ -240,12 +246,40 @@ internal fun HomePagerSection(
                     hapticEnabled = hapticEnabled,
                     screenSwapEnabled = screenSwapEnabled,
                     trackpadSensitivity = trackpadSensitivity,
-                    modifier = if (hideDockInBottomHub) Modifier else Modifier.padding(dockInsetPadding)
+                    modifier = (if (hideDockInBottomHub) Modifier else Modifier.padding(dockInsetPadding))
+                        .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = homeGridOuterBottomPad)
                 )
+            } else if (hasPocketHubPage && pagerPage == hubPageIndex) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val pageOffset = (pagerState.currentPage - hubPageIndex) + pagerState.currentPageOffsetFraction
+                            alpha = (1f - abs(pageOffset)).coerceIn(0f, 1f)
+                        }
+                ) {
+                    pocketHubContent?.invoke()
+                }
             } else {
             val page = pagerPage - toolsPageOffset
             val activeGridPage = pagerState.currentPage - toolsPageOffset
-            Box(modifier = Modifier.fillMaxSize().padding(dockInsetPadding)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (hasPocketHubPage && pagerPage == lastHomePageIndex) {
+                            Modifier.graphicsLayer {
+                                val raw = (pagerState.currentPage + pagerState.currentPageOffsetFraction) - lastHomePageIndex
+                                val hubFrac = raw.coerceIn(0f, 1f)
+                                alpha = (1f - hubFrac).coerceIn(0f, 1f)
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(dockInsetPadding)
+                    .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = homeGridOuterBottomPad)
+            ) {
             if (page >= pageCount) {
                 val dockWidth = (homeGeometry.rootWidthPx - homeGeometry.gridWidthPx - with(density) { 16.dp.toPx() }).coerceAtLeast(0f)
                 val direction = if (!screenSettings.dockEnabled || screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.PHONE) 0 else when (screenSettings.dockPosition) {

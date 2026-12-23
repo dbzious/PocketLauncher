@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,7 +32,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.lifecycleScope
 import com.pocketlauncher.data.AppRepository
 import com.pocketlauncher.data.GridConfig
@@ -97,6 +100,8 @@ class SecondaryActivity : ComponentActivity() {
         }
         latestInstance = java.lang.ref.WeakReference(this)
         enableEdgeToEdge()
+        window.isStatusBarContrastEnforced = false
+        window.isNavigationBarContrastEnforced = false
         excludeTaskFromRecents()
 
         dualDisplayManager = DualDisplayManager(applicationContext)
@@ -170,6 +175,13 @@ class SecondaryActivity : ComponentActivity() {
                                         alpha = screenSettings.wallpaperDim.coerceIn(0f, 0.7f)
                                     )
                                 )
+                        )
+                    }
+                    if (prefs.gameHubEnabled) {
+                        com.pocketlauncher.ui.games.GameHubWindowBackdrop(
+                            prefs = prefs,
+                            screenKey = SCREEN_KEY,
+                            drawerTransparency = screenSettings.drawerTransparency
                         )
                     }
                 Box(
@@ -502,6 +514,66 @@ class SecondaryActivity : ComponentActivity() {
                         com.pocketlauncher.ui.onboarding.SecondaryTourScreen(screenSettings.drawerTransparency)
                     }
                 }
+                    val bottomAutoDimmed by com.pocketlauncher.data.games.GameLibraryRepository.isBottomScreenAutoDimmed.collectAsState()
+                    val isGameRunningOnTop by com.pocketlauncher.data.games.GameLibraryRepository.isGameRunningOnTop.collectAsState()
+                    val isSecondaryOnHubPage by com.pocketlauncher.data.games.GameLibraryRepository.isSecondaryOnPocketHubPage.collectAsState()
+                    var lastBottomTouchMs by remember { mutableStateOf(0L) }
+                    LaunchedEffect(isGameRunningOnTop, bottomAutoDimmed, lastBottomTouchMs, prefs.gameHubAutoDimBottomOnLaunch, isSecondaryOnHubPage) {
+                        val canAutoDim = com.pocketlauncher.data.games.PocketHubDualScreenPolicy.shouldApplyAutoDim(
+                            isGameRunningOnTop = isGameRunningOnTop,
+                            autoDimEnabled = prefs.gameHubAutoDimBottomOnLaunch,
+                            isSecondaryOnPocketHubPage = isSecondaryOnHubPage
+                        )
+                        if (canAutoDim && !bottomAutoDimmed) {
+                            kotlinx.coroutines.delay(5_000L)
+                            if (com.pocketlauncher.data.games.PocketHubDualScreenPolicy.shouldApplyAutoDim(
+                                    isGameRunningOnTop = com.pocketlauncher.data.games.GameLibraryRepository.isGameRunningOnTop.value,
+                                    autoDimEnabled = com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubAutoDimBottomOnLaunch,
+                                    isSecondaryOnPocketHubPage = com.pocketlauncher.data.games.GameLibraryRepository.isSecondaryOnPocketHubPage.value
+                                )
+                            ) {
+                                com.pocketlauncher.data.games.GameLibraryRepository.setBottomScreenAutoDimmed(true)
+                            }
+                        }
+                    }
+                    if (isGameRunningOnTop && isSecondaryOnHubPage && !bottomAutoDimmed) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                            if (ev.changes.any { it.pressed }) {
+                                                lastBottomTouchMs = android.os.SystemClock.uptimeMillis()
+                                            }
+                                        }
+                                    }
+                                }
+                        )
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = bottomAutoDimmed && isSecondaryOnHubPage,
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(320)),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.94f))
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                            if (ev.changes.any { it.pressed }) {
+                                                lastBottomTouchMs = android.os.SystemClock.uptimeMillis()
+                                                com.pocketlauncher.data.games.GameLibraryRepository.setBottomScreenAutoDimmed(false)
+                                            }
+                                        }
+                                    }
+                                }
+                        )
+                    }
                 }
             }
         }
@@ -705,6 +777,8 @@ class SecondaryActivity : ComponentActivity() {
         val panel = intent.getStringExtra(MainActivity.EXTRA_OPEN_PANEL)
         if (panel != null) {
             externalOpenPanel = panel
+        } else if (intent.getBooleanExtra("pocket_hub_focus_only", false)) {
+            // Focus transfer from Pocket Hub Y-swap; do not trigger homePressTick
         } else {
             homePressTick++
         }
@@ -752,6 +826,7 @@ class SecondaryActivity : ComponentActivity() {
             return
         }
         excludeTaskFromRecents()
+        com.pocketlauncher.data.games.GameLibraryRepository.onLauncherResumed(applicationContext)
         lifecycleScope.launch {
             AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
         }

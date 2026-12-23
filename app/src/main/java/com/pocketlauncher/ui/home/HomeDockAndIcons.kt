@@ -53,6 +53,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Check
@@ -227,8 +229,9 @@ internal fun PixelDock(
     ) {
         val availableLength = if (isVertical) maxHeight else maxWidth
         val resolvedDockIconSizeDp = fitDockIconSize(dockIconSizeDp, availableLength.value, slotCount, isVertical, phoneStyle)
+        val dockShape = RoundedCornerShape(if (phoneStyle) 34.dp else 28.dp)
         Surface(
-            shape = RoundedCornerShape(if (phoneStyle) 32.dp else 26.dp),
+            shape = dockShape,
             modifier = if (phoneStyle) Modifier.fillMaxWidth() else Modifier,
             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = dockBackgroundAlpha),
             tonalElevation = 0.dp,
@@ -260,7 +263,10 @@ internal fun PixelDock(
                             slotMovement.snapTo(0f)
                         }
                     }
-                    val bmp = if (app != null) {
+                    val specialRef = if (com.pocketlauncher.data.DockSpecialRef.isSpecial(ref)) ref else null
+                    val bmp = if (specialRef != null) {
+                        null
+                    } else if (app != null) {
                         remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
                             IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
                         }
@@ -384,10 +390,10 @@ internal fun PixelDock(
                                     Modifier
                                 }
                             )
-                            .pointerInput(slot, baseApp?.componentKey, lockLayout) {
+                            .pointerInput(slot, baseApp?.componentKey, specialRef?.componentKey, lockLayout) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
-                                    if (phoneStyle && baseApp == null) return@awaitEachGesture
+                                    if (phoneStyle && baseApp == null && specialRef == null) return@awaitEachGesture
                                     val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                                     val touchSlop = viewConfiguration.touchSlop
                                     val downTime = android.os.SystemClock.uptimeMillis()
@@ -440,7 +446,17 @@ internal fun PixelDock(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (bmp != null) {
+                        if (specialRef != null) {
+                            DockSpecialSlotIcon(
+                                ref = specialRef,
+                                appsByComponent = appsByComponent,
+                                iconPackPackage = iconPackPackage,
+                                materialBgColor = materialBgColor,
+                                packVersion = packVersion,
+                                sizeDp = resolvedDockIconSizeDp,
+                                phoneStyle = phoneStyle
+                            )
+                        } else if (bmp != null) {
                             Box(
                                 modifier = Modifier
                                     .size(resolvedDockIconSizeDp.dp)
@@ -480,7 +496,20 @@ internal fun PixelDock(
                         if (app != null && hasSecondaryDisplay) {
                             com.pocketlauncher.ui.components.PreferredScreenBadge(preferredScreenByPackage[app.packageName], Modifier.align(Alignment.BottomEnd))
                         }
-                        if (dockMenuSlot == slot && app != null) {
+                        if (dockMenuSlot == slot && specialRef != null) {
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = true,
+                                onDismissRequest = onDismissDockMenu
+                            ) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.menu_remove_icon)) },
+                                    onClick = {
+                                        onRemoveDockSlot(slot)
+                                        onDismissDockMenu()
+                                    }
+                                )
+                            }
+                        } else if (dockMenuSlot == slot && app != null) {
                             var nativeShortcuts by remember(app.packageName) {
                                 mutableStateOf<List<com.pocketlauncher.data.NativeAppShortcut>?>(null)
                             }
@@ -568,61 +597,313 @@ internal fun PixelDock(
 }
 
 @Composable
+private fun DockSpecialSlotIcon(
+    ref: FolderItemRef,
+    appsByComponent: Map<String, AppInfo>,
+    iconPackPackage: String?,
+    materialBgColor: Int,
+    packVersion: Int,
+    sizeDp: Int,
+    phoneStyle: Boolean
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(if (phoneStyle) 18.dp else 14.dp)
+    when {
+        com.pocketlauncher.data.DockSpecialRef.isPocketHub(ref) -> {
+            val hubEnabled = LauncherSettings.prefs.collectAsState().value.gameHubEnabled
+            Box(
+                modifier = Modifier
+                    .size(sizeDp.dp)
+                    .alpha(if (hubEnabled) 1f else 0.38f)
+                    .clip(shape)
+                    .background(if (hubEnabled) colors.primaryContainer else colors.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SportsEsports,
+                    contentDescription = ref.displayLabel,
+                    tint = if (hubEnabled) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    modifier = Modifier.size((sizeDp * 0.56f).dp)
+                )
+            }
+        }
+        com.pocketlauncher.data.DockSpecialRef.isSmartFolder(ref) -> {
+            Box(
+                modifier = Modifier
+                    .size(sizeDp.dp)
+                    .clip(shape)
+                    .background(colors.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+                    contentDescription = ref.displayLabel,
+                    tint = colors.onSecondaryContainer,
+                    modifier = Modifier.size((sizeDp * 0.52f).dp)
+                )
+            }
+        }
+        else -> {
+            val pairKeys = com.pocketlauncher.data.DockSpecialRef.parsePairKeys(ref)
+            val topApp = pairKeys?.first?.let { appsByComponent[it] }
+            val botApp = pairKeys?.second?.let { appsByComponent[it] }
+            val topBmp = topApp?.let { remember(it.componentKey, iconPackPackage, packVersion, materialBgColor) { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) } }
+            val botBmp = botApp?.let { remember(it.componentKey, iconPackPackage, packVersion, materialBgColor) { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) } }
+            Box(
+                modifier = Modifier
+                    .size(sizeDp.dp)
+                    .clip(shape)
+                    .background(colors.tertiaryContainer)
+                    .padding(4.dp)
+            ) {
+                val miniSize = (sizeDp * 0.52f).dp
+                if (topBmp != null) {
+                    Image(
+                        bitmap = topBmp,
+                        contentDescription = null,
+                        modifier = Modifier.size(miniSize).align(Alignment.TopStart).clip(RoundedCornerShape(6.dp))
+                    )
+                }
+                if (botBmp != null) {
+                    Image(
+                        bitmap = botBmp,
+                        contentDescription = null,
+                        modifier = Modifier.size(miniSize).align(Alignment.BottomEnd).clip(RoundedCornerShape(6.dp))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun DockAppPickerDialog(
     apps: List<AppInfo>,
+    existingPairs: List<com.pocketlauncher.data.HomeItem.AppPair> = emptyList(),
     iconPackPackage: String?,
     materialBgColor: Int,
     packVersion: Int,
     onSelectApp: (AppInfo) -> Unit,
+    onSelectSpecialRef: (FolderItemRef) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    var pickerMode by remember { mutableStateOf("MAIN") } // MAIN, SMART_FOLDERS, PAIR_TOP, PAIR_BOTTOM
+    var chosenPairTop by remember { mutableStateOf<AppInfo?>(null) }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = colors.surfaceContainerHigh,
             tonalElevation = 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                val titleText = when (pickerMode) {
+                    "SMART_FOLDERS" -> stringResource(R.string.dock_add_smart_folder)
+                    "PAIR_TOP" -> stringResource(R.string.dock_add_pair_pick_top)
+                    "PAIR_BOTTOM" -> stringResource(R.string.dock_add_pair_pick_bottom)
+                    else -> stringResource(R.string.dock_add_title)
+                }
                 Text(
-                    text = stringResource(R.string.dock_add_title),
+                    text = titleText,
                     style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = colors.onSurface,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 10.dp)
                 )
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(320.dp)
+                        .height(340.dp)
                         .padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(apps, key = { it.componentKey }) { app ->
-                        val bmp = remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
-                            IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSelectApp(app) }
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (bmp != null) {
-                                Image(
-                                    bitmap = bmp,
-                                    contentDescription = app.label,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Spacer(Modifier.width(12.dp))
+                    when (pickerMode) {
+                        "MAIN" -> {
+                            // 1. PocketHub (always first option when enabled)
+                            if (LauncherSettings.prefs.value.gameHubEnabled) {
+                            item(key = "__pocket_hub__") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(colors.primaryContainer.copy(alpha = 0.65f))
+                                        .clickable {
+                                            onSelectSpecialRef(
+                                                com.pocketlauncher.data.DockSpecialRef.pocketHub(
+                                                    context.getString(R.string.game_hub_title)
+                                                )
+                                            )
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(colors.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = colors.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = stringResource(R.string.game_hub_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = colors.onPrimaryContainer
+                                    )
+                                }
                             }
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            }
+                            // 2. Smart folders
+                            item(key = "__smart_folders__") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.surfaceContainerHighest.copy(alpha = 0.7f))
+                                        .clickable { pickerMode = "SMART_FOLDERS" }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(colors.secondaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.onSecondaryContainer, modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = stringResource(R.string.dock_add_smart_folder),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            // 3. Pocket Pairs
+                            item(key = "__pocket_pairs__") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.surfaceContainerHighest.copy(alpha = 0.7f))
+                                        .clickable { pickerMode = "PAIR_TOP" }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(colors.tertiaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.onTertiaryContainer, modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = stringResource(R.string.dock_add_pocket_pair),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                            // Existing Pocket Pairs for 1-tap pinning
+                            items(existingPairs, key = { "pair_${it.id}" }) { pair ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onSelectSpecialRef(
+                                                com.pocketlauncher.data.DockSpecialRef.pocketPair(
+                                                    pair.topComponentKey,
+                                                    pair.bottomComponentKey,
+                                                    pair.label
+                                                )
+                                            )
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.tertiary, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(text = pair.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            // 4. Installed apps
+                            items(apps, key = { it.componentKey }) { app ->
+                                val bmp = remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
+                                    IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSelectApp(app) }
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (bmp != null) {
+                                        Image(bitmap = bmp, contentDescription = app.label, modifier = Modifier.size(32.dp))
+                                        Spacer(Modifier.width(12.dp))
+                                    }
+                                    Text(text = app.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        "SMART_FOLDERS" -> {
+                            items(com.pocketlauncher.data.AppCategory.entries, key = { it.name }) { cat ->
+                                val catLabel = stringResource(cat.labelRes)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            onSelectSpecialRef(com.pocketlauncher.data.DockSpecialRef.smartFolder(cat, catLabel))
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(text = catLabel, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                        "PAIR_TOP", "PAIR_BOTTOM" -> {
+                            items(apps, key = { "${pickerMode}_${it.componentKey}" }) { app ->
+                                val bmp = remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
+                                    IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            if (pickerMode == "PAIR_TOP") {
+                                                chosenPairTop = app
+                                                pickerMode = "PAIR_BOTTOM"
+                                            } else {
+                                                val top = chosenPairTop
+                                                if (top != null) {
+                                                    onSelectSpecialRef(
+                                                        com.pocketlauncher.data.DockSpecialRef.pocketPair(
+                                                            top.componentKey,
+                                                            app.componentKey,
+                                                            "${top.label} + ${app.label}"
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (bmp != null) {
+                                        Image(bitmap = bmp, contentDescription = app.label, modifier = Modifier.size(32.dp))
+                                        Spacer(Modifier.width(12.dp))
+                                    }
+                                    Text(text = app.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                 }
@@ -632,12 +913,14 @@ internal fun DockAppPickerDialog(
                         .padding(horizontal = 14.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
+                    if (pickerMode != "MAIN") {
+                        TextButton(onClick = { pickerMode = "MAIN" }) {
+                            Text(stringResource(R.string.tour_back))
+                        }
+                    }
                     TextButton(
                         onClick = onDismiss,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = 12.dp,
-                            vertical = 4.dp
-                        )
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text(stringResource(R.string.action_close))
                     }

@@ -25,7 +25,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +69,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -153,17 +156,28 @@ fun LauncherScreen(
     val hasToolsPage = isSecondaryScreen && prefs.isDualScreenActive() && displayState.hasSecondaryDisplay && prefs.bottomScreenToolsEnabled
     val toolsPageOffset = if (hasToolsPage) 1 else 0
     var homeEditPageEnabled by remember { mutableStateOf(false) }
+    val hasPocketHubPage = prefs.gameHubEnabled && !homeEditPageEnabled
+    val pagerLayout = com.pocketlauncher.ui.home.HomePagerLayout(
+        hasToolsPage = hasToolsPage,
+        gridPageCount = pageCount,
+        hasAddPagePlaceholder = homeEditPageEnabled && pageCount < HomeGridRepository.MAX_PAGES,
+        hasPocketHubPage = hasPocketHubPage
+    )
     val horizontalPagerState = rememberPagerState(
         initialPage = toolsPageOffset,
-        pageCount = { toolsPageOffset + pageCount.coerceAtLeast(1) + if (homeEditPageEnabled && pageCount < HomeGridRepository.MAX_PAGES) 1 else 0 }
+        pageCount = { pagerLayout.totalPageCount }
     )
     var prevToolsPageOffset by remember { mutableStateOf(toolsPageOffset) }
-    LaunchedEffect(toolsPageOffset, pageCount) {
+    LaunchedEffect(toolsPageOffset, pageCount, pagerLayout.totalPageCount) {
         if (prevToolsPageOffset != toolsPageOffset) {
             val delta = toolsPageOffset - prevToolsPageOffset
             prevToolsPageOffset = toolsPageOffset
-            val maxPage = (toolsPageOffset + pageCount - 1).coerceAtLeast(0)
-            horizontalPagerState.scrollToPage((horizontalPagerState.currentPage + delta).coerceIn(0, maxPage))
+            horizontalPagerState.scrollToPage(pagerLayout.clampPagerPage(horizontalPagerState.currentPage + delta))
+        } else {
+            val clamped = pagerLayout.clampPagerPage(horizontalPagerState.currentPage)
+            if (horizontalPagerState.currentPage != clamped) {
+                horizontalPagerState.scrollToPage(clamped)
+            }
         }
     }
     val coroutineScope = rememberCoroutineScope()
@@ -178,6 +192,123 @@ fun LauncherScreen(
     var externalAppDropTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     var openDrawerSettingsFromDrawer by remember { mutableStateOf(false) }
+    val showGameHub = pagerLayout.isPocketHubPage(horizontalPagerState.currentPage)
+    val dualForHubSwap = prefs.isDualScreenActive(displayState.hasSecondaryDisplay)
+    val isHostScreenForHub = !dualForHubSwap || prefs.gameHubPreferredHostScreen == homeScreenKey
+    val oppositeScreenKey = if (homeScreenKey == "secondary") "primary" else "secondary"
+    var openGameHubSettingsFromHub by remember { mutableStateOf(false) }
+    fun openPocketHubPage(animate: Boolean = true) {
+        if (!com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubEnabled) return
+        val preferred = com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubPreferredHostScreen
+        if (dualForHubSwap && preferred != homeScreenKey) {
+            com.pocketlauncher.data.games.GameLibraryRepository.requestOpenOnPreferredScreen(preferred)
+            if (com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubAutoSyncCompanion) {
+                val targetIdx = pagerLayout.pocketHubPageIndex ?: return
+                showDrawer = false
+                showSettings = false
+                coroutineScope.launch {
+                    if (animate) horizontalPagerState.animateScrollToPage(targetIdx)
+                    else horizontalPagerState.scrollToPage(targetIdx)
+                }
+            }
+            return
+        }
+        val targetIdx = pagerLayout.pocketHubPageIndex ?: return
+        showDrawer = false
+        showSettings = false
+        coroutineScope.launch {
+            if (animate) horizontalPagerState.animateScrollToPage(targetIdx)
+            else horizontalPagerState.scrollToPage(targetIdx)
+        }
+    }
+    fun closePocketHubPage(animate: Boolean = true) {
+        val targetIdx = pagerLayout.lastGridPageIndex
+        coroutineScope.launch {
+            if (animate) horizontalPagerState.animateScrollToPage(targetIdx)
+            else horizontalPagerState.scrollToPage(targetIdx)
+        }
+    }
+    LaunchedEffect(showGameHub, isSecondaryScreen) {
+        if (isSecondaryScreen && !showGameHub) {
+            com.pocketlauncher.data.games.GameLibraryRepository.setSecondaryOnPocketHubPage(false)
+        }
+    }
+    var wasSettledOnHub by remember(homeScreenKey) { mutableStateOf(false) }
+    LaunchedEffect(showGameHub, horizontalPagerState.isScrollInProgress, homeScreenKey, dualForHubSwap, isHostScreenForHub, prefs.gameHubAutoSyncCompanion) {
+        if (horizontalPagerState.isScrollInProgress) return@LaunchedEffect
+        if (isSecondaryScreen) {
+            com.pocketlauncher.data.games.GameLibraryRepository.setSecondaryOnPocketHubPage(showGameHub)
+        }
+        if (showGameHub) {
+            if (isHostScreenForHub) {
+                com.pocketlauncher.data.games.GameLibraryRepository.setHostScreen(homeScreenKey, true)
+                if (!wasSettledOnHub && com.pocketlauncher.data.games.PocketHubDualScreenPolicy.shouldAutoSyncCompanionOnHostEnter(
+                        isDualScreenActive = dualForHubSwap,
+                        autoSyncEnabled = prefs.gameHubAutoSyncCompanion,
+                        isHostScreen = true
+                    )
+                ) {
+                    com.pocketlauncher.data.games.GameLibraryRepository.requestCompanionSync(oppositeScreenKey, open = true)
+                }
+            } else if (!wasSettledOnHub && dualForHubSwap && prefs.gameHubAutoSyncCompanion &&
+                com.pocketlauncher.data.games.GameLibraryRepository.activeHostScreen.value == null
+            ) {
+                // User swiped to the companion page while host wasn't open yet: open host without closing this screen.
+                com.pocketlauncher.data.games.GameLibraryRepository.requestOpenOnPreferredScreen(prefs.gameHubPreferredHostScreen)
+            }
+            wasSettledOnHub = true
+        } else {
+            if (isHostScreenForHub) {
+                com.pocketlauncher.data.games.GameLibraryRepository.setHostScreen(homeScreenKey, false)
+                if (wasSettledOnHub && dualForHubSwap) {
+                    com.pocketlauncher.data.games.GameLibraryRepository.requestCompanionSync(oppositeScreenKey, open = false)
+                }
+            }
+            wasSettledOnHub = false
+        }
+    }
+    val companionSyncEvent by com.pocketlauncher.data.games.GameLibraryRepository.companionSyncEvent.collectAsState()
+    var lastHandledCompanionSync by remember(homeScreenKey) { mutableStateOf(0L) }
+    LaunchedEffect(companionSyncEvent, dualForHubSwap, isHostScreenForHub) {
+        val ev = companionSyncEvent ?: return@LaunchedEffect
+        if (!dualForHubSwap || ev.targetScreenKey != homeScreenKey || ev.timestamp == lastHandledCompanionSync) return@LaunchedEffect
+        lastHandledCompanionSync = ev.timestamp
+        if (ev.open) {
+            val targetIdx = pagerLayout.pocketHubPageIndex
+            if (targetIdx != null && !showGameHub && !showSettings && !showDrawer) {
+                horizontalPagerState.animateScrollToPage(targetIdx)
+            }
+        } else {
+            if (com.pocketlauncher.data.games.PocketHubDualScreenPolicy.shouldAutoReturnCompanionOnHostExit(
+                    isDualScreenActive = dualForHubSwap,
+                    isCurrentlyOnCompanionPage = showGameHub && !isHostScreenForHub
+                )
+            ) {
+                closePocketHubPage(animate = true)
+            }
+        }
+    }
+    val activeGameHubHost by com.pocketlauncher.data.games.GameLibraryRepository.activeHostScreen.collectAsState()
+    val isGameRunningOnTop by com.pocketlauncher.data.games.GameLibraryRepository.isGameRunningOnTop.collectAsState()
+    val selectedGameHubEntry by com.pocketlauncher.data.games.GameLibraryRepository.selectedGame.collectAsState()
+    val pocketHubSwapRequest by com.pocketlauncher.data.games.GameLibraryRepository.swapTargetScreen.collectAsState()
+    var lastHandledPocketHubSwap by remember { mutableStateOf(0L) }
+    LaunchedEffect(pocketHubSwapRequest, dualForHubSwap) {
+        val req = pocketHubSwapRequest ?: return@LaunchedEffect
+        if (!dualForHubSwap || req.second == lastHandledPocketHubSwap) return@LaunchedEffect
+        lastHandledPocketHubSwap = req.second
+        com.pocketlauncher.data.LauncherSettings.setGameHubPreferredHostScreen(context, req.first)
+        if (req.first == homeScreenKey) {
+            val targetIdx = pagerLayout.pocketHubPageIndex
+            if (targetIdx != null) {
+                showDrawer = false
+                showSettings = false
+                if (!showGameHub) {
+                    horizontalPagerState.animateScrollToPage(targetIdx)
+                }
+            }
+        }
+    }
     var showWidgetPicker by remember { mutableStateOf(false) }
     var widgetPickerClosedByDrag by remember { mutableStateOf(false) }
     var externalDraggedWidget by remember { mutableStateOf<WidgetOption?>(null) }
@@ -212,6 +343,9 @@ fun LauncherScreen(
 
     LaunchedEffect(homePressTick) {
         if (homePressTick > 0) {
+            if (com.pocketlauncher.data.games.GameLibraryRepository.consumeExternalReturnFlag()) {
+                return@LaunchedEffect
+            }
             showSettings = false
             showDrawer = false
             showWidgetPicker = false
@@ -226,12 +360,14 @@ fun LauncherScreen(
         when (externalOpenPanel) {
             "settings" -> {
                 openDrawerSettingsFromDrawer = false
+                openGameHubSettingsFromHub = false
                 showSettings = true
                 onExternalOpenPanelConsumed()
             }
             "drawer" -> {
                 drawerClosedByDrag = false
                 showSettings = false
+                if (showGameHub) closePocketHubPage(animate = false)
                 showDrawer = true
                 onExternalOpenPanelConsumed()
             }
@@ -299,14 +435,35 @@ fun LauncherScreen(
             showSettings -> showSettings = false
             showWidgetPicker -> showWidgetPicker = false
             showDrawer -> showDrawer = false
+            showGameHub -> closePocketHubPage()
         }
     }
 
-    val fullOverlayVisible = showSettings || (showDrawer && externalDraggedApp == null) ||
+    val settledShowGameHub = showGameHub && !horizontalPagerState.isScrollInProgress
+    val opaqueGameHubActive = showGameHub && !showDrawer && !showSettings && (!isHostScreenForHub || !prefs.gameHubUseLauncherWallpaper)
+    val fullOverlayVisible = showSettings || settledShowGameHub || (showDrawer && externalDraggedApp == null) ||
         (showWidgetPicker && externalDraggedWidget == null)
+    LaunchedEffect(homeScreenKey, pagerLayout.pocketHubPageIndex, showSettings, showDrawer) {
+        val hubIdx = pagerLayout.pocketHubPageIndex
+        if (hubIdx == null || showSettings || showDrawer) {
+            com.pocketlauncher.data.games.GameLibraryRepository.setLiveBackdropAlpha(homeScreenKey, 0f)
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            val pos = horizontalPagerState.currentPage + horizontalPagerState.currentPageOffsetFraction
+            (1f - kotlin.math.abs(pos - hubIdx)).coerceIn(0f, 1f)
+        }.collect { frac ->
+            com.pocketlauncher.data.games.GameLibraryRepository.setLiveBackdropAlpha(homeScreenKey, frac)
+        }
+    }
     val targetBlurRadius = when {
+        opaqueGameHubActive -> 0f
+        settledShowGameHub && isHostScreenForHub && !showSettings && prefs.gameHubUseLauncherWallpaper && prefs.gameHubBackdropBlurDp > 0 ->
+            (prefs.gameHubBackdropBlurDp * 3.5f).coerceIn(0f, 100f)
         forceWallpaperBlur -> screenSettings.maxBlurRadius
-        fullOverlayVisible -> screenSettings.maxBlurRadius * (1f - overlayPullFraction.coerceIn(0f, 1f))
+        showSettings || (showDrawer && externalDraggedApp == null) ||
+            (showWidgetPicker && externalDraggedWidget == null) || settledShowGameHub ->
+            screenSettings.maxBlurRadius * (1f - overlayPullFraction.coerceIn(0f, 1f))
         homeEditPageEnabled -> screenSettings.maxBlurRadius.toFloat()
         isFolderOpen || isHomeContextMenuOpen || preferredScreenEditTarget != null -> screenSettings.maxBlurRadius / 2f
         else -> 0f
@@ -356,20 +513,39 @@ fun LauncherScreen(
 
     val homeGamepadDispatcher = remember { GamepadDispatcher() }
     val drawerGamepadDispatcher = remember { GamepadDispatcher() }
+    val gameHubGamepadDispatcher = remember { GamepadDispatcher() }
     val settingsGamepadDispatcher = remember { GamepadDispatcher() }
     val homeRightStickX = gamepadDispatcher?.rightStickX ?: 0f
+    val homeRightStickY = gamepadDispatcher?.rightStickY ?: 0f
     val reserveRightStickForHome = homeGamepadDispatcher.rightStickReservedForHome
     val homeUsingGamepad = gamepadDispatcher?.usingGamepad == true
     androidx.compose.runtime.SideEffect {
         homeGamepadDispatcher.usingGamepad = homeUsingGamepad
+        drawerGamepadDispatcher.usingGamepad = homeUsingGamepad
+        gameHubGamepadDispatcher.usingGamepad = homeUsingGamepad
         settingsGamepadDispatcher.usingGamepad = homeUsingGamepad
         homeGamepadDispatcher.rightStickX = homeRightStickX
-        gamepadDispatcher?.rightStickReservedForHome = !showSettings && !showDrawer && !showWidgetPicker && reserveRightStickForHome
+        gameHubGamepadDispatcher.rightStickY = homeRightStickY
+        gamepadDispatcher?.rightStickReservedForHome = !showSettings && !showDrawer && !showGameHub && !showWidgetPicker && reserveRightStickForHome
     }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var lastStickShortcutMs by remember { mutableStateOf(0L) }
 
-    gamepadDispatcher?.rawKeyHandler = if (showSettings) { event -> settingsGamepadDispatcher.rawKeyHandler?.invoke(event) == true } else null
+    gamepadDispatcher?.rawKeyHandler = when {
+        showSettings -> { event -> settingsGamepadDispatcher.rawKeyHandler?.invoke(event) == true }
+        showGameHub && isHostScreenForHub -> { event -> gameHubGamepadDispatcher.rawKeyHandler?.invoke(event) == true }
+        showGameHub && !isHostScreenForHub && !showDrawer -> { event ->
+            if (event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_Y) {
+                if (event.action == android.view.KeyEvent.ACTION_UP) {
+                    com.pocketlauncher.data.games.GameLibraryRepository.requestSwapToScreen(homeScreenKey)
+                }
+                true
+            } else {
+                false
+            }
+        }
+        else -> null
+    }
     gamepadDispatcher?.handler = { action ->
         when {
             action == GamepadAction.QUICK_LAUNCH_R3 -> {
@@ -428,6 +604,13 @@ fun LauncherScreen(
                 }
                 true
             }
+            action == GamepadAction.OPEN_POCKET_HUB -> {
+                if (com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubEnabled) {
+                    showWidgetPicker = false
+                    openPocketHubPage()
+                }
+                true
+            }
             action == GamepadAction.SWAP_SCREENS -> {
                 if (isDualScreenActive) {
                     com.pocketlauncher.service.SecondaryHomeAccessibilityService.swapFromService()
@@ -473,6 +656,18 @@ fun LauncherScreen(
                     else -> true
                 }
             }
+            showGameHub && isHostScreenForHub -> {
+                gameHubGamepadDispatcher.handler?.invoke(action) ?: false
+            }
+            showGameHub && !isHostScreenForHub && !showDrawer -> {
+                when (action) {
+                    GamepadAction.BACK, GamepadAction.PREV_PAGE -> {
+                        closePocketHubPage()
+                        true
+                    }
+                    else -> false
+                }
+            }
             showDrawer -> {
                 if (drawerMenuTarget != null) {
                     when (action) {
@@ -505,8 +700,14 @@ fun LauncherScreen(
 
     val homeAlpha by animateFloatAsState(
         targetValue = if (isFullOverlayOpen) 0f else 1f,
-        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(tween(180)),
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "home_alpha"
+    )
+
+    val homeScale by animateFloatAsState(
+        targetValue = if (isFullOverlayOpen) 0.95f else 1f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "home_scale"
     )
 
     val homeBlurDp by animateDpAsState(
@@ -528,19 +729,20 @@ fun LauncherScreen(
     val contextualHints = when {
         (!isSecondaryScreen && pendingUpdate != null) || showWidgetPicker || drawerMenuTarget != null -> dialogHints
         showSettings -> settingsGamepadDispatcher.hints
+        showGameHub -> gameHubGamepadDispatcher.hints
         showDrawer -> drawerGamepadDispatcher.hints
         else -> homeGamepadDispatcher.hints
     }
     val activeHints = buildList {
         addAll(contextualHints)
-        if (!showSettings && !showDrawer && !showWidgetPicker && contextualHints.any { it.action == GamepadAction.TOGGLE_DRAWER }) {
+        if (!showSettings && !showGameHub && !showDrawer && !showWidgetPicker && contextualHints.any { it.action == GamepadAction.TOGGLE_DRAWER }) {
             if (horizontalPagerState.currentPage > 0) {
                 add(com.pocketlauncher.input.GamepadHint(GamepadAction.PREV_PAGE, R.string.gamepad_hint_previous_page))
                 if (horizontalPagerState.currentPage > 1) add(com.pocketlauncher.input.GamepadHint(GamepadAction.FIRST_PAGE, R.string.gamepad_hint_first_page))
             }
-            if (horizontalPagerState.currentPage < toolsPageOffset + pageCount - 1) {
+            if (horizontalPagerState.currentPage < pagerLayout.totalPageCount - 1) {
                 add(com.pocketlauncher.input.GamepadHint(GamepadAction.NEXT_PAGE, R.string.gamepad_hint_next_page))
-                if (horizontalPagerState.currentPage < toolsPageOffset + pageCount - 2) add(com.pocketlauncher.input.GamepadHint(GamepadAction.LAST_PAGE, R.string.gamepad_hint_last_page))
+                if (horizontalPagerState.currentPage < pagerLayout.totalPageCount - 2) add(com.pocketlauncher.input.GamepadHint(GamepadAction.LAST_PAGE, R.string.gamepad_hint_last_page))
             }
         }
         if (isDualScreenActive) {
@@ -551,12 +753,18 @@ fun LauncherScreen(
     Box(modifier = modifier.fillMaxSize()) {
     Box(modifier = Modifier.fillMaxSize()) {
 
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.pocketlauncher.ui.home.LocalHomeBottomLegendInset provides homeLegendBottomInset
+        ) {
         HomeScreen(
             modifier = Modifier
-                .padding(bottom = homeLegendBottomInset)
                 .then(
-                    if (homeAlpha < 1f) {
-                        Modifier.graphicsLayer { alpha = homeAlpha }
+                    if (homeAlpha < 1f || homeScale < 0.999f) {
+                        Modifier.graphicsLayer {
+                            alpha = homeAlpha
+                            scaleX = homeScale
+                            scaleY = homeScale
+                        }
                     } else {
                         Modifier
                     }
@@ -585,6 +793,40 @@ fun LauncherScreen(
             widgetHostManager = widgetHostManager,
             isSecondaryScreen = isSecondaryScreen,
             hasToolsPage = hasToolsPage,
+            hasPocketHubPage = hasPocketHubPage,
+            pocketHubLiveOnOtherScreen = com.pocketlauncher.data.games.PocketHubDualScreenPolicy.shouldShowLiveCompanionIndicator(
+                isDualScreenActive = isDualScreenActive,
+                activeHostScreen = activeGameHubHost,
+                currentScreenKey = homeScreenKey,
+                isGameRunningOnTop = isGameRunningOnTop,
+                isCurrentScreenOnPocketHubPage = showGameHub
+            ),
+            pocketHubContent = if (hasPocketHubPage) {
+                {
+                    PocketHubPagerPage(
+                        prefs = prefs,
+                        drawerTransparency = screenSettings.drawerTransparency,
+                        homeScreenKey = homeScreenKey,
+                        isSecondaryScreen = isSecondaryScreen,
+                        isDualScreenActive = isDualScreenActive,
+                        isHostScreenForHub = isHostScreenForHub,
+                        isGameHubHostPage = showGameHub,
+                        showDrawer = showDrawer,
+                        showSettings = showSettings,
+                        selectedGameHubEntry = selectedGameHubEntry,
+                        primaryDisplayId = displayState.primaryDisplayId,
+                        secondaryDisplayId = displayState.secondaryDisplayId,
+                        oppositeDisplayId = oppositeDisplayId,
+                        legendBottomInset = legendBottomInset,
+                        gameHubGamepadDispatcher = gameHubGamepadDispatcher,
+                        onOpenAppDrawer = {
+                            drawerClosedByDrag = false
+                            showDrawer = true
+                        },
+                        onClosePocketHub = { closePocketHubPage() }
+                    )
+                }
+            } else null,
             hideDockInBottomHub = prefs.hideDockInBottomHub,
             screenSwapEnabled = prefs.screenSwapEnabled,
             trackpadSensitivity = prefs.trackpadSensitivity,
@@ -678,33 +920,36 @@ fun LauncherScreen(
             onReorderDockItems = onReorderDockItems,
             onOpenSettings = {
                 openDrawerSettingsFromDrawer = false
+                openGameHubSettingsFromHub = false
                 showSettings = true
             },
             onOpenDrawer = {
                 drawerClosedByDrag = false
                 showDrawer = true
             },
+            onOpenPocketHub = { openPocketHubPage() },
             onFolderOpenChange = { isFolderOpen = it },
             onContextMenuOpenChange = { isHomeContextMenuOpen = it },
             onSecondaryActionClick = onSecondaryActionClick,
             gamepadDispatcher = homeGamepadDispatcher
         )
+        }
 
         AnimatedVisibility(
             visible = showDrawer && !showSettings,
             enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
                 slideInVertically(
-                    animationSpec = tween(300, easing = FastOutSlowInEasing),
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
                     initialOffsetY = { it }
-                )
+                ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
             } else androidx.compose.animation.EnterTransition.None,
             exit = if (drawerClosedByDrag || !com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
                 ExitTransition.None
             } else {
                 slideOutVertically(
-                    animationSpec = tween(260, easing = FastOutLinearInEasing),
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     targetOffsetY = { it }
-                )
+                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
             }
         ) {
             AppDrawerScreen(
@@ -764,8 +1009,10 @@ fun LauncherScreen(
                 },
                 onOpenDrawerSettings = {
                     openDrawerSettingsFromDrawer = true
+                    openGameHubSettingsFromHub = false
                     showSettings = true
                 },
+                onOpenGameHub = { openPocketHubPage() },
                 gamepadDispatcher = drawerGamepadDispatcher,
                 onPullFractionChange = { fraction ->
                     if (showDrawer && externalDraggedApp == null) {
@@ -788,9 +1035,9 @@ fun LauncherScreen(
                 ExitTransition.None
             } else {
                 slideOutVertically(
-                    animationSpec = tween(260, easing = FastOutLinearInEasing),
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     targetOffsetY = { it }
-                )
+                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
             }
         ) {
             WidgetPickerSheet(
@@ -831,6 +1078,8 @@ fun LauncherScreen(
             )
         }
 
+        // (GameHubScreen is rendered inside the unified GameHubCircularRevealContainer above)
+
         AnimatedVisibility(
             visible = showSettings,
             enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
@@ -841,9 +1090,9 @@ fun LauncherScreen(
             } else androidx.compose.animation.EnterTransition.None,
             exit = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
                 slideOutVertically(
-                    animationSpec = tween(260, easing = FastOutLinearInEasing),
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     targetOffsetY = { it }
-                )
+                ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
             } else ExitTransition.None
         ) {
             SettingsScreen(
@@ -853,6 +1102,7 @@ fun LauncherScreen(
                 displayState = displayState,
                 initialEditingSecondary = isSecondaryScreen,
                 initialOpenDrawerSettings = openDrawerSettingsFromDrawer,
+                initialOpenGameHubSettings = openGameHubSettingsFromHub,
                 onSyncScreensChange = onSyncScreensChange,
                 onUpdateScreenSettings = onUpdateScreenSettings,
                 onHapticToggle = onHapticToggle,
@@ -864,7 +1114,11 @@ fun LauncherScreen(
                         overlayPullFraction = fraction
                     }
                 },
-                onBack = { showSettings = false }
+                onBack = {
+                    showSettings = false
+                    openDrawerSettingsFromDrawer = false
+                    openGameHubSettingsFromHub = false
+                }
             )
         }
 
@@ -1027,6 +1281,102 @@ fun LauncherScreen(
             enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) fadeIn() else androidx.compose.animation.EnterTransition.None,
             exit = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) fadeOut() else ExitTransition.None) {
             com.pocketlauncher.ui.components.GamepadHints(activeHints, prefs, gamepadDispatcher, screenSettings.drawerTransparency)
+        }
+    }
+}
+
+@Composable
+private fun PocketHubPagerPage(
+    prefs: LauncherPrefs,
+    drawerTransparency: Float,
+    homeScreenKey: String,
+    isSecondaryScreen: Boolean,
+    isDualScreenActive: Boolean,
+    isHostScreenForHub: Boolean,
+    isGameHubHostPage: Boolean,
+    showDrawer: Boolean,
+    showSettings: Boolean,
+    selectedGameHubEntry: com.pocketlauncher.data.games.GameEntry?,
+    primaryDisplayId: Int,
+    secondaryDisplayId: Int?,
+    oppositeDisplayId: Int?,
+    legendBottomInset: androidx.compose.ui.unit.Dp,
+    gameHubGamepadDispatcher: GamepadDispatcher,
+    onOpenAppDrawer: () -> Unit,
+    onClosePocketHub: () -> Unit
+) {
+    val context = LocalContext.current
+    androidx.compose.material3.MaterialTheme(
+        colorScheme = com.pocketlauncher.ui.theme.pocketHubColorScheme(prefs)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (isHostScreenForHub) {
+                com.pocketlauncher.ui.games.GameHubScreen(
+                    prefs = prefs,
+                    screenKey = homeScreenKey,
+                    isDualScreenActive = isDualScreenActive,
+                    primaryDisplayId = primaryDisplayId,
+                    secondaryDisplayId = secondaryDisplayId,
+                    gamepadHintBottomInset = legendBottomInset,
+                    gamepadDispatcher = gameHubGamepadDispatcher,
+                    isActivePage = isGameHubHostPage && !showSettings,
+                    onRequestFocusOppositeDisplay = {
+                        if (isDualScreenActive && oppositeDisplayId != null) {
+                            val targetCls = if (isSecondaryScreen) {
+                                com.pocketlauncher.display.LauncherPresence.primaryActivityClass()
+                                    ?: com.pocketlauncher.MainActivity::class.java
+                            } else {
+                                com.pocketlauncher.SecondaryActivity::class.java
+                            }
+                            val focusIntent = Intent(context, targetCls).apply {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                                        Intent.FLAG_ACTIVITY_NO_ANIMATION
+                                )
+                                putExtra("pocket_hub_focus_only", true)
+                            }
+                            val opts = android.app.ActivityOptions.makeBasic()
+                                .setLaunchDisplayId(oppositeDisplayId).toBundle()
+                            runCatching { context.startActivity(focusIntent, opts) }
+                        }
+                    },
+                    onClose = onClosePocketHub
+                )
+                if (isSecondaryScreen && isGameHubHostPage && !showDrawer && !showSettings) {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val swipeThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .pointerInput(Unit) {
+                                var totalDy = 0f
+                                var triggered = false
+                                detectVerticalDragGestures(
+                                    onDragStart = { totalDy = 0f; triggered = false },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        totalDy += dragAmount
+                                        if (!triggered && totalDy < -swipeThresholdPx) {
+                                            triggered = true
+                                            onOpenAppDrawer()
+                                        }
+                                    }
+                                )
+                            }
+                    )
+                }
+            } else {
+                com.pocketlauncher.ui.games.GameHubSecondaryPreview(
+                    game = selectedGameHubEntry,
+                    prefs = prefs,
+                    primaryDisplayId = primaryDisplayId,
+                    enableSwipeUpDrawer = isSecondaryScreen,
+                    onOpenAppDrawer = onOpenAppDrawer
+                )
+            }
         }
     }
 }

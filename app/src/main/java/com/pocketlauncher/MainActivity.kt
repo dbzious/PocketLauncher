@@ -204,6 +204,8 @@ open class MainActivity : ComponentActivity() {
             return
         }
         enableEdgeToEdge()
+        window.isStatusBarContrastEnforced = false
+        window.isNavigationBarContrastEnforced = false
         excludeTaskFromRecents()
 
         dualDisplayManager = DualDisplayManager(applicationContext)
@@ -361,6 +363,13 @@ open class MainActivity : ComponentActivity() {
                                         alpha = activeScreenSettings.wallpaperDim.coerceIn(0f, 0.7f)
                                     )
                                 )
+                        )
+                    }
+                    if (prefs.gameHubEnabled) {
+                        com.pocketlauncher.ui.games.GameHubWindowBackdrop(
+                            prefs = prefs,
+                            screenKey = SCREEN_KEY,
+                            drawerTransparency = activeScreenSettings.drawerTransparency
                         )
                     }
                 Box(
@@ -1305,6 +1314,8 @@ open class MainActivity : ComponentActivity() {
         val panel = intent.getStringExtra(EXTRA_OPEN_PANEL)
         if (panel != null) {
             externalOpenPanel = panel
+        } else if (intent.getBooleanExtra("pocket_hub_focus_only", false)) {
+            // Focus transfer from Pocket Hub Y-swap; do not trigger homePressTick
         } else if (!intent.getBooleanExtra(EXTRA_RESTORE_FOCUS, false)) {
             homePressTick++
         }
@@ -1344,6 +1355,7 @@ open class MainActivity : ComponentActivity() {
         super.onResume()
         ensureSecondaryWhenDefault()
         excludeTaskFromRecents()
+        com.pocketlauncher.data.games.GameLibraryRepository.onLauncherResumed(applicationContext)
         lifecycleScope.launch {
             AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
         }

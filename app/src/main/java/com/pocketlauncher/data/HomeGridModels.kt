@@ -28,6 +28,39 @@ data class FolderItemRef(
     val customIconDrawable: String? = null
 ) {
     val componentKey: String get() = "$packageName/$activityName"
+    val displayLabel: String get() = customLabel?.takeIf { it.isNotBlank() } ?: label
+}
+
+object DockSpecialRef {
+    const val POCKET_HUB_PKG = "__pocket_hub__"
+    const val SMART_FOLDER_PKG = "__smart_folder__"
+    const val POCKET_PAIR_PKG = "__pocket_pair__"
+
+    fun pocketHub(label: String): FolderItemRef =
+        FolderItemRef(POCKET_HUB_PKG, "main", label)
+
+    fun smartFolder(category: AppCategory, label: String): FolderItemRef =
+        FolderItemRef(SMART_FOLDER_PKG, category.name, label)
+
+    fun pocketPair(topComponentKey: String, bottomComponentKey: String, label: String): FolderItemRef =
+        FolderItemRef(POCKET_PAIR_PKG, "$topComponentKey|$bottomComponentKey", label)
+
+    fun isSpecial(ref: FolderItemRef?): Boolean =
+        ref != null && (ref.packageName == POCKET_HUB_PKG || ref.packageName == SMART_FOLDER_PKG || ref.packageName == POCKET_PAIR_PKG)
+
+    fun isPocketHub(ref: FolderItemRef?): Boolean = ref?.packageName == POCKET_HUB_PKG
+    fun isSmartFolder(ref: FolderItemRef?): Boolean = ref?.packageName == SMART_FOLDER_PKG
+    fun isPocketPair(ref: FolderItemRef?): Boolean = ref?.packageName == POCKET_PAIR_PKG
+
+    fun parseSmartCategory(ref: FolderItemRef): AppCategory? =
+        if (isSmartFolder(ref)) AppCategory.entries.firstOrNull { it.name == ref.activityName } else null
+
+    fun parsePairKeys(ref: FolderItemRef): Pair<String, String>? {
+        if (!isPocketPair(ref)) return null
+        val idx = ref.activityName.indexOf('|')
+        if (idx <= 0 || idx >= ref.activityName.lastIndex) return null
+        return ref.activityName.substring(0, idx) to ref.activityName.substring(idx + 1)
+    }
 }
 
 @Immutable
@@ -187,6 +220,12 @@ object HomeGridRepository {
     fun setDockItem(context: Context, screenKey: String, slot: Int, app: AppInfo) {
         val current = _dockByScreen.value[screenKey] ?: emptyMap()
         val updated = current + (slot to FolderItemRef(app.packageName, app.activityName, app.label))
+        saveDock(context, screenKey, updated)
+    }
+
+    fun setDockRef(context: Context, screenKey: String, slot: Int, ref: FolderItemRef) {
+        val current = _dockByScreen.value[screenKey] ?: emptyMap()
+        val updated = current + (slot to ref)
         saveDock(context, screenKey, updated)
     }
 
@@ -1557,7 +1596,7 @@ object HomeGridRepository {
         }
 
         val currentDock = _dockByScreen.value[screenKey] ?: emptyMap()
-        val cleanedDock = currentDock.filterValues { keepPackage(it.packageName) }
+        val cleanedDock = currentDock.filterValues { DockSpecialRef.isSpecial(it) || keepPackage(it.packageName) }
         if (cleanedDock.size != currentDock.size) {
             saveDock(context, screenKey, cleanedDock)
         }
