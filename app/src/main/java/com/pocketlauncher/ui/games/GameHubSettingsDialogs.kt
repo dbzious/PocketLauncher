@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -39,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import com.pocketlauncher.data.games.EsDeThemeLoader
@@ -942,13 +944,38 @@ internal fun ScrapeMediaOptionsDialog(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = stringResource(item.subtitleRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isFocused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+                            val useMarquee = isFocused && animationsEnabled
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (useMarquee) {
+                                            Modifier.basicMarquee(
+                                                iterations = Int.MAX_VALUE,
+                                                initialDelayMillis = 700,
+                                                repeatDelayMillis = 1200,
+                                                velocity = 32.dp
+                                            )
+                                        } else Modifier
+                                    )
+                            ) {
+                                Text(
+                                    text = stringResource(item.subtitleRes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isFocused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = if (useMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+                                    modifier = if (useMarquee) {
+                                        Modifier.graphicsLayer {
+                                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                        }
+                                    } else {
+                                        Modifier.fillMaxWidth()
+                                    }
+                                )
+                            }
                         }
                         Switch(
                             checked = item.checked,
