@@ -1,7 +1,15 @@
 package com.pocketlauncher.ui.games
 
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,8 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.pocketlauncher.data.LauncherPrefs
@@ -46,7 +60,8 @@ fun GameHubWindowBackdrop(
     modifier: Modifier = Modifier
 ) {
     val animationsEnabled = LocalAnimationsEnabled.current
-    val hubSurfaceColor = pocketHubColorScheme(prefs).surface
+    val hubColorScheme = pocketHubColorScheme(prefs)
+    val hubSurfaceColor = hubColorScheme.surface
     val themeAssets by EsDeThemeLoader.activeAssets.collectAsState()
     val libraryState by GameLibraryRepository.state.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
@@ -129,25 +144,82 @@ fun GameHubWindowBackdrop(
             .graphicsLayer { alpha = liveBackdropAlphaState.floatValue }
             .background(baseSurfaceColor)
     ) {
-        Crossfade(
+        AnimatedContent(
             targetState = bgUri,
-            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultEffectsSpec() else tween(0),
-            label = "hubWindowBgCrossfade"
+            transitionSpec = {
+                if (!animationsEnabled) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (isCompanion) {
+                    val ease = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                    (fadeIn(tween(520, easing = ease)) +
+                        scaleIn(tween(680, easing = ease), initialScale = 1.07f)) togetherWith
+                        (fadeOut(tween(420, easing = ease)) +
+                            scaleOut(tween(520, easing = ease), targetScale = 0.97f))
+                } else {
+                    fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                }
+            },
+            label = "hubWindowBgTransition"
         ) { targetUri ->
             if (!targetUri.isNullOrBlank()) {
                 val baseBlurDp = (if (isCompanion) prefs.gameHubCompanionBlurDp else prefs.gameHubBackdropBlurDp).toFloat()
                 val hubBlurFrac = hubSettingsBlurFracState.floatValue
                 val blurDp = if (hubBlurFrac > 0.01f) maxOf(baseBlurDp, 14f * hubBlurFrac) else baseBlurDp
                 val applyBlur = blurDp > 0.2f
-                val frameModifier = if (isCompanion) {
-                    Modifier
+                Box(
+                    modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                } else {
-                    Modifier.fillMaxSize()
-                }
-                Box(modifier = frameModifier) {
+                        .then(
+                            if (isCompanion) {
+                                Modifier.drawWithContent {
+                                    drawContent()
+                                    val w = size.width
+                                    val h = size.height
+                                    // Clean, natural photographic elliptical vignette (bright untouched center, soft dark charcoal edges/corners)
+                                    val ovalCenter = Offset(w * 0.50f, h * 0.48f)
+                                    val rx = w * 0.56f
+                                    val ry = h * 0.54f
+                                    val baseRadius = minOf(rx, ry).coerceAtLeast(1f)
+                                    val vignetteColor = Color(0xFF14151A)
+                                    withTransform({
+                                        scale(
+                                            scaleX = rx / baseRadius,
+                                            scaleY = ry / baseRadius,
+                                            pivot = ovalCenter
+                                        )
+                                    }) {
+                                        drawRect(
+                                            brush = Brush.radialGradient(
+                                                colorStops = arrayOf(
+                                                    0.00f to Color.Transparent,
+                                                    0.48f to Color.Transparent,
+                                                    0.72f to vignetteColor.copy(alpha = 0.22f),
+                                                    0.88f to vignetteColor.copy(alpha = 0.62f),
+                                                    1.00f to vignetteColor.copy(alpha = 0.88f)
+                                                ),
+                                                center = ovalCenter,
+                                                radius = baseRadius
+                                            ),
+                                            topLeft = Offset(-w, -h),
+                                            size = Size(w * 3f, h * 3f)
+                                        )
+                                    }
+                                    // Subtle edge grounding at top/bottom for corner pills without muddying center art
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colorStops = arrayOf(
+                                                0.00f to vignetteColor.copy(alpha = 0.34f),
+                                                0.16f to Color.Transparent,
+                                                0.78f to Color.Transparent,
+                                                1.00f to vignetteColor.copy(alpha = 0.50f)
+                                            )
+                                        ),
+                                        size = size
+                                    )
+                                }
+                            } else Modifier
+                        )
+                ) {
                     RemoteOrLocalImage(
                         uriString = targetUri,
                         contentDescription = null,

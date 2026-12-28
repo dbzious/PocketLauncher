@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -111,7 +112,7 @@ internal fun GameHubGameExplorer(
     focusedIndex: Int,
     alphaJumpLetter: Char? = null,
     alphaJumpTick: Int = 0,
-    searchQuery: String,
+    activeFilterCount: Int = 0,
     favoritesFirst: Boolean,
     prefs: LauncherPrefs,
     isDualScreenActive: Boolean,
@@ -120,7 +121,8 @@ internal fun GameHubGameExplorer(
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     canSwitchPrev: Boolean,
     canSwitchNext: Boolean,
-    onSearchQueryChange: (String) -> Unit,
+    onOpenFilters: () -> Unit,
+    onClearFilters: () -> Unit = {},
     onFavoritesFirstChange: (Boolean) -> Unit,
     onSwitchPrevCollection: () -> Unit,
     onSwitchNextCollection: () -> Unit,
@@ -322,57 +324,52 @@ internal fun GameHubGameExplorer(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Quick search box
+            val squircleShape = RoundedCornerShape(12.dp)
+            // Filters button (replaces inline search bar)
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colors.surfaceContainerHigh
+                shape = squircleShape,
+                color = if (activeFilterCount > 0) colors.primaryContainer else colors.surfaceContainerHigh,
+                border = if (activeFilterCount > 0) BorderStroke(1.dp, colors.primary.copy(alpha = 0.6f)) else null,
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(squircleShape)
+                    .clickable(onClick = onOpenFilters)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .width(156.dp)
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        imageVector = Icons.Rounded.FilterList,
+                        contentDescription = stringResource(R.string.pocket_hub_filters_title),
+                        tint = if (activeFilterCount > 0) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (searchQuery.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.pocket_hub_filters_title),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (activeFilterCount > 0) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (activeFilterCount > 0) colors.onPrimaryContainer else colors.onSurface,
+                        maxLines = 1
+                    )
+                    if (activeFilterCount > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.primary
+                        ) {
                             Text(
-                                text = stringResource(R.string.game_hub_search_placeholder),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = activeFilterCount.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onPrimary,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                             )
                         }
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
-                            cursorBrush = SolidColor(colors.primary),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (searchQuery.isNotEmpty()) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.cd_clear),
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { onSearchQueryChange("") }
-                        )
                     }
                 }
             }
 
-            val squircleShape = RoundedCornerShape(12.dp)
             FilledTonalIconToggleButton(
                 checked = favoritesFirst,
                 onCheckedChange = onFavoritesFirstChange,
@@ -425,10 +422,20 @@ internal fun GameHubGameExplorer(
                             color = colors.onSurface
                         )
                         Text(
-                            text = stringResource(R.string.game_hub_empty_filter_body),
+                            text = if (activeFilterCount > 0) stringResource(R.string.pocket_hub_filter_no_matches)
+                            else stringResource(R.string.game_hub_empty_filter_body),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant
                         )
+                        if (activeFilterCount > 0) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = onClearFilters,
+                                shape = CircleShape
+                            ) {
+                                Text(stringResource(R.string.pocket_hub_filter_clear))
+                            }
+                        }
                     }
                 }
             }

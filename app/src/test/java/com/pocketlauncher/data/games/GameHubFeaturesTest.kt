@@ -755,4 +755,114 @@ class GameHubFeaturesTest {
         assertTrue(uris.contains("file:///shot1.png"))
         assertTrue(uris.contains("file:///shot2.png"))
     }
+
+    @Test
+    fun searchGames_matchesPunctuationSeparatedAndMultiTokenQueries() {
+        val black = GameEntry(
+            id = "nds_black",
+            systemId = "nds",
+            title = "Pokémon - Black Version",
+            cleanTitle = "Pokémon - Black Version",
+            romUri = "content://rom/black",
+            fileName = "black.nds"
+        )
+        val emerald = GameEntry(
+            id = "gba_emerald",
+            systemId = "gba",
+            title = "Pokémon - Emerald Version",
+            cleanTitle = "Pokémon - Emerald Version",
+            romUri = "content://rom/emerald",
+            fileName = "emerald.gba"
+        )
+        val zelda = GameEntry(
+            id = "gba_zelda",
+            systemId = "gba",
+            title = "The Legend of Zelda: The Minish Cap",
+            cleanTitle = "The Legend of Zelda: The Minish Cap",
+            romUri = "content://rom/zelda",
+            fileName = "zelda.gba"
+        )
+        val pool = listOf(black, emerald, zelda)
+
+        assertEquals(listOf("nds_black"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "pokemon black").map { it.id })
+        assertEquals(setOf("nds_black", "gba_emerald"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "version").map { it.id }.toSet())
+        assertEquals(setOf("nds_black", "gba_emerald"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "pokemon version").map { it.id }.toSet())
+        assertEquals(listOf("nds_black"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "pokemon nds").map { it.id })
+        assertEquals(listOf("gba_zelda"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "zelda minish").map { it.id })
+    }
+
+    @Test
+    fun filterGames_appliesMetadataStatusAndPlayersFilters() {
+        val g1 = GameEntry(
+            id = "g1",
+            systemId = "snes",
+            title = "Chrono Trigger",
+            cleanTitle = "Chrono Trigger",
+            romUri = "content://rom/1",
+            fileName = "ct.sfc",
+            genre = "RPG",
+            players = "1",
+            rating = 0.96f,
+            isFavorite = true,
+            lastPlayedMs = 2000L
+        )
+        val g2 = GameEntry(
+            id = "g2",
+            systemId = "snes",
+            title = "Super Mario Kart",
+            cleanTitle = "Super Mario Kart",
+            romUri = "content://rom/2",
+            fileName = "smk.sfc",
+            genre = "Racing",
+            players = "1-2",
+            rating = 0.82f,
+            isFavorite = false,
+            lastPlayedMs = 1000L
+        )
+        val g3 = GameEntry(
+            id = "g3",
+            systemId = "snes",
+            title = "Secret of Mana",
+            cleanTitle = "Secret of Mana",
+            romUri = "content://rom/3",
+            fileName = "som.sfc",
+            genre = "RPG",
+            players = "1-3",
+            rating = 0.70f,
+            isFavorite = false,
+            lastPlayedMs = 0L
+        )
+        val pool = listOf(g1, g2, g3)
+        val recents = setOf("g1", "g2")
+        val completed = setOf("g1")
+
+        assertEquals(listOf("Racing", "RPG"), com.pocketlauncher.ui.games.GameHubNavigation.availableGenres(pool))
+        assertEquals(
+            listOf("g1"),
+            com.pocketlauncher.ui.games.GameHubNavigation.filterGames(
+                pool,
+                com.pocketlauncher.ui.games.GameHubFilterState(genre = "RPG", minRatingStars = 4.5f, completedOnly = true),
+                recents,
+                completed
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("g2", "g3"),
+            com.pocketlauncher.ui.games.GameHubNavigation.filterGames(
+                pool,
+                com.pocketlauncher.ui.games.GameHubFilterState(players = com.pocketlauncher.ui.games.PlayersFilter.MULTIPLAYER),
+                recents,
+                completed
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("g2"),
+            com.pocketlauncher.ui.games.GameHubNavigation.filterGames(
+                pool,
+                com.pocketlauncher.ui.games.GameHubFilterState(players = com.pocketlauncher.ui.games.PlayersFilter.MULTIPLAYER, recentOnly = true),
+                recents,
+                completed
+            ).map { it.id }
+        )
+    }
 }

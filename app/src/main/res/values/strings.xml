@@ -655,7 +655,7 @@
     <string name="game_hub_tour_start_setup">Run setup</string>
     <string name="game_hub_tour_skip">Skip</string>
     <string name="game_hub_tour_step1_title">Welcome to PocketHub</string>
-    <string name="game_hub_tour_step1_body_dual">Browse your systems and games on the top screen while the bottom screen displays screenshots, fanart, RetroAchievements, play time, and quick actions.</string>
+    <string name="game_hub_tour_step1_body_dual">Browse your systems and games on the bottom screen while the top screen displays artwork, RetroAchievements, play time, and quick actions.</string>
     <string name="game_hub_tour_step1_body_single">Organize your ROMs by system with artwork, rich metadata, RetroAchievements progress, and one-tap emulator launching.</string>
     <string name="game_hub_tour_step2_title">Choose your ROMs folder</string>
     <string name="game_hub_tour_step2_body">Select the root folder that contains your system subfolders (snes, gba, psx, gc, ps2, etc.).</string>
@@ -783,7 +783,7 @@
     <string name="pocket_hub_theme_color_title">Theme color</string>
     <string name="pocket_hub_theme_color_material_you">Material You</string>
     <string name="pocket_hub_group_lists">Lists &amp; content</string>
-    <string name="pocket_hub_group_bottom_screen">Bottom screen</string>
+    <string name="pocket_hub_group_bottom_screen">Info screen</string>
     <string name="pocket_hub_group_assistant">Setup assistant</string>
     <string name="pocket_hub_group_theme">Theme</string>
     <string name="pocket_hub_group_color_surface">Color &amp; surface</string>
@@ -857,4 +857,21 @@
     <string name="pocket_hub_search_no_recents">No recently played games yet</string>
     <string name="pocket_hub_jump_top_hint">Top</string>
     <string name="pocket_hub_jump_bottom_hint">Bottom</string>
+    <string name="pocket_hub_filters_title">Filters</string>
+    <string name="pocket_hub_filter_name_label">Name</string>
+    <string name="pocket_hub_filter_name_placeholder">Filter by title…</string>
+    <string name="pocket_hub_filter_status_label">Status</string>
+    <string name="pocket_hub_filter_completed">Completed</string>
+    <string name="pocket_hub_filter_recent">Recently played</string>
+    <string name="pocket_hub_filter_favorites">Favorites</string>
+    <string name="pocket_hub_filter_rating_label">Minimum rating</string>
+    <string name="pocket_hub_filter_any">Any</string>
+    <string name="pocket_hub_filter_players_label">Players</string>
+    <string name="pocket_hub_filter_players_1p">1 Player</string>
+    <string name="pocket_hub_filter_players_multi">2+ Players</string>
+    <string name="pocket_hub_filter_genre_label">Genre</string>
+    <string name="pocket_hub_filter_clear">Clear filters</string>
+    <string name="pocket_hub_filter_apply">Apply</string>
+    <string name="pocket_hub_filter_no_matches">No games match the active filters</string>
+    <string name="pocket_hub_bottom_screen_hint">Bottom screen</string>
 </resources>

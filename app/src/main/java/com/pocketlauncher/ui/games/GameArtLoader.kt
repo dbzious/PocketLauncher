@@ -238,6 +238,7 @@ internal fun RemoteOrLocalImage(
     maxDimension: Int = 256,
     contentScale: ContentScale = ContentScale.Fit,
     showPlaceholder: Boolean = true,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -254,6 +255,7 @@ internal fun RemoteOrLocalImage(
             bitmap = image!!,
             contentDescription = contentDescription,
             contentScale = contentScale,
+            colorFilter = colorFilter,
             modifier = modifier
         )
     } else if (showPlaceholder) {
@@ -283,6 +285,8 @@ internal fun GameArtImage(
     preferredUri: String? = game.coverUri,
     maxDimension: Int = 360,
     contentScale: ContentScale = ContentScale.Crop,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
+    showPlaceholder: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -311,6 +315,7 @@ internal fun GameArtImage(
             } else {
                 contentScale
             },
+            colorFilter = colorFilter,
             modifier = modifier.then(
                 if (preferredUri.isNullOrBlank() && game.androidComponentName != null) {
                     Modifier
@@ -321,7 +326,7 @@ internal fun GameArtImage(
                 }
             )
         )
-    } else {
+    } else if (showPlaceholder) {
         val colors = MaterialTheme.colorScheme
         val system = GameSystem.fromId(game.systemId)
         Box(

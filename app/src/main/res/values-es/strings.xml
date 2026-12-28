@@ -783,7 +783,7 @@
     <string name="pocket_hub_theme_color_title">Color del tema</string>
     <string name="pocket_hub_theme_color_material_you">Material You</string>
     <string name="pocket_hub_group_lists">Listas y contenido</string>
-    <string name="pocket_hub_group_bottom_screen">Pantalla inferior</string>
+    <string name="pocket_hub_group_bottom_screen">Pantalla de información</string>
     <string name="pocket_hub_group_assistant">Asistente</string>
     <string name="pocket_hub_group_theme">Tema</string>
     <string name="pocket_hub_group_color_surface">Color y superficie</string>
@@ -857,4 +857,21 @@
     <string name="pocket_hub_search_no_recents">Todavía no hay juegos recientes</string>
     <string name="pocket_hub_jump_top_hint">Inicio</string>
     <string name="pocket_hub_jump_bottom_hint">Final</string>
+    <string name="pocket_hub_filters_title">Filtros</string>
+    <string name="pocket_hub_filter_name_label">Nombre</string>
+    <string name="pocket_hub_filter_name_placeholder">Filtrar por título…</string>
+    <string name="pocket_hub_filter_status_label">Estado</string>
+    <string name="pocket_hub_filter_completed">Terminados</string>
+    <string name="pocket_hub_filter_recent">Jugados recientemente</string>
+    <string name="pocket_hub_filter_favorites">Favoritos</string>
+    <string name="pocket_hub_filter_rating_label">Puntuación mínima</string>
+    <string name="pocket_hub_filter_any">Cualquiera</string>
+    <string name="pocket_hub_filter_players_label">Jugadores</string>
+    <string name="pocket_hub_filter_players_1p">1 jugador</string>
+    <string name="pocket_hub_filter_players_multi">2+ jugadores</string>
+    <string name="pocket_hub_filter_genre_label">Género</string>
+    <string name="pocket_hub_filter_clear">Limpiar filtros</string>
+    <string name="pocket_hub_filter_apply">Aplicar</string>
+    <string name="pocket_hub_filter_no_matches">Ningún juego coincide con los filtros activos</string>
+    <string name="pocket_hub_bottom_screen_hint">Pantalla inferior</string>
 </resources>

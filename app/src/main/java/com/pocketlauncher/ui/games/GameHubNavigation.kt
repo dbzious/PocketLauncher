@@ -127,6 +127,33 @@ internal fun RegisterHubModalGamepad(
     }
 }
 
+internal enum class PlayersFilter {
+    ANY,
+    SINGLE_PLAYER,
+    MULTIPLAYER
+}
+
+internal data class GameHubFilterState(
+    val nameQuery: String = "",
+    val genre: String? = null,
+    val minRatingStars: Float? = null,
+    val players: PlayersFilter = PlayersFilter.ANY,
+    val completedOnly: Boolean = false,
+    val recentOnly: Boolean = false,
+    val favoritesOnly: Boolean = false
+) {
+    val activeCount: Int
+        get() = (if (nameQuery.isNotBlank()) 1 else 0) +
+            (if (!genre.isNullOrBlank()) 1 else 0) +
+            (if (minRatingStars != null) 1 else 0) +
+            (if (players != PlayersFilter.ANY) 1 else 0) +
+            (if (completedOnly) 1 else 0) +
+            (if (recentOnly) 1 else 0) +
+            (if (favoritesOnly) 1 else 0)
+
+    val isActive: Boolean get() = activeCount > 0
+}
+
 internal object GameHubNavigation {
 
     const val RECENT_GAMES_LIMIT = 15
@@ -141,16 +168,23 @@ internal object GameHubNavigation {
     fun recentGameIds(visibleGames: List<GameEntry>, limit: Int = RECENT_GAMES_LIMIT): Set<String> =
         recentGames(visibleGames, limit).mapTo(LinkedHashSet()) { it.id }
 
+    private val SEARCH_PUNCTUATION_REGEX = Regex("[^\\p{L}\\p{N}]+")
+
     fun normalizeForSearch(input: String): String {
         val decomposed = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD)
-        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase(java.util.Locale.ROOT)
+        return decomposed
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(java.util.Locale.ROOT)
+            .replace(SEARCH_PUNCTUATION_REGEX, " ")
+            .trim()
     }
 
     /**
-     * Dynamic search for PocketHub:
+     * Dynamic multi-token search for PocketHub:
      * - If trimmed query has < [SEARCH_MIN_QUERY_LENGTH] chars, returns [recentGames] (most recent first, max 15).
-     * - If trimmed query has >= [SEARCH_MIN_QUERY_LENGTH] chars, performs diacritic- and case-insensitive search
-     *   across game title and system name/shortCode, ranking exact/prefix title matches first.
+     * - If trimmed query has >= [SEARCH_MIN_QUERY_LENGTH] chars, normalizes diacritics & punctuation and matches
+     *   all space-separated tokens across title and system name/shortCode (e.g. "pokemon black", "version",
+     *   "pokemon version" all match "Pokémon - Black Version").
      */
     fun searchGames(visibleGames: List<GameEntry>, rawQuery: String): List<GameEntry> {
         val trimmed = rawQuery.trim()
@@ -161,18 +195,33 @@ internal object GameHubNavigation {
         if (needle.length < SEARCH_MIN_QUERY_LENGTH) {
             return recentGames(visibleGames)
         }
+        val queryTokens = needle.split(' ').filter { it.isNotEmpty() }
+        if (queryTokens.isEmpty()) return recentGames(visibleGames)
+
         data class Scored(val game: GameEntry, val rank: Int)
         return visibleGames.mapNotNull { game ->
             val titleNorm = normalizeForSearch(game.cleanTitle)
+            val titleWords = if (titleNorm.isEmpty()) emptyList() else titleNorm.split(' ')
             val sys = com.pocketlauncher.data.games.GameSystem.fromId(game.systemId)
             val sysNameNorm = sys?.let { normalizeForSearch(it.displayName) } ?: ""
             val sysShortNorm = sys?.let { normalizeForSearch(it.shortCode) } ?: ""
+            val combinedText = "$titleNorm $sysShortNorm $sysNameNorm"
+            val combinedWords = combinedText.split(' ').filter { it.isNotEmpty() }
+
+            val allTokensInTitleWords = queryTokens.all { tok -> titleWords.any { it.startsWith(tok) } }
+            val allTokensInTitle = queryTokens.all { tok -> titleNorm.contains(tok) }
+            val allTokensInCombinedWords = queryTokens.all { tok -> combinedWords.any { it.startsWith(tok) } }
+            val allTokensInCombined = queryTokens.all { tok -> combinedText.contains(tok) }
+
             val rank = when {
                 titleNorm == needle -> 0
                 titleNorm.startsWith(needle) -> 1
                 titleNorm.contains(needle) -> 2
-                sysShortNorm == needle || sysNameNorm.startsWith(needle) -> 3
-                sysNameNorm.contains(needle) -> 4
+                allTokensInTitleWords -> 3
+                allTokensInTitle -> 4
+                sysShortNorm == needle || sysNameNorm.startsWith(needle) -> 5
+                allTokensInCombinedWords -> 6
+                allTokensInCombined -> 7
                 else -> -1
             }
             if (rank >= 0) Scored(game, rank) else null
@@ -181,6 +230,64 @@ internal object GameHubNavigation {
                 .thenByDescending { it.game.lastPlayedMs }
                 .thenBy { it.game.cleanTitle.lowercase(java.util.Locale.ROOT) }
         ).map { it.game }
+    }
+
+    private val PLAYERS_NUMBER_REGEX = Regex("\\d+")
+
+    fun maxPlayersCount(playersRaw: String?): Int? {
+        if (playersRaw.isNullOrBlank()) return null
+        return PLAYERS_NUMBER_REGEX.findAll(playersRaw)
+            .mapNotNull { it.value.toIntOrNull() }
+            .maxOrNull()
+    }
+
+    fun availableGenres(games: List<GameEntry>): List<String> =
+        games.mapNotNull { it.genre?.trim()?.takeIf { g -> g.isNotEmpty() } }
+            .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+            .sortedBy { it.lowercase(java.util.Locale.ROOT) }
+
+    fun filterGames(
+        games: List<GameEntry>,
+        filter: GameHubFilterState,
+        recentGameIds: Set<String>,
+        completedGameIds: Set<String>
+    ): List<GameEntry> {
+        if (!filter.isActive) return games
+        val nameNeedle = normalizeForSearch(filter.nameQuery)
+        val nameTokens = if (nameNeedle.isEmpty()) emptyList() else nameNeedle.split(' ').filter { it.isNotEmpty() }
+        val genreFilter = filter.genre?.trim()?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() }
+        val minStars = filter.minRatingStars
+
+        return games.filter { game ->
+            if (nameTokens.isNotEmpty()) {
+                val titleNorm = normalizeForSearch(game.cleanTitle)
+                if (!nameTokens.all { tok -> titleNorm.contains(tok) }) return@filter false
+            }
+            if (genreFilter != null) {
+                val g = game.genre?.trim()?.lowercase(java.util.Locale.ROOT) ?: return@filter false
+                if (g != genreFilter) return@filter false
+            }
+            if (minStars != null) {
+                val r = game.rating ?: return@filter false
+                val stars = if (r <= 1f) r * 5f else r.coerceAtMost(5f)
+                if (stars + 0.001f < minStars) return@filter false
+            }
+            when (filter.players) {
+                PlayersFilter.ANY -> Unit
+                PlayersFilter.SINGLE_PLAYER -> {
+                    val maxP = maxPlayersCount(game.players) ?: return@filter false
+                    if (maxP != 1) return@filter false
+                }
+                PlayersFilter.MULTIPLAYER -> {
+                    val maxP = maxPlayersCount(game.players) ?: return@filter false
+                    if (maxP < 2) return@filter false
+                }
+            }
+            if (filter.completedOnly && game.id !in completedGameIds) return@filter false
+            if (filter.recentOnly && game.id !in recentGameIds) return@filter false
+            if (filter.favoritesOnly && !game.isFavorite) return@filter false
+            true
+        }
     }
 
     fun nextViewMode(current: GameHubViewMode): GameHubViewMode = when (current) {

@@ -7,7 +7,10 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -57,6 +61,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -294,156 +299,233 @@ internal fun GameHubSecondaryPreview(
                 }
                 val lastPlayedGame = remember(colGames) { colGames.filter { it.lastPlayedMs > 0L }.maxByOrNull { it.lastPlayedMs } }
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Background artwork + gradient is rendered by GameHubWindowBackdrop
+                val sysBreathScale by if (animationsEnabled) {
+                    val breathTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "sysLogoBreath")
+                    breathTransition.animateFloat(
+                        initialValue = 1f,
+                        targetValue = 1.028f,
+                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                            animation = tween(
+                                durationMillis = 3200,
+                                easing = androidx.compose.animation.core.FastOutSlowInEasing
+                            ),
+                            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                        ),
+                        label = "sysLogoBreathScale"
+                    )
+                } else {
+                    remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+                }
+                val sysDensity = LocalDensity.current
+                val sysPillBg = Color(0xFF1B1C22).copy(alpha = 0.74f)
+                val sysPillBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
 
-                    Column(
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    // Dead-center System Hero Logo with 3D drop shadow and subtle breathing scale
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
+                            .align(Alignment.Center)
+                            .fillMaxWidth(0.76f)
+                            .fillMaxHeight(0.50f)
+                            .graphicsLayer {
+                                scaleX = sysBreathScale
+                                scaleY = sysBreathScale
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        // Center Hero: System image/logo centered in the full free space above the bottom cards
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!themeLogoUri.isNullOrBlank()) {
+                        if (!themeLogoUri.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .height(104.dp)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RemoteOrLocalImage(
+                                    uriString = themeLogoUri,
+                                    contentDescription = null,
+                                    maxDimension = 480,
+                                    contentScale = ContentScale.Fit,
+                                    showPlaceholder = false,
+                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black.copy(alpha = 0.56f)),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            translationY = with(sysDensity) { 7.dp.toPx() }
+                                        }
+                                        .blur(10.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+                                )
+                                RemoteOrLocalImage(
+                                    uriString = themeLogoUri,
+                                    contentDescription = null,
+                                    maxDimension = 480,
+                                    contentScale = ContentScale.Fit,
+                                    showPlaceholder = false,
+                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black.copy(alpha = 0.36f)),
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            translationY = with(sysDensity) { 2.5.dp.toPx() }
+                                        }
+                                        .blur(3.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+                                )
                                 RemoteOrLocalImage(
                                     uriString = themeLogoUri,
                                     contentDescription = activeCol.label(),
                                     maxDimension = 480,
                                     contentScale = ContentScale.Fit,
                                     showPlaceholder = false,
-                                    modifier = Modifier
-                                        .height(96.dp)
-                                        .fillMaxWidth(0.76f)
+                                    modifier = Modifier.fillMaxSize()
                                 )
-                            } else {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    CollectionEmblem(
-                                        collection = activeCol,
-                                        themeLogoUri = null,
-                                        isFocused = true,
-                                        size = 82.dp
-                                    )
-                                    Text(
-                                        text = activeCol.label(),
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            shadow = if (hasSlideBg) Shadow(Color.Black.copy(alpha = 0.72f), Offset(0f, 2f), 8f) else Shadow.None
-                                        ),
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (hasSlideBg) Color.White else colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                            }
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CollectionEmblem(
+                                    collection = activeCol,
+                                    themeLogoUri = null,
+                                    isFocused = true,
+                                    size = 86.dp
+                                )
+                                Text(
+                                    text = activeCol.label(),
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.80f),
+                                            offset = Offset(0f, 5f),
+                                            blurRadius = 16f
+                                        )
+                                    ),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (hasSlideBg) Color.White else colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
+                    }
 
-                        // Bottom Deck: Equal-height translucent cards (Metrics without labels + Featured Last Played)
+                    // Bottom-Start: Compact iiSU dark glass metrics capsule (Games · Beaten/Completed)
+                    Surface(
+                        shape = CircleShape,
+                        color = sysPillBg,
+                        border = sysPillBorder,
+                        modifier = Modifier.align(Alignment.BottomStart)
+                    ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Bottom,
-                            modifier = Modifier.fillMaxWidth()
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = colors.surfaceContainerLow.copy(alpha = 0.62f),
-                                modifier = Modifier
-                                    .weight(0.44f)
-                                    .height(72.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(com.pocketlauncher.ui.components.etchedGlass())
-                                        .padding(horizontal = 12.dp)
-                                ) {
-                                    CompactMetricColumn(
-                                        icon = Icons.Rounded.SportsEsports,
-                                        value = colGames.size.toString(),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .width(1.dp)
-                                            .height(30.dp)
-                                            .background(colors.outlineVariant.copy(alpha = 0.45f))
-                                    )
-                                    CompactMetricColumn(
-                                        icon = Icons.Rounded.EmojiEvents,
-                                        value = completedCount.toString(),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
+                                Icon(
+                                    Icons.Rounded.SportsEsports,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = colGames.size.toString(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White.copy(alpha = 0.94f),
+                                    maxLines = 1
+                                )
                             }
-
-                            Surface(
-                                shape = RoundedCornerShape(22.dp),
-                                color = colors.surfaceContainerLow.copy(alpha = 0.62f),
+                            Box(
                                 modifier = Modifier
-                                    .weight(0.56f)
-                                    .height(72.dp)
+                                    .width(1.dp)
+                                    .height(14.dp)
+                                    .background(Color.White.copy(alpha = 0.20f))
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                Icon(
+                                    Icons.Rounded.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = completedCount.toString(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White.copy(alpha = 0.94f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom-End: Compact iiSU dark glass Last Played capsule
+                    Surface(
+                        shape = CircleShape,
+                        color = sysPillBg,
+                        border = sysPillBorder,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .widthIn(max = 270.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(
+                                start = if (lastPlayedGame != null) 6.dp else 13.dp,
+                                end = if (lastPlayedGame != null) 5.dp else 13.dp,
+                                top = 4.dp,
+                                bottom = 4.dp
+                            )
+                        ) {
+                            if (lastPlayedGame != null) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(com.pocketlauncher.ui.components.etchedGlass())
-                                        .padding(horizontal = 12.dp)
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.surfaceContainerHigh)
                                 ) {
-                                    if (lastPlayedGame != null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(width = 38.dp, height = 50.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(colors.surfaceContainerHigh)
-                                        ) {
-                                            GameArtImage(
-                                                game = lastPlayedGame,
-                                                preferredUri = lastPlayedGame.coverUri ?: lastPlayedGame.screenshotUri,
-                                                maxDimension = 160,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.game_hub_last_played_label),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.primary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = lastPlayedGame?.cleanTitle ?: stringResource(R.string.game_hub_never_played),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (lastPlayedGame != null) {
-                                        Button(
-                                            onClick = { launchOnPrimary(lastPlayedGame) },
-                                            shape = CircleShape,
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
+                                    GameArtImage(
+                                        game = lastPlayedGame,
+                                        preferredUri = lastPlayedGame.coverUri ?: lastPlayedGame.screenshotUri,
+                                        maxDimension = 128,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
+                                Text(
+                                    text = lastPlayedGame.cleanTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.94f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Button(
+                                    onClick = { launchOnPrimary(lastPlayedGame) },
+                                    shape = CircleShape,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.game_hub_never_played),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
                             }
                         }
                     }
@@ -480,92 +562,324 @@ internal fun GameHubSecondaryPreview(
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 1 & 2. Full-screen artwork + gradient rendered seamlessly edge-to-edge by GameHubWindowBackdrop (including status bar)
+                    // 1 & 2. Ethereal oval hero artwork + soft glow rendered seamlessly by GameHubWindowBackdrop
 
-                    // 3. Foreground content: Vertically centered Hero Title (top screen <-> components) + compact bottom deck
-                    Column(
+                    // Very subtle breathing scale for the hero logo/title
+                    val heroBreathScale by if (animationsEnabled) {
+                        val breathTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "heroLogoBreath")
+                        breathTransition.animateFloat(
+                            initialValue = 1f,
+                            targetValue = 1.028f,
+                            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                                animation = tween(
+                                    durationMillis = 3200,
+                                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                                ),
+                                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                            ),
+                            label = "heroLogoBreathScale"
+                        )
+                    } else {
+                        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+                    }
+                    val density = LocalDensity.current
+                    val systemInfo = remember(target.systemId) { GameSystem.fromId(target.systemId) }
+                    val pillBg = Color(0xFF1B1C22).copy(alpha = 0.74f)
+                    val pillBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
+
+                    // 3. Full-canvas Hero Title + sleek iiSU-style floating corner pills (artwork unobstructed)
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        // Hero Box spanning from top of screen directly to the bottom components:
-                        // Title/Marquee is centered vertically inside this exact span; Gallery + App Drawer float at TopEnd.
                         val heroLogoUri = if (prefs.gameHubShowMarquee) {
                             target.marqueeUri ?: target.titlescreenUri
                         } else null
+
+                        // Dead-center Hero Logo / Title with 3D relief shadow and subtle breathing scale
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
+                                .align(Alignment.Center)
+                                .fillMaxWidth(0.76f)
+                                .fillMaxHeight(0.56f)
+                                .graphicsLayer {
+                                    scaleX = heroBreathScale
+                                    scaleY = heroBreathScale
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!heroLogoUri.isNullOrBlank()) {
-                                    val isTitleScreenFallback = target.marqueeUri.isNullOrBlank()
-                                    GameArtImage(
-                                        game = target,
-                                        preferredUri = heroLogoUri,
-                                        maxDimension = 480,
-                                        contentScale = ContentScale.Fit,
+                            if (!heroLogoUri.isNullOrBlank()) {
+                                val isTitleScreenFallback = target.marqueeUri.isNullOrBlank()
+                                if (isTitleScreenFallback) {
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxHeight(0.76f)
-                                            .fillMaxWidth(0.68f)
-                                            .then(
-                                                if (isTitleScreenFallback) {
-                                                    Modifier
-                                                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                                                        .clip(RoundedCornerShape(16.dp))
-                                                } else Modifier
-                                            )
-                                    )
+                                            .fillMaxSize()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                            .graphicsLayer {
+                                                shadowElevation = with(density) { 18.dp.toPx() }
+                                                shape = RoundedCornerShape(18.dp)
+                                                clip = true
+                                            }
+                                    ) {
+                                        GameArtImage(
+                                            game = target,
+                                            preferredUri = heroLogoUri,
+                                            maxDimension = 520,
+                                            contentScale = ContentScale.Fit,
+                                            showPlaceholder = false,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                 } else {
-                                    Text(
-                                        text = target.cleanTitle,
-                                        style = MaterialTheme.typography.headlineSmall.copy(
-                                            shadow = Shadow(
-                                                color = Color.Black.copy(alpha = 0.72f),
-                                                offset = Offset(0f, 3f),
-                                                blurRadius = 10f
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        // Soft drop shadow following logo silhouette
+                                        GameArtImage(
+                                            game = target,
+                                            preferredUri = heroLogoUri,
+                                            maxDimension = 520,
+                                            contentScale = ContentScale.Fit,
+                                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black.copy(alpha = 0.56f)),
+                                            showPlaceholder = false,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    translationY = with(density) { 7.dp.toPx() }
+                                                }
+                                                .blur(10.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+                                        )
+                                        // Crisp contact shadow
+                                        GameArtImage(
+                                            game = target,
+                                            preferredUri = heroLogoUri,
+                                            maxDimension = 520,
+                                            contentScale = ContentScale.Fit,
+                                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black.copy(alpha = 0.36f)),
+                                            showPlaceholder = false,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    translationY = with(density) { 2.5.dp.toPx() }
+                                                }
+                                                .blur(3.dp, edgeTreatment = androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded)
+                                        )
+                                        // Foreground marquee logo
+                                        GameArtImage(
+                                            game = target,
+                                            preferredUri = heroLogoUri,
+                                            maxDimension = 520,
+                                            contentScale = ContentScale.Fit,
+                                            showPlaceholder = false,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = target.cleanTitle,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        shadow = Shadow(
+                                            color = Color.Black.copy(alpha = 0.82f),
+                                            offset = Offset(0f, 6f),
+                                            blurRadius = 18f
+                                        )
+                                    ),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // Top-Start: Sleek dark glass capsule (System · Year · ★ Rating)
+                        val metaLabel = remember(systemInfo, target.releaseYear, target.rating) {
+                            buildList<String> {
+                                systemInfo?.shortCode?.let { add(it) }
+                                target.releaseYear?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                target.rating?.takeIf { it > 0f }?.let { r ->
+                                    val stars = if (r <= 1f) r * 5f else r.coerceAtMost(5f)
+                                    add("★ ${String.format(java.util.Locale.ROOT, "%.1f", stars)}")
+                                }
+                            }.joinToString(" · ")
+                        }
+                        if (metaLabel.isNotBlank()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = pillBg,
+                                border = pillBorder,
+                                modifier = Modifier.align(Alignment.TopStart)
+                            ) {
+                                Text(
+                                    text = metaLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White.copy(alpha = 0.94f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        // Top-End: Gallery switcher pill (Fanart / Screenshot)
+                        if (galleryItems.size > 1) {
+                            Surface(
+                                shape = CircleShape,
+                                color = pillBg,
+                                border = pillBorder,
+                                modifier = Modifier.align(Alignment.TopEnd)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(3.dp)
+                                ) {
+                                    galleryItems.forEachIndexed { idx, (labelRes, _) ->
+                                        val active = idx == galleryIndex
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (active) colors.primary else Color.Transparent,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { galleryIndex = idx }
+                                        ) {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (active) colors.onPrimary else Color.White.copy(alpha = 0.85f),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                             )
-                                        ),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color.White,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Bottom-Start: Compact dark glass status capsule (Playtime · Emulator · RetroAchievements)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.align(Alignment.BottomStart)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = pillBg,
+                                border = pillBorder
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Schedule,
+                                            contentDescription = null,
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = GameLibraryUtils.formatPlayTime(target.playTimeSeconds),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (target.androidComponentName == null && installedEmulators.isNotEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .height(14.dp)
+                                                .background(Color.White.copy(alpha = 0.20f))
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { showEmulatorPicker = true }
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Tune,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.82f),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = currentEmulatorLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color.White.copy(alpha = 0.90f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
-                            if (galleryItems.size > 1) {
+                            val raConfigured = !prefs.gameHubRaUsername.isNullOrBlank() && !prefs.gameHubRaApiKey.isNullOrBlank()
+                            if (target.androidComponentName == null && raConfigured && (isLoadingRa || raSummary != null)) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = colors.surfaceContainerHigh.copy(alpha = 0.62f),
-                                    modifier = Modifier.align(Alignment.TopEnd)
+                                    color = pillBg,
+                                    border = pillBorder,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable(enabled = raSummary != null) { showRaDialog = true }
                                 ) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                        modifier = Modifier.padding(3.dp)
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                     ) {
-                                        galleryItems.forEachIndexed { idx, (labelRes, _) ->
-                                            val active = idx == galleryIndex
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (active) colors.primary else Color.Transparent,
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { galleryIndex = idx }
-                                            ) {
-                                                Text(
-                                                    text = stringResource(labelRes),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (active) colors.onPrimary else colors.onSurface,
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                        if (isLoadingRa && raSummary == null) {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                color = colors.primary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        } else if (raSummary != null) {
+                                            val unlocked = if (prefs.gameHubRaPreferHardcore && raSummary.numAwardedHardcore > 0) {
+                                                raSummary.numAwardedHardcore
+                                            } else {
+                                                maxOf(raSummary.numAwarded, raSummary.numAwardedHardcore)
+                                            }
+                                            Icon(
+                                                Icons.Rounded.EmojiEvents,
+                                                contentDescription = null,
+                                                tint = if (raSummary.isBeatenOrCompleted) colors.primary else Color.White.copy(alpha = 0.85f),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = "$unlocked/${raSummary.numTotal}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White.copy(alpha = 0.94f),
+                                                maxLines = 1
+                                            )
+                                            if (isNowPlaying) {
+                                                Icon(
+                                                    Icons.Rounded.Refresh,
+                                                    contentDescription = stringResource(R.string.pocket_hub_refresh_ra),
+                                                    tint = colors.primary,
+                                                    modifier = Modifier
+                                                        .size(15.dp)
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            scope.launch {
+                                                                RetroAchievementsService.loadForGame(context, target, forceRefresh = true)
+                                                            }
+                                                        }
                                                 )
                                             }
                                         }
@@ -574,118 +888,43 @@ internal fun GameHubSecondaryPreview(
                             }
                         }
 
-                        // Compact Middle Deck (fixed 104.dp height so Hero Title has maximum space)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(104.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = colors.surfaceContainerLow.copy(alpha = 0.64f),
-                                modifier = Modifier
-                                    .weight(0.38f)
-                                    .fillMaxHeight()
-                            ) {
-                                val lastPlayedText = if (target.lastPlayedMs > 0L) {
-                                    DateUtils.getRelativeTimeSpanString(
-                                        target.lastPlayedMs,
-                                        System.currentTimeMillis(),
-                                        DateUtils.MINUTE_IN_MILLIS,
-                                        DateUtils.FORMAT_ABBREV_RELATIVE
-                                    ).toString()
-                                } else {
-                                    stringResource(R.string.game_hub_never_played)
-                                }
-                                Column(
-                                    verticalArrangement = Arrangement.SpaceEvenly,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(com.pocketlauncher.ui.components.etchedGlass())
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    ActivityInfoRow(
-                                        icon = Icons.Rounded.Schedule,
-                                        label = stringResource(R.string.game_hub_playtime_label),
-                                        value = GameLibraryUtils.formatPlayTime(target.playTimeSeconds)
-                                    )
-                                    ActivityInfoRow(
-                                        icon = Icons.Rounded.History,
-                                        label = stringResource(R.string.game_hub_last_played_label),
-                                        value = lastPlayedText
-                                    )
-                                    if (target.androidComponentName == null && installedEmulators.isNotEmpty()) {
-                                        ActivityInfoRow(
-                                            icon = Icons.Rounded.Tune,
-                                            label = stringResource(R.string.game_hub_detail_emulator_picker_title),
-                                            value = currentEmulatorLabel,
-                                            onClick = { showEmulatorPicker = true }
-                                        )
-                                    }
-                                }
-                            }
-
-                            RetroAchievementsCard(
-                                summary = raSummary,
-                                isLoading = isLoadingRa,
-                                isConfigured = !prefs.gameHubRaUsername.isNullOrBlank() && !prefs.gameHubRaApiKey.isNullOrBlank(),
-                                isAndroidGame = target.androidComponentName != null,
-                                preferHardcore = prefs.gameHubRaPreferHardcore,
-                                showRefresh = isNowPlaying && !prefs.gameHubRaUsername.isNullOrBlank() && !prefs.gameHubRaApiKey.isNullOrBlank() && target.androidComponentName == null,
-                                onRefresh = {
-                                    scope.launch {
-                                        RetroAchievementsService.loadForGame(context, target, forceRefresh = true)
-                                    }
-                                },
-                                onClick = { if (raSummary != null) showRaDialog = true },
-                                modifier = Modifier
-                                    .weight(0.62f)
-                                    .fillMaxHeight()
-                            )
-                        }
-
-                        // Compact Bottom Floating Action Bar
+                        // Bottom-End: Compact iiSU-style dark glass action capsule (Play · Favorite · Scrape · Options)
                         Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = colors.surfaceContainerLow.copy(alpha = 0.68f),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = CircleShape,
+                            color = pillBg,
+                            border = pillBorder,
+                            modifier = Modifier.align(Alignment.BottomEnd)
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(com.pocketlauncher.ui.components.etchedGlass())
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                             ) {
                                 Button(
                                     onClick = { launchOnPrimary(target) },
                                     shape = CircleShape,
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(34.dp)
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(Modifier.width(4.dp))
                                     Text(stringResource(R.string.game_hub_play), fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
 
-                                FilledTonalIconToggleButton(
-                                    checked = target.isFavorite,
-                                    onCheckedChange = { GameLibraryRepository.toggleFavorite(context, target.id) },
-                                    modifier = Modifier.size(38.dp)
+                                IconButton(
+                                    onClick = { GameLibraryRepository.toggleFavorite(context, target.id) },
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (target.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                         contentDescription = stringResource(R.string.game_hub_favorite_toggle),
+                                        tint = if (target.isFavorite) colors.primary else Color.White.copy(alpha = 0.88f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
 
                                 if (target.androidComponentName == null) {
-                                    FilledTonalIconButton(
+                                    IconButton(
                                         enabled = !isScrapingThis,
                                         onClick = {
                                             scope.launch {
@@ -697,23 +936,29 @@ internal fun GameHubSecondaryPreview(
                                                 ).show()
                                             }
                                         },
-                                        modifier = Modifier.size(38.dp)
+                                        modifier = Modifier.size(34.dp)
                                     ) {
                                         if (isScrapingThis) {
-                                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                            CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(15.dp))
                                         } else {
-                                            Icon(Icons.Rounded.CloudDownload, contentDescription = stringResource(R.string.game_hub_scrape_game), modifier = Modifier.size(18.dp))
+                                            Icon(
+                                                Icons.Rounded.CloudDownload,
+                                                contentDescription = stringResource(R.string.game_hub_scrape_game),
+                                                tint = Color.White.copy(alpha = 0.88f),
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
                                     }
                                 }
 
-                                FilledTonalIconButton(
+                                IconButton(
                                     onClick = { showOptionsDialog = true },
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.MoreVert,
                                         contentDescription = stringResource(R.string.game_hub_options_title),
+                                        tint = Color.White.copy(alpha = 0.88f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }

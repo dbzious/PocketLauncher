@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 import com.pocketlauncher.R
 import com.pocketlauncher.data.games.GameEntry
 import com.pocketlauncher.data.games.GameSystem
@@ -89,7 +90,8 @@ internal fun GameHubSearchOverlay(
     isDualScreenActive: Boolean,
     usingGamepad: Boolean,
     bottomInset: Dp = 0.dp,
-    onFocusedGameChange: (GameEntry?) -> Unit,
+    standaloneGamepadDispatcher: com.pocketlauncher.input.GamepadDispatcher? = null,
+    onFocusedGameChange: (GameEntry?) -> Unit = {},
     onLaunchGame: (GameEntry, Boolean) -> Unit,
     onOpenGameOptions: (GameEntry) -> Unit,
     onDismiss: () -> Unit
@@ -159,7 +161,7 @@ internal fun GameHubSearchOverlay(
                     add(
                         GamepadHint(
                             GamepadAction.ACTIVATE_OPPOSITE,
-                            R.string.gamepad_hint_opposite,
+                            R.string.pocket_hub_bottom_screen_hint,
                             buttonOverride = GamepadButton.A,
                             isHoldOverride = true
                         )
@@ -177,10 +179,26 @@ internal fun GameHubSearchOverlay(
         }
     }
 
-    RegisterHubModalGamepad(
-        hints = hints,
-        dimAndBlurBackdrop = true
-    ) { action ->
+    val searchScope = androidx.compose.runtime.rememberCoroutineScope()
+    val aHoldJob = remember { arrayOf<kotlinx.coroutines.Job?>(null) }
+    val aHoldTriggered = remember { booleanArrayOf(false) }
+
+    androidx.compose.runtime.DisposableEffect(standaloneGamepadDispatcher) {
+        if (standaloneGamepadDispatcher != null) {
+            com.pocketlauncher.data.games.GameLibraryRepository.activeSearchGamepadDispatcher = standaloneGamepadDispatcher
+        }
+        onDispose {
+            aHoldJob[0]?.cancel()
+            aHoldJob[0] = null
+            if (standaloneGamepadDispatcher != null &&
+                com.pocketlauncher.data.games.GameLibraryRepository.activeSearchGamepadDispatcher === standaloneGamepadDispatcher
+            ) {
+                com.pocketlauncher.data.games.GameLibraryRepository.activeSearchGamepadDispatcher = null
+            }
+        }
+    }
+
+    val handleSearchAction: (GamepadAction) -> Boolean = { action ->
         when (action) {
             GamepadAction.DPAD_UP -> {
                 keyboardController?.hide()
@@ -222,6 +240,67 @@ internal fun GameHubSearchOverlay(
         }
     }
 
+    androidx.compose.runtime.SideEffect {
+        if (standaloneGamepadDispatcher != null) {
+            standaloneGamepadDispatcher.hints = hints
+            standaloneGamepadDispatcher.handler = handleSearchAction
+            standaloneGamepadDispatcher.rawKeyHandler = { event ->
+                when {
+                    event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_X -> {
+                        if (event.action == android.view.KeyEvent.ACTION_UP) onDismiss()
+                        true
+                    }
+                    event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_START -> {
+                        if (event.action == android.view.KeyEvent.ACTION_UP) {
+                            results.getOrNull(safeFocus)?.let(onOpenGameOptions)
+                        }
+                        true
+                    }
+                    (isDualScreenActive && results.isNotEmpty() || aHoldTriggered[0] || aHoldJob[0] != null) &&
+                        GamepadButton.A.matchesKeyCode(event.keyCode) -> {
+                        when (event.action) {
+                            android.view.KeyEvent.ACTION_DOWN -> {
+                                if (event.repeatCount == 0) {
+                                    aHoldTriggered[0] = false
+                                    aHoldJob[0]?.cancel()
+                                    aHoldJob[0] = searchScope.launch {
+                                        kotlinx.coroutines.delay(380L)
+                                        aHoldTriggered[0] = true
+                                        results.getOrNull(safeFocus)?.let { game ->
+                                            onLaunchGame(game, true)
+                                            onDismiss()
+                                        }
+                                    }
+                                }
+                            }
+                            android.view.KeyEvent.ACTION_UP -> {
+                                aHoldJob[0]?.cancel()
+                                aHoldJob[0] = null
+                                if (!aHoldTriggered[0]) {
+                                    results.getOrNull(safeFocus)?.let { game ->
+                                        onLaunchGame(game, false)
+                                        onDismiss()
+                                    }
+                                }
+                                aHoldTriggered[0] = false
+                            }
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+    }
+
+    if (standaloneGamepadDispatcher == null) {
+        RegisterHubModalGamepad(
+            hints = hints,
+            dimAndBlurBackdrop = true,
+            onAction = handleSearchAction
+        )
+    }
+
     BackHandler(enabled = true) {
         if (query.isNotEmpty()) query = "" else onDismiss()
     }
@@ -229,13 +308,24 @@ internal fun GameHubSearchOverlay(
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val cardScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.96f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        targetValue = if (entered) 1f else 0.91f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "searchCardScale"
+    )
+    val cardOffsetY by animateFloatAsState(
+        targetValue = if (entered) 0f else -28f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "searchCardOffsetY"
     )
     val cardAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "searchCardAlpha"
     )
 
@@ -244,7 +334,7 @@ internal fun GameHubSearchOverlay(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(55f)
-            .background(Color.Black.copy(alpha = 0.52f))
+            .background(Color.Black.copy(alpha = 0.52f * cardAlpha))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -270,6 +360,7 @@ internal fun GameHubSearchOverlay(
                 .graphicsLayer {
                     scaleX = cardScale
                     scaleY = cardScale
+                    translationY = cardOffsetY
                     alpha = cardAlpha
                 }
                 .clickable(
@@ -415,7 +506,7 @@ internal fun GameHubSearchOverlay(
                 } else {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(vertical = 2.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .weight(1f)
