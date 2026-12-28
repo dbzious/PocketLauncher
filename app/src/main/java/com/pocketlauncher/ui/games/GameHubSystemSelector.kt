@@ -383,7 +383,11 @@ internal fun GameHubSystemSelector(
                 modifier = Modifier.weight(1f)
             )
 
-            // View mode switcher: Carousel / Grid / List
+            // Nintendo 3DS-style grid size stepper (smaller / larger tiles)
+            val densityLevels = listOf("COMPACT", "COMFORTABLE", "LARGE")
+            val currentDensityIdx = densityLevels.indexOf(prefs.gameHubDensity).let { if (it >= 0) it else 1 }
+            val canShrink = currentDensityIdx > 0
+            val canEnlarge = currentDensityIdx < densityLevels.lastIndex
             val viewSwitcherShape = RoundedCornerShape(13.dp)
             Surface(
                 shape = viewSwitcherShape,
@@ -394,23 +398,23 @@ internal fun GameHubSystemSelector(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.then(com.pocketlauncher.ui.components.etchedGlass()).padding(2.dp)
                 ) {
-                    ViewModeChip(
-                        icon = Icons.Rounded.ViewCarousel,
-                        contentDescription = stringResource(R.string.game_hub_view_carousel),
-                        selected = viewMode == GameHubViewMode.CAROUSEL,
-                        onClick = { onViewModeChange(GameHubViewMode.CAROUSEL) }
+                    GridSizeIconButton(
+                        cellsPerSide = 3,
+                        enabled = canShrink,
+                        contentDescription = stringResource(R.string.pocket_hub_density_compact),
+                        onClick = {
+                            val next = densityLevels[(currentDensityIdx - 1).coerceAtLeast(0)]
+                            LauncherSettings.setGameHubDensity(context, next)
+                        }
                     )
-                    ViewModeChip(
-                        icon = Icons.Rounded.GridView,
-                        contentDescription = stringResource(R.string.game_hub_view_grid),
-                        selected = viewMode == GameHubViewMode.GRID,
-                        onClick = { onViewModeChange(GameHubViewMode.GRID) }
-                    )
-                    ViewModeChip(
-                        icon = Icons.Rounded.ViewAgenda,
-                        contentDescription = stringResource(R.string.game_hub_view_list),
-                        selected = viewMode == GameHubViewMode.LIST,
-                        onClick = { onViewModeChange(GameHubViewMode.LIST) }
+                    GridSizeIconButton(
+                        cellsPerSide = 2,
+                        enabled = canEnlarge,
+                        contentDescription = stringResource(R.string.pocket_hub_density_large),
+                        onClick = {
+                            val next = densityLevels[(currentDensityIdx + 1).coerceAtMost(densityLevels.lastIndex)]
+                            LauncherSettings.setGameHubDensity(context, next)
+                        }
                     )
                 }
             }
@@ -426,22 +430,6 @@ internal fun GameHubSystemSelector(
                     contentDescription = stringResource(R.string.pocket_hub_search_hint),
                     modifier = Modifier.size(19.dp)
                 )
-            }
-            FilledTonalIconButton(
-                enabled = !isScanning,
-                onClick = onRescan,
-                shape = squircleShape,
-                modifier = Modifier.size(36.dp)
-            ) {
-                if (isScanning) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.settings_game_hub_scan_now),
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
             }
             FilledTonalIconButton(
                 onClick = onOpenSettings,
@@ -719,7 +707,12 @@ internal fun GameHubSystemSelector(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        val cols = maxOf(2, ((maxWidth - 24.dp) / (168f * densityScale).dp).toInt())
+                        val baseCols = ((maxWidth - 24.dp) / 150.dp).toInt().coerceAtLeast(3)
+                        val cols = when (prefs.gameHubDensity) {
+                            "LARGE" -> (baseCols - 1).coerceAtLeast(2)
+                            "COMPACT" -> (baseCols + 1).coerceAtLeast(4)
+                            else -> baseCols
+                        }
                         SideEffect { onGridColumnsChange(cols) }
 
                         LazyVerticalGrid(
@@ -1221,77 +1214,53 @@ private fun SystemSelectorCard(
                         )
                     )
             )
-            if (showSystemName) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(if (compact) 12.dp else 18.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isFocused) colors.primaryContainer.copy(alpha = 0.94f) else colors.surfaceContainerHighest.copy(alpha = 0.90f)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.game_hub_system_game_count, count),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isFocused) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-
-                    CollectionEmblem(
-                        collection = collection,
-                        themeLogoUri = themeLogoUri,
-                        isFocused = isFocused,
-                        size = if (compact) 52.dp else 74.dp
-                    )
-
-                    Text(
-                        text = collection.label(),
-                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurface,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val tightCard = maxWidth < 130.dp || maxHeight < 115.dp
+                val cardPad = when {
+                    tightCard -> 8.dp
+                    compact -> 12.dp
+                    else -> 18.dp
                 }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(if (compact) 12.dp else 18.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isFocused) colors.primaryContainer.copy(alpha = 0.94f) else colors.surfaceContainerHighest.copy(alpha = 0.90f),
-                        modifier = Modifier.align(Alignment.TopEnd)
+                if (showSystemName) {
+                    val availEmblem = (minOf(maxWidth - cardPad * 2, maxHeight - cardPad * 2 - 28.dp) * 0.78f)
+                        .coerceIn(34.dp, if (compact) 58.dp else 82.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(cardPad),
+                        verticalArrangement = Arrangement.spacedBy(if (tightCard) 4.dp else 8.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        CollectionEmblem(
+                            collection = collection,
+                            themeLogoUri = themeLogoUri,
+                            isFocused = isFocused,
+                            size = availEmblem
+                        )
                         Text(
-                            text = stringResource(R.string.game_hub_system_game_count, count),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isFocused) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            text = collection.label(),
+                            style = if (tightCard) MaterialTheme.typography.labelMedium else if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = if (tightCard) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                } else {
+                    val availEmblem = (minOf(maxWidth - cardPad * 2, maxHeight - cardPad * 2) * 0.84f)
+                        .coerceIn(38.dp, if (compact) 68.dp else 97.dp)
                     Box(
-                        modifier = Modifier.align(Alignment.Center),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(cardPad),
                         contentAlignment = Alignment.Center
                     ) {
                         CollectionEmblem(
                             collection = collection,
                             themeLogoUri = themeLogoUri,
                             isFocused = isFocused,
-                            size = if (compact) 62.dp else 88.dp
+                            size = availEmblem
                         )
                     }
                 }
@@ -1409,6 +1378,43 @@ private fun SystemSelectorListRow(
 }
 
 @Composable
+private fun GridSizeIconButton(
+    cellsPerSide: Int,
+    enabled: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f)
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.size(16.dp)) {
+                val gap = size.width * 0.14f
+                val cell = (size.width - gap * (cellsPerSide - 1)) / cellsPerSide
+                val corner = cell * 0.28f
+                for (r in 0 until cellsPerSide) {
+                    for (c in 0 until cellsPerSide) {
+                        drawRoundRect(
+                            color = tint,
+                            topLeft = androidx.compose.ui.geometry.Offset(c * (cell + gap), r * (cell + gap)),
+                            size = androidx.compose.ui.geometry.Size(cell, cell),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun CollectionEmblem(
     collection: GameHubCollection,
     themeLogoUri: String? = null,
@@ -1431,6 +1437,14 @@ internal fun CollectionEmblem(
                 modifier = Modifier.fillMaxSize()
             )
         }
+        return
+    }
+    if (collection is GameHubCollection.System) {
+        SystemHardwareEmblem(
+            system = collection.system,
+            isFocused = isFocused,
+            size = size
+        )
         return
     }
     val colors = MaterialTheme.colorScheme

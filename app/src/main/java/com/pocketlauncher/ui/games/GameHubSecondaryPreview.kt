@@ -94,6 +94,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pocketlauncher.R
 import com.pocketlauncher.data.LauncherPrefs
 import com.pocketlauncher.data.games.EmulatorCatalog
@@ -193,6 +194,7 @@ internal fun GameHubSecondaryPreview(
 
     DisposableEffect(Unit) {
         onDispose {
+            GameLibraryRepository.setCompanionVideoUri(null)
             if (GameLibraryRepository.activeHostScreen.value == null && !GameLibraryRepository.isGameRunningOnTop.value) {
                 GameLibraryRepository.setCompanionBackdropUri(null)
             }
@@ -240,6 +242,9 @@ internal fun GameHubSecondaryPreview(
             label = "gameHubSecondaryPreview"
         ) { target ->
             if (target == null) {
+                LaunchedEffect(Unit) {
+                    GameLibraryRepository.setCompanionVideoUri(null)
+                }
                 // Step 1 Companion View: System slideshow + stats + last played + permanent App Drawer button
                 val visibleGames = remember(libraryState.games, hiddenGameIds, prefs.gameHubShowAndroidGames) {
                     libraryState.games.filter { g ->
@@ -295,7 +300,7 @@ internal fun GameHubSecondaryPreview(
                     GameLibraryRepository.setCompanionBackdropUri(if (hasSlideBg) currentSlideUri else null)
                 }
                 val completedCount = remember(colGames, raSummaries) {
-                    colGames.count { raSummaries[it.id]?.isBeatenOrCompleted == true }
+                    colGames.count { it.isBeaten(raSummaries[it.id]) }
                 }
                 val lastPlayedGame = remember(colGames) { colGames.filter { it.lastPlayedMs > 0L }.maxByOrNull { it.lastPlayedMs } }
 
@@ -325,13 +330,14 @@ internal fun GameHubSecondaryPreview(
                         .fillMaxSize()
                         .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    // Dead-center System Hero Logo with 3D drop shadow and subtle breathing scale
+                    // Dead-center System Hero Logo with 3D drop shadow and smooth GPU-composited breathing scale
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .fillMaxWidth(0.76f)
-                            .fillMaxHeight(0.50f)
+                            .fillMaxWidth(if (!themeLogoUri.isNullOrBlank()) 0.61f else 0.88f)
+                            .fillMaxHeight(if (!themeLogoUri.isNullOrBlank()) 0.40f else 0.56f)
                             .graphicsLayer {
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                                 scaleX = sysBreathScale
                                 scaleY = sysBreathScale
                             },
@@ -340,7 +346,7 @@ internal fun GameHubSecondaryPreview(
                         if (!themeLogoUri.isNullOrBlank()) {
                             Box(
                                 modifier = Modifier
-                                    .height(104.dp)
+                                    .height(83.dp)
                                     .fillMaxWidth(),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -382,31 +388,10 @@ internal fun GameHubSecondaryPreview(
                                 )
                             }
                         } else {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                CollectionEmblem(
-                                    collection = activeCol,
-                                    themeLogoUri = null,
-                                    isFocused = true,
-                                    size = 86.dp
-                                )
-                                Text(
-                                    text = activeCol.label(),
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        shadow = Shadow(
-                                            color = Color.Black.copy(alpha = 0.80f),
-                                            offset = Offset(0f, 5f),
-                                            blurRadius = 16f
-                                        )
-                                    ),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (hasSlideBg) Color.White else colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            PocketHubSystemHeroWordmark(
+                                collection = activeCol,
+                                onDarkBackdrop = hasSlideBg
+                            )
                         }
                     }
 
@@ -531,16 +516,25 @@ internal fun GameHubSecondaryPreview(
                     }
                 }
             } else {
-                // Step 2 Companion View: Full-screen art with subtle dim + UNDIMMED marquee/title on top + sections below
-                val galleryItems = remember(target.id, target.fanartUri, target.screenshotUri, target.coverUri) {
+                // Step 2 Companion View: Video (if available) or full-screen art + UNDIMMED marquee/title on top + corner pills
+                val galleryItems = remember(target.id, target.videoUri, target.fanartUri, target.screenshotUri, target.coverUri) {
                     buildList {
+                        target.videoUri?.let { add(R.string.game_hub_gallery_video to it) }
                         target.fanartUri?.let { add(R.string.game_hub_gallery_fanart to it) }
                         target.screenshotUri?.let { add(R.string.game_hub_gallery_screenshot to it) }
                         if (isEmpty()) target.coverUri?.let { add(R.string.game_hub_gallery_cover to it) }
                     }
                 }
                 var galleryIndex by remember(target.id) { mutableIntStateOf(0) }
-                val heroArtUri = galleryItems.getOrNull(galleryIndex)?.second ?: target.fanartUri ?: target.screenshotUri ?: target.coverUri
+                val activeGalleryItem = galleryItems.getOrNull(galleryIndex)
+                val activeVideoUri = if (activeGalleryItem?.first == R.string.game_hub_gallery_video) {
+                    activeGalleryItem.second
+                } else null
+                val heroArtUri = if (activeVideoUri != null) {
+                    target.fanartUri ?: target.screenshotUri ?: target.coverUri
+                } else {
+                    activeGalleryItem?.second ?: target.fanartUri ?: target.screenshotUri ?: target.coverUri
+                }
                 val raSummary = raSummaries[target.id]
                 val isLoadingRa = target.id in raLoadingIds
                 val isScrapingThis = scrapeProgress?.active == true && scrapeProgress?.currentTitle == target.cleanTitle
@@ -560,9 +554,12 @@ internal fun GameHubSecondaryPreview(
                 LaunchedEffect(heroArtUri) {
                     GameLibraryRepository.setCompanionBackdropUri(heroArtUri)
                 }
+                LaunchedEffect(activeVideoUri) {
+                    GameLibraryRepository.setCompanionVideoUri(activeVideoUri)
+                }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 1 & 2. Ethereal oval hero artwork + soft glow rendered seamlessly by GameHubWindowBackdrop
+                    // 1 & 2. Ethereal oval hero artwork / edge-to-edge video rendered seamlessly by GameHubWindowBackdrop
 
                     // Very subtle breathing scale for the hero logo/title
                     val heroBreathScale by if (animationsEnabled) {
@@ -597,13 +594,14 @@ internal fun GameHubSecondaryPreview(
                             target.marqueeUri ?: target.titlescreenUri
                         } else null
 
-                        // Dead-center Hero Logo / Title with 3D relief shadow and subtle breathing scale
+                        // Dead-center Hero Logo / Title with 3D relief shadow and smooth GPU-composited breathing scale
                         Box(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .fillMaxWidth(0.76f)
-                                .fillMaxHeight(0.56f)
+                                .fillMaxWidth(0.61f)
+                                .fillMaxHeight(0.45f)
                                 .graphicsLayer {
+                                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                                     scaleX = heroBreathScale
                                     scaleY = heroBreathScale
                                 },
@@ -681,6 +679,8 @@ internal fun GameHubSecondaryPreview(
                                 Text(
                                     text = target.cleanTitle,
                                     style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontSize = 22.sp,
+                                        lineHeight = 28.sp,
                                         shadow = Shadow(
                                             color = Color.Black.copy(alpha = 0.82f),
                                             offset = Offset(0f, 6f),
@@ -985,30 +985,13 @@ internal fun GameHubSecondaryPreview(
                     }
 
                     if (showEmulatorPicker && target.androidComponentName == null) {
-                        val emuOptions = remember(installedEmulators, target.customEmulatorPackage) {
-                            buildList<ControllerPickerOption<String?>> {
-                                add(
-                                    ControllerPickerOption(
-                                        value = null,
-                                        label = context.getString(R.string.game_hub_detail_emulator_default),
-                                        selected = target.customEmulatorPackage == null
-                                    )
-                                )
-                                installedEmulators.forEach { emu ->
-                                    add(
-                                        ControllerPickerOption(
-                                            value = emu.packageName,
-                                            label = emu.definition.displayName,
-                                            selected = target.customEmulatorPackage == emu.packageName
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                        ControllerPickerDialog(
+                        EmulatorPickerDialog(
                             title = stringResource(R.string.game_hub_detail_emulator_picker_title),
-                            options = emuOptions,
-                            onSelect = { pkg ->
+                            system = systemInfo,
+                            selectedPackage = target.customEmulatorPackage,
+                            includeRetroArchCores = false,
+                            defaultOptionLabel = stringResource(R.string.game_hub_detail_emulator_default),
+                            onSelect = { pkg, _ ->
                                 GameLibraryRepository.setCustomEmulator(context, target.id, pkg)
                                 showEmulatorPicker = false
                             },
@@ -1384,4 +1367,114 @@ private fun RetroAchievementsDetailDialog(
             CompactDialogButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         }
     )
+}
+
+@Composable
+internal fun GamePreviewVideoLayer(
+    videoUri: String,
+    dimAlpha: Float,
+    soundEnabled: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var videoReady by remember(videoUri) { mutableStateOf(false) }
+    val videoAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (videoReady) 1f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "gamePreviewVideoAlpha"
+    )
+    val playerRef = remember(videoUri) { arrayOf<android.media.MediaPlayer?>(null) }
+    val surfaceRef = remember(videoUri) { arrayOf<android.view.Surface?>(null) }
+
+    fun releasePlayer() {
+        playerRef[0]?.let { mp ->
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+        }
+        playerRef[0] = null
+        surfaceRef[0]?.let { s -> runCatching { s.release() } }
+        surfaceRef[0] = null
+    }
+
+    DisposableEffect(videoUri) {
+        onDispose { releasePlayer() }
+    }
+
+    LaunchedEffect(soundEnabled) {
+        val vol = if (soundEnabled) 1f else 0f
+        runCatching { playerRef[0]?.setVolume(vol, vol) }
+    }
+
+    Box(modifier = modifier.graphicsLayer { alpha = videoAlpha }) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                android.view.TextureView(ctx).apply {
+                    isOpaque = false
+                    surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                        private fun applyCenterCrop(vw: Int, vh: Int, viewW: Int, viewH: Int) {
+                            if (vw <= 0 || vh <= 0 || viewW <= 0 || viewH <= 0) return
+                            val videoRatio = vw.toFloat() / vh.toFloat()
+                            val viewRatio = viewW.toFloat() / viewH.toFloat()
+                            val sx = if (videoRatio > viewRatio) videoRatio / viewRatio else 1f
+                            val sy = if (videoRatio < viewRatio) viewRatio / videoRatio else 1f
+                            val m = android.graphics.Matrix()
+                            m.setScale(sx, sy, viewW / 2f, viewH / 2f)
+                            setTransform(m)
+                        }
+
+                        override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                            releasePlayer()
+                            runCatching {
+                                val surf = android.view.Surface(st)
+                                surfaceRef[0] = surf
+                                val mp = android.media.MediaPlayer().apply {
+                                    setSurface(surf)
+                                    setDataSource(ctx, android.net.Uri.parse(videoUri))
+                                    isLooping = true
+                                    val vol = if (soundEnabled) 1f else 0f
+                                    setVolume(vol, vol)
+                                    setOnVideoSizeChangedListener { _, vw, vh ->
+                                        applyCenterCrop(vw, vh, width, height)
+                                    }
+                                    setOnPreparedListener { readyMp ->
+                                        applyCenterCrop(readyMp.videoWidth, readyMp.videoHeight, width, height)
+                                        readyMp.start()
+                                        videoReady = true
+                                    }
+                                    setOnErrorListener { _, _, _ ->
+                                        videoReady = false
+                                        true
+                                    }
+                                    prepareAsync()
+                                }
+                                playerRef[0] = mp
+                            }
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                            playerRef[0]?.let { mp ->
+                                applyCenterCrop(mp.videoWidth, mp.videoHeight, w, h)
+                            }
+                        }
+
+                        override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                            releasePlayer()
+                            return true
+                        }
+
+                        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) = Unit
+                    }
+                }
+            },
+            update = { _ -> },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (dimAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha.coerceIn(0f, 0.85f)))
+            )
+        }
+    }
 }

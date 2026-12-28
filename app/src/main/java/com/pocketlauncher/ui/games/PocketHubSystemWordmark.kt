@@ -1,0 +1,335 @@
+package com.pocketlauncher.ui.games
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pocketlauncher.R
+import com.pocketlauncher.data.games.GameSystem
+
+private data class SystemVisualIdentity(
+    val brandEyebrow: String,
+    val primaryWord: String,
+    val accentWord: String?,
+    val accentStart: Color,
+    val accentEnd: Color,
+    val joinAccentWithoutSpace: Boolean = false
+)
+
+private fun systemVisualIdentity(system: GameSystem): SystemVisualIdentity = when (system) {
+    GameSystem.NES -> SystemVisualIdentity("NINTENDO", "NES", null, Color(0xFFE53935), Color(0xFFFF7043))
+    GameSystem.SNES -> SystemVisualIdentity("NINTENDO", "SUPER", "NES", Color(0xFF7E57C2), Color(0xFFB388FF))
+    GameSystem.N64 -> SystemVisualIdentity("NINTENDO", "NINTENDO", "64", Color(0xFF1E88E5), Color(0xFF26C6DA))
+    GameSystem.GAMECUBE -> SystemVisualIdentity("NINTENDO", "GAME", "CUBE", Color(0xFF5E35B1), Color(0xFF9575CD), joinAccentWithoutSpace = true)
+    GameSystem.WII -> SystemVisualIdentity("NINTENDO", "Wii", null, Color(0xFF42A5F5), Color(0xFF80DEEA))
+    GameSystem.GB -> SystemVisualIdentity("NINTENDO", "GAME", "BOY", Color(0xFF689F38), Color(0xFFAED581))
+    GameSystem.GBC -> SystemVisualIdentity("NINTENDO", "GAME BOY", "COLOR", Color(0xFF00ACC1), Color(0xFF69F0AE))
+    GameSystem.GBA -> SystemVisualIdentity("NINTENDO", "GAME BOY", "ADVANCE", Color(0xFF5C6BC0), Color(0xFF64B5F6))
+    GameSystem.NDS -> SystemVisualIdentity("NINTENDO", "NINTENDO", "DS", Color(0xFF29B6F6), Color(0xFF80D8FF))
+    GameSystem.N3DS -> SystemVisualIdentity("NINTENDO", "NINTENDO", "3DS", Color(0xFFEF5350), Color(0xFF42A5F5))
+    GameSystem.SWITCH -> SystemVisualIdentity("NINTENDO", "SWITCH", null, Color(0xFFE53935), Color(0xFF26C6DA))
+    GameSystem.PSX -> SystemVisualIdentity("SONY", "PLAYSTATION", "1", Color(0xFF3949AB), Color(0xFF7986CB))
+    GameSystem.PS2 -> SystemVisualIdentity("SONY", "PLAYSTATION", "2", Color(0xFF1565C0), Color(0xFF40C4FF))
+    GameSystem.PSP -> SystemVisualIdentity("SONY", "PSP", null, Color(0xFF1E88E5), Color(0xFF90CAF9))
+    GameSystem.MEGADRIVE -> SystemVisualIdentity("SEGA", "MEGA", "DRIVE", Color(0xFF0288D1), Color(0xFF26C6DA))
+    GameSystem.DREAMCAST -> SystemVisualIdentity("SEGA", "DREAM", "CAST", Color(0xFFFF7043), Color(0xFFFFB74D))
+    GameSystem.ARCADE -> SystemVisualIdentity("COIN-OP", "ARCADE", null, Color(0xFFFFA726), Color(0xFFEC407A))
+    GameSystem.ANDROID -> SystemVisualIdentity("MOBILE", "ANDROID", null, Color(0xFF43A047), Color(0xFF69F0AE))
+}
+
+@OptIn(ExperimentalTextApi::class)
+@Composable
+private fun rememberPocketHubFredoka(): FontFamily = remember {
+    FontFamily(
+        Font(
+            R.font.fredoka,
+            weight = FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600))
+        ),
+        Font(
+            R.font.fredoka,
+            weight = FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700))
+        )
+    )
+}
+
+/**
+ * Built-in "Pocket Type" emblem: bold Fredoka system acronym inside a console-tinted squircle.
+ */
+@Composable
+internal fun SystemHardwareEmblem(
+    system: GameSystem,
+    isFocused: Boolean,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    val identity = systemVisualIdentity(system)
+    val fredoka = rememberPocketHubFredoka()
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(if (size <= 50.dp) 14.dp else 20.dp)
+    val bgBrush = if (isFocused) {
+        Brush.linearGradient(
+            listOf(
+                identity.accentStart.copy(alpha = 0.34f),
+                identity.accentEnd.copy(alpha = 0.24f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            listOf(
+                colors.surfaceContainerHighest.copy(alpha = 0.92f),
+                colors.surfaceContainerHigh.copy(alpha = 0.88f)
+            )
+        )
+    }
+    val borderBrush = Brush.linearGradient(
+        listOf(
+            identity.accentStart.copy(alpha = if (isFocused) 0.90f else 0.45f),
+            identity.accentEnd.copy(alpha = if (isFocused) 0.90f else 0.34f)
+        )
+    )
+    val codeFontSp = when {
+        size <= 42.dp -> if (system.shortCode.length >= 4) 11.sp else 13.sp
+        size <= 58.dp -> if (system.shortCode.length >= 4) 13.sp else 16.sp
+        else -> if (system.shortCode.length >= 4) 16.sp else 20.sp
+    }
+
+    Surface(
+        shape = shape,
+        color = Color.Transparent,
+        border = BorderStroke(if (isFocused) 1.5.dp else 1.dp, borderBrush),
+        modifier = modifier.size(size)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(shape)
+                .background(bgBrush)
+        ) {
+            Text(
+                text = system.shortCode,
+                fontFamily = fredoka,
+                fontSize = codeFontSp,
+                letterSpacing = 0.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isFocused) Color.White else identity.accentEnd,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Built-in "Pocket Type" hero wordmark for the Info Screen when no logo theme is active.
+ */
+@Composable
+internal fun PocketHubSystemHeroWordmark(
+    collection: GameHubCollection,
+    onDarkBackdrop: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val fredoka = rememberPocketHubFredoka()
+    val textColor = if (onDarkBackdrop) Color.White else colors.onSurface
+    val textShadow = Shadow(
+        color = Color.Black.copy(alpha = if (onDarkBackdrop) 0.78f else 0.18f),
+        offset = Offset(0f, 4f),
+        blurRadius = 14f
+    )
+
+    if (collection is GameHubCollection.System) {
+        val id = systemVisualIdentity(collection.system)
+        val glassShape = RoundedCornerShape(26.dp)
+        val glassBg = if (onDarkBackdrop) {
+            Color(0xFF14161D).copy(alpha = 0.68f)
+        } else {
+            colors.surfaceContainerHigh.copy(alpha = 0.72f)
+        }
+        val glassBorder = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    id.accentStart.copy(alpha = 0.42f),
+                    Color.White.copy(alpha = if (onDarkBackdrop) 0.16f else 0.10f),
+                    id.accentEnd.copy(alpha = 0.42f)
+                )
+            )
+        )
+        Surface(
+            shape = glassShape,
+            color = glassBg,
+            border = glassBorder,
+            modifier = modifier
+                .width(332.dp)
+                .height(164.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
+                ) {
+                    SystemHardwareEmblem(
+                        system = collection.system,
+                        isFocused = true,
+                        size = 58.dp
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.horizontalGradient(listOf(id.accentStart, id.accentEnd)))
+                            )
+                            Text(
+                                text = id.brandEyebrow,
+                                fontFamily = fredoka,
+                                fontSize = 10.sp,
+                                letterSpacing = 2.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor.copy(alpha = 0.82f),
+                                maxLines = 1
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.horizontalGradient(listOf(id.accentEnd, id.accentStart)))
+                            )
+                        }
+                        Text(
+                            text = buildAnnotatedString {
+                                if (id.accentWord.isNullOrBlank()) {
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = id.accentEnd)) {
+                                        append(id.primaryWord)
+                                    }
+                                } else {
+                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = textColor)) {
+                                        append(id.primaryWord)
+                                    }
+                                    if (!id.joinAccentWithoutSpace) append(" ")
+                                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = id.accentEnd)) {
+                                        append(id.accentWord)
+                                    }
+                                }
+                            },
+                            fontFamily = fredoka,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = 21.sp,
+                                lineHeight = 25.sp,
+                                letterSpacing = 0.5.sp,
+                                shadow = textShadow
+                            ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        val icon = when (collection) {
+            GameHubCollection.All -> Icons.Rounded.SportsEsports
+            GameHubCollection.Favorites -> Icons.Rounded.Star
+            GameHubCollection.Recents -> Icons.Rounded.History
+            is GameHubCollection.Custom -> Icons.Rounded.CollectionsBookmark
+            is GameHubCollection.System -> Icons.Rounded.SportsEsports
+        }
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = if (onDarkBackdrop) Color(0xFF14161D).copy(alpha = 0.68f) else colors.surfaceContainerHigh.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = if (onDarkBackdrop) 0.16f else 0.10f)),
+            modifier = modifier
+                .width(332.dp)
+                .height(164.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.primaryContainer.copy(alpha = 0.90f),
+                        border = BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.65f)),
+                        modifier = Modifier.size(58.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = colors.onPrimaryContainer,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = collection.label(),
+                        fontFamily = fredoka,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 21.sp,
+                            lineHeight = 25.sp,
+                            letterSpacing = 0.6.sp,
+                            shadow = textShadow
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}

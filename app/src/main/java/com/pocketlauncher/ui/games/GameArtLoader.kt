@@ -176,10 +176,17 @@ private suspend fun loadUriImageBitmap(
 }
 
 private fun decodeSvgUri(context: Context, uri: Uri, maxDimension: Int): Bitmap? = runCatching {
-    val svg = if (uri.scheme == "file" && uri.path != null) {
-        File(uri.path!!).inputStream().use { com.caverock.androidsvg.SVG.getFromInputStream(it) }
-    } else {
-        context.contentResolver.openInputStream(uri)?.use { com.caverock.androidsvg.SVG.getFromInputStream(it) }
+    val svg = when {
+        uri.scheme == "asset" -> {
+            val assetPath = uri.toString().removePrefix("asset://")
+            context.assets.open(assetPath).use { com.caverock.androidsvg.SVG.getFromInputStream(it) }
+        }
+        uri.scheme == "file" && uri.path != null -> {
+            File(uri.path!!).inputStream().use { com.caverock.androidsvg.SVG.getFromInputStream(it) }
+        }
+        else -> {
+            context.contentResolver.openInputStream(uri)?.use { com.caverock.androidsvg.SVG.getFromInputStream(it) }
+        }
     } ?: return null
     val docW = svg.documentWidth.takeIf { it > 0f } ?: svg.documentViewBox?.width()?.takeIf { it > 0f } ?: maxDimension.toFloat()
     val docH = svg.documentHeight.takeIf { it > 0f } ?: svg.documentViewBox?.height()?.takeIf { it > 0f } ?: (maxDimension * 0.5f)

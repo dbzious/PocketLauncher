@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import com.pocketlauncher.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +48,47 @@ data class EsDeThemeAssets(
 }
 
 object EsDeThemeLoader {
+    const val BUILTIN_THEME_MONOCHROME = "builtin:monochrome"
+    const val BUILTIN_THEME_COLOR = "builtin:color"
+    private const val LEGACY_BUILTIN_THEME_SIMPLE = "builtin:simple"
+
+    fun isBuiltInTheme(themeName: String?): Boolean =
+        themeName.isNullOrBlank() ||
+            themeName.equals(BUILTIN_THEME_MONOCHROME, ignoreCase = true) ||
+            themeName.equals(BUILTIN_THEME_COLOR, ignoreCase = true) ||
+            themeName.equals(LEGACY_BUILTIN_THEME_SIMPLE, ignoreCase = true)
+
+    fun displayNameForTheme(context: Context, themeName: String?): String = when {
+        themeName.isNullOrBlank() -> context.getString(R.string.pocket_hub_theme_builtin_fredoka)
+        themeName.equals(BUILTIN_THEME_MONOCHROME, ignoreCase = true) ->
+            context.getString(R.string.pocket_hub_theme_builtin_monochrome)
+        themeName.equals(BUILTIN_THEME_COLOR, ignoreCase = true) ||
+            themeName.equals(LEGACY_BUILTIN_THEME_SIMPLE, ignoreCase = true) ->
+            context.getString(R.string.pocket_hub_theme_builtin_color)
+        else -> themeName
+    }
+
+    private fun loadBuiltInAssetLogos(context: Context, assetDir: String): EsDeThemeAssets {
+        val files = runCatching { context.assets.list(assetDir)?.toList() }.getOrNull().orEmpty()
+        val logos = LinkedHashMap<String, String>()
+        for (file in files) {
+            val ext = GameLibraryUtils.fileExtension(file)
+            if (ext !in LOGO_EXTENSIONS) continue
+            val stem = file.substringBeforeLast('.')
+            val lowerStem = stem.lowercase(Locale.ROOT)
+            val key = when (lowerStem) {
+                "all", "favorites", "recents" -> lowerStem
+                else -> GameSystem.entries.firstOrNull { it.id.equals(stem, ignoreCase = true) }?.id
+                    ?: continue
+            }
+            logos[key] = "asset://$assetDir/$file"
+        }
+        return EsDeThemeAssets(
+            themeName = assetDir,
+            systemLogos = logos
+        )
+    }
+
     private val LOGO_EXTENSIONS = setOf("svg", "png", "webp", "jpg", "jpeg")
     private val BG_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     private val IMPORT_ALLOWED_EXTENSIONS = setOf("svg", "png", "jpg", "jpeg", "webp", "xml")
@@ -358,6 +400,18 @@ object EsDeThemeLoader {
 
             if (selectedThemeName.isNullOrBlank()) {
                 _activeAssets.value = EsDeThemeAssets()
+                return@withContext
+            }
+
+            // 0. Built-in bundled SVG packs (undeletable)
+            if (selectedThemeName.equals(BUILTIN_THEME_MONOCHROME, ignoreCase = true)) {
+                _activeAssets.value = loadBuiltInAssetLogos(context, "hub_themes/monochrome")
+                return@withContext
+            }
+            if (selectedThemeName.equals(BUILTIN_THEME_COLOR, ignoreCase = true) ||
+                selectedThemeName.equals(LEGACY_BUILTIN_THEME_SIMPLE, ignoreCase = true)
+            ) {
+                _activeAssets.value = loadBuiltInAssetLogos(context, "hub_themes/color")
                 return@withContext
             }
 
