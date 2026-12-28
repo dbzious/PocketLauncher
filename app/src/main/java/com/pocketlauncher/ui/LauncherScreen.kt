@@ -1587,7 +1587,9 @@ private fun PocketHubPagerPage(
                         },
                         onClose = onClosePocketHub
                     )
-                    if (isGameHubHostPage && !showDrawer && !showSettings) {
+                    val hubSettingsOpenScreens by com.pocketlauncher.data.games.GameLibraryRepository.hubSettingsOpenScreens.collectAsState()
+                    val isHubSettingsOpen = homeScreenKey in hubSettingsOpenScreens
+                    if (isGameHubHostPage && !showDrawer && !showSettings && !isHubSettingsOpen) {
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         val swipeThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
                         Box(

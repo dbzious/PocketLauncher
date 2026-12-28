@@ -1369,6 +1369,9 @@ open class MainActivity : ComponentActivity() {
         returningFromStop = false
         ensureSecondaryWhenDefault()
         excludeTaskFromRecents()
+        if (::widgetHostManager.isInitialized) {
+            widgetHostManager.onActivityResumed()
+        }
         com.pocketlauncher.data.games.GameLibraryRepository.onLauncherResumed(applicationContext)
         lifecycleScope.launch {
             AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
