@@ -151,15 +151,21 @@ object BackupManager {
                         valid.length() > 0 || item.optString("smartCategory").isNotBlank()
                     }
                     "widget" -> sameInstallation && AppWidgetManager.getInstance(context).getAppWidgetInfo(item.optInt("appWidgetId", -1)) != null
+                    "game_shortcut" -> item.optString("gameId").isNotBlank() && item.optString("systemId").isNotBlank()
+                    "game_system_folder" -> item.optString("collectionKey").isNotBlank()
+                    "hub_widget" -> HubWidgetType.fromName(item.optString("widgetType")) != null
                     // Pairs with missing apps remain repairable on dual-screen devices.
                     "app_pair" -> dual && item.optString("topPackageName").isNotBlank() && item.optString("topActivityName").isNotBlank() && item.optString("bottomPackageName").isNotBlank() && item.optString("bottomActivityName").isNotBlank()
                     else -> false
                 }
                 if (keep) {
-                    if (item.optString("label").isBlank()) item.put("label", item.optString("packageName"))
-                    val width = if (item.optString("type") == "widget") item.optInt("colSpan", 2).coerceIn(1, columns) else 1
-                    val height = if (item.optString("type") == "widget") item.optInt("rowSpan", 2).coerceIn(1, rows) else 1
-                    if (item.optString("type") == "widget") { item.put("colSpan", width); item.put("rowSpan", height) }
+                    val itemType = item.optString("type")
+                    val isSpanTile = itemType in setOf("widget", "game_shortcut", "game_system_folder", "hub_widget")
+                    if (itemType == "shortcut" && item.optString("label").isBlank()) item.put("label", item.optString("packageName"))
+                    val defaultSpan = if (itemType == "game_shortcut") 1 else 2
+                    val width = if (isSpanTile) item.optInt("colSpan", defaultSpan).coerceIn(1, columns) else 1
+                    val height = if (isSpanTile) item.optInt("rowSpan", defaultSpan).coerceIn(1, rows) else 1
+                    if (isSpanTile) { item.put("colSpan", width); item.put("rowSpan", height) }
                     val startPage = item.optInt("page", 0)
                     val positions = sequence {
                         yield(Triple(startPage, item.optInt("col"), item.optInt("row")))

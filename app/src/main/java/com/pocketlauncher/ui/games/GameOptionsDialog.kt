@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -109,6 +110,7 @@ private sealed class GameOptionItem(val key: String) {
     data object Play : GameOptionItem("play")
     data object PlayOpposite : GameOptionItem("play_opposite")
     data object GameInfo : GameOptionItem("game_info")
+    data object AddToHome : GameOptionItem("add_to_home")
     data object ToggleFavorite : GameOptionItem("favorite")
     data object SetAsSystemImage : GameOptionItem("set_sys_img")
     data object Scrape : GameOptionItem("scrape")
@@ -123,6 +125,7 @@ private sealed class GameOptionItem(val key: String) {
 internal fun GameOptionsDialog(
     game: GameEntry,
     isDualScreenActive: Boolean,
+    targetScreenKey: String = "primary",
     onPlay: () -> Unit,
     onPlayOpposite: () -> Unit,
     onDismiss: () -> Unit
@@ -150,6 +153,7 @@ internal fun GameOptionsDialog(
             add(GameOptionItem.Play)
             if (isDualScreenActive) add(GameOptionItem.PlayOpposite)
             add(GameOptionItem.GameInfo)
+            add(GameOptionItem.AddToHome)
             add(GameOptionItem.ToggleFavorite)
             if (hasGameArt && system != null) add(GameOptionItem.SetAsSystemImage)
             if (game.androidComponentName == null) {
@@ -186,6 +190,29 @@ internal fun GameOptionsDialog(
                 onPlayOpposite()
             }
             GameOptionItem.GameInfo -> showGameInfo = true
+            GameOptionItem.AddToHome -> {
+                val cfg = prefs.forScreen(targetScreenKey == "secondary").let {
+                    com.pocketlauncher.data.GridConfig(it.gridColumns, it.gridRows)
+                }
+                val added = com.pocketlauncher.data.HomeGridRepository.addGameShortcut(
+                    context = context,
+                    screenKey = targetScreenKey,
+                    gameId = game.id,
+                    systemId = game.systemId,
+                    fallbackTitle = game.cleanTitle,
+                    config = cfg
+                )
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        if (added) R.string.pocket_hub_added_to_home_toast
+                        else R.string.pocket_hub_home_no_space_toast,
+                        game.cleanTitle
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+                onDismiss()
+            }
             GameOptionItem.ToggleFavorite -> GameLibraryRepository.toggleFavorite(context, game.id)
             GameOptionItem.SetAsSystemImage -> {
                 val nextId = if (isFeaturedForSystem) null else game.id
@@ -373,6 +400,12 @@ internal fun GameOptionsDialog(
                                 focused = isFocused,
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
+                            GameOptionItem.AddToHome -> OptionActionRow(
+                                icon = Icons.Rounded.AddToHomeScreen,
+                                label = stringResource(R.string.pocket_hub_add_to_home),
+                                focused = isFocused,
+                                onClick = { focusedIdx = idx; executeItem(item) }
+                            )
                             GameOptionItem.ToggleFavorite -> OptionActionRow(
                                 icon = if (game.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                 label = stringResource(if (game.isFavorite) R.string.game_hub_remove_favorite else R.string.game_hub_add_favorite),
@@ -512,7 +545,7 @@ internal fun GameOptionsDialog(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GameInfoDialog(
+internal fun GameInfoDialog(
     game: GameEntry,
     showPhysicalArt: Boolean,
     onDismiss: () -> Unit
@@ -819,6 +852,7 @@ private fun OptionActionRow(
 
 private sealed class SystemContextOption(val key: String) {
     data object Open : SystemContextOption("open")
+    data object AddToHome : SystemContextOption("add_to_home")
     data object Emulator : SystemContextOption("emulator")
     data object Hide : SystemContextOption("hide")
     data object ResetOrder : SystemContextOption("reset_order")
@@ -830,6 +864,7 @@ internal fun SystemContextMenuDialog(
     collection: GameHubCollection,
     anchorBounds: IntRect?,
     hasCustomOrder: Boolean,
+    targetScreenKey: String = "primary",
     onOpen: () -> Unit,
     onHide: () -> Unit,
     onResetOrder: () -> Unit,
@@ -847,6 +882,7 @@ internal fun SystemContextMenuDialog(
     val options = remember(collection.key, canPickEmulator, canHide, hasCustomOrder) {
         buildList {
             add(SystemContextOption.Open)
+            add(SystemContextOption.AddToHome)
             if (canPickEmulator) add(SystemContextOption.Emulator)
             if (hasCustomOrder) add(SystemContextOption.ResetOrder)
             if (canHide) add(SystemContextOption.Hide)
@@ -862,6 +898,35 @@ internal fun SystemContextMenuDialog(
             SystemContextOption.Open -> {
                 onDismiss()
                 onOpen()
+            }
+            SystemContextOption.AddToHome -> {
+                val label = when (collection) {
+                    is GameHubCollection.System -> collection.system.displayName
+                    GameHubCollection.All -> context.getString(R.string.game_hub_collection_all)
+                    GameHubCollection.Favorites -> context.getString(R.string.game_hub_collection_favorites)
+                    GameHubCollection.Recents -> context.getString(R.string.game_hub_collection_recents)
+                    is GameHubCollection.Custom -> collection.collection.name
+                }
+                val cfg = prefs.forScreen(targetScreenKey == "secondary").let {
+                    com.pocketlauncher.data.GridConfig(it.gridColumns, it.gridRows)
+                }
+                val added = com.pocketlauncher.data.HomeGridRepository.addGameSystemFolder(
+                    context = context,
+                    screenKey = targetScreenKey,
+                    collectionKey = collection.key,
+                    fallbackLabel = label,
+                    config = cfg
+                )
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        if (added) R.string.pocket_hub_added_to_home_toast
+                        else R.string.pocket_hub_home_no_space_toast,
+                        label
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+                onDismiss()
             }
             SystemContextOption.Emulator -> showEmulatorPicker = true
             SystemContextOption.ResetOrder -> {
@@ -917,15 +982,16 @@ internal fun SystemContextMenuDialog(
         var containerSize by remember { mutableStateOf(IntSize.Zero) }
         var popupSize by remember { mutableStateOf(IntSize.Zero) }
 
+        val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
         val ready = popupSize != IntSize.Zero && containerSize != IntSize.Zero
         val popupScale by animateFloatAsState(
             targetValue = if (ready) 1f else 0.94f,
-            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else androidx.compose.animation.core.snap(),
             label = "sysCtxScale"
         )
         val popupAlpha by animateFloatAsState(
             targetValue = if (ready) 1f else 0f,
-            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else androidx.compose.animation.core.snap(),
             label = "sysCtxAlpha"
         )
 
@@ -1040,6 +1106,12 @@ internal fun SystemContextMenuDialog(
                                 SystemContextOption.Open -> OptionActionRow(
                                     icon = Icons.Rounded.PlayArrow,
                                     label = stringResource(R.string.pocket_hub_system_open),
+                                    focused = isFocused,
+                                    onClick = { focusedIdx = idx; execute(opt) }
+                                )
+                                SystemContextOption.AddToHome -> OptionActionRow(
+                                    icon = Icons.Rounded.AddToHomeScreen,
+                                    label = stringResource(R.string.pocket_hub_add_to_home),
                                     focused = isFocused,
                                     onClick = { focusedIdx = idx; execute(opt) }
                                 )

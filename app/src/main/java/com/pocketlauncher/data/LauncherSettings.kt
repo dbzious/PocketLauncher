@@ -94,6 +94,7 @@ data class ScreenSettings(
     val gameHubSystemEmulators: Map<String, String> = emptyMap(),
     val gameHubRetroArchCores: Map<String, String> = emptyMap(),
     val gameHubCustomFolders: Map<String, String> = emptyMap(),
+    val gameHubGamePreferredScreens: Map<String, String> = emptyMap(),
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val contextualGamepadHintsEnabled: Boolean = true,
     val gridColumns: Int = 6,
@@ -242,6 +243,7 @@ data class LauncherPrefs(
     val gameHubSystemEmulators: Map<String, String> = emptyMap(),
     val gameHubRetroArchCores: Map<String, String> = emptyMap(),
     val gameHubCustomFolders: Map<String, String> = emptyMap(),
+    val gameHubGamePreferredScreens: Map<String, String> = emptyMap(),
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val autoCheckUpdates: Boolean = true,
     val gamepadNavigationEnabled: Boolean = true,
@@ -363,6 +365,7 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER = "game_hub_custom_system_order"
     private const val KEY_GAME_HUB_HIDDEN_SYSTEMS = "game_hub_hidden_systems"
     private const val KEY_GAME_HUB_SYSTEM_EMULATORS = "game_hub_system_emulators"
+    private const val KEY_GAME_HUB_GAME_PREFERRED_SCREENS = "game_hub_game_preferred_screens"
     private const val KEY_GAME_HUB_RETROARCH_CORES = "game_hub_retroarch_cores"
     private const val KEY_GAME_HUB_CUSTOM_FOLDERS = "game_hub_custom_folders"
 
@@ -576,6 +579,7 @@ object LauncherSettings {
             gameHubCustomSystemOrder = parseStringList(sp.getString(KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER, null)),
             gameHubHiddenSystems = sp.getStringSet(KEY_GAME_HUB_HIDDEN_SYSTEMS, emptySet())?.toSet() ?: emptySet(),
             gameHubSystemEmulators = parseStringMap(sp.getString(KEY_GAME_HUB_SYSTEM_EMULATORS, null)),
+            gameHubGamePreferredScreens = parseStringMap(sp.getString(KEY_GAME_HUB_GAME_PREFERRED_SCREENS, null)),
             gameHubRetroArchCores = parseStringMap(sp.getString(KEY_GAME_HUB_RETROARCH_CORES, null)),
             gameHubCustomFolders = parseStringMap(sp.getString(KEY_GAME_HUB_CUSTOM_FOLDERS, null)),
             swapComboFirst = swapFirst,
@@ -1509,6 +1513,14 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubSystemEmulators = updated)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_GAME_HUB_SYSTEM_EMULATORS, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubGamePreferredScreen(context: Context, gameId: String, screen: String?) {
+        val updated = _prefs.value.gameHubGamePreferredScreens.toMutableMap()
+        if (screen.isNullOrBlank()) updated.remove(gameId) else updated[gameId] = screen
+        _prefs.value = _prefs.value.copy(gameHubGamePreferredScreens = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_GAME_PREFERRED_SCREENS, encodeStringMap(updated)).apply()
     }
 
     fun setGameHubRetroArchCore(context: Context, systemId: String, coreFileName: String?) {
