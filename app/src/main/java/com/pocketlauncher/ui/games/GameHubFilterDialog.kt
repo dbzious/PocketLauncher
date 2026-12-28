@@ -66,6 +66,11 @@ internal fun GameHubFilterDialog(
     var draft by remember(currentFilter) { mutableStateOf(currentFilter) }
     val scrollState = rememberScrollState()
 
+    fun updateDraft(next: GameHubFilterState) {
+        draft = next
+        onApply(next)
+    }
+
     val ratingOptions = remember {
         listOf<Float?>(null, 3.0f, 4.0f, 4.5f)
     }
@@ -103,20 +108,25 @@ internal fun GameHubFilterDialog(
             }
             GamepadAction.DPAD_LEFT, GamepadAction.DPAD_RIGHT -> {
                 val delta = if (action == GamepadAction.DPAD_RIGHT) 1 else -1
+                val clearIdx = totalFocusItems - 2
+                val applyIdx = totalFocusItems - 1
                 when (focusedRow) {
+                    0, 1, 2 -> focusedRow = (focusedRow + delta + 3) % 3
                     3 -> {
                         val idx = ratingOptions.indexOf(draft.minRatingStars).coerceAtLeast(0)
-                        draft = draft.copy(minRatingStars = ratingOptions[(idx + delta + ratingOptions.size) % ratingOptions.size])
+                        updateDraft(draft.copy(minRatingStars = ratingOptions[(idx + delta + ratingOptions.size) % ratingOptions.size]))
                     }
                     4 -> {
                         val idx = playerOptions.indexOf(draft.players).coerceAtLeast(0)
-                        draft = draft.copy(players = playerOptions[(idx + delta + playerOptions.size) % playerOptions.size])
+                        updateDraft(draft.copy(players = playerOptions[(idx + delta + playerOptions.size) % playerOptions.size]))
                     }
                     5 -> if (hasGenres) {
                         val allOpts = listOf<String?>(null) + availableGenres
                         val idx = allOpts.indexOfFirst { it.equals(draft.genre, ignoreCase = true) }.coerceAtLeast(0)
-                        draft = draft.copy(genre = allOpts[(idx + delta + allOpts.size) % allOpts.size])
+                        updateDraft(draft.copy(genre = allOpts[(idx + delta + allOpts.size) % allOpts.size]))
                     }
+                    clearIdx -> focusedRow = applyIdx
+                    applyIdx -> focusedRow = clearIdx
                 }
                 true
             }
@@ -124,25 +134,24 @@ internal fun GameHubFilterDialog(
                 val clearIdx = totalFocusItems - 2
                 val applyIdx = totalFocusItems - 1
                 when (focusedRow) {
-                    0 -> draft = draft.copy(completedOnly = !draft.completedOnly)
-                    1 -> draft = draft.copy(recentOnly = !draft.recentOnly)
-                    2 -> draft = draft.copy(favoritesOnly = !draft.favoritesOnly)
+                    0 -> updateDraft(draft.copy(completedOnly = !draft.completedOnly))
+                    1 -> updateDraft(draft.copy(recentOnly = !draft.recentOnly))
+                    2 -> updateDraft(draft.copy(favoritesOnly = !draft.favoritesOnly))
                     3 -> {
                         val idx = ratingOptions.indexOf(draft.minRatingStars).coerceAtLeast(0)
-                        draft = draft.copy(minRatingStars = ratingOptions[(idx + 1) % ratingOptions.size])
+                        updateDraft(draft.copy(minRatingStars = ratingOptions[(idx + 1) % ratingOptions.size]))
                     }
                     4 -> {
                         val idx = playerOptions.indexOf(draft.players).coerceAtLeast(0)
-                        draft = draft.copy(players = playerOptions[(idx + 1) % playerOptions.size])
+                        updateDraft(draft.copy(players = playerOptions[(idx + 1) % playerOptions.size]))
                     }
                     5 -> if (hasGenres) {
                         val allOpts = listOf<String?>(null) + availableGenres
                         val idx = allOpts.indexOfFirst { it.equals(draft.genre, ignoreCase = true) }.coerceAtLeast(0)
-                        draft = draft.copy(genre = allOpts[(idx + 1) % allOpts.size])
+                        updateDraft(draft.copy(genre = allOpts[(idx + 1) % allOpts.size]))
                     }
                     clearIdx -> {
-                        draft = GameHubFilterState()
-                        onApply(draft)
+                        updateDraft(GameHubFilterState())
                         onDismiss()
                     }
                     applyIdx -> {
@@ -241,7 +250,7 @@ internal fun GameHubFilterDialog(
                             }
                             BasicTextField(
                                 value = draft.nameQuery,
-                                onValueChange = { draft = draft.copy(nameQuery = it) },
+                                onValueChange = { updateDraft(draft.copy(nameQuery = it)) },
                                 singleLine = true,
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
                                 cursorBrush = SolidColor(colors.primary),
@@ -255,7 +264,7 @@ internal fun GameHubFilterDialog(
                                 tint = colors.onSurfaceVariant,
                                 modifier = Modifier
                                     .size(16.dp)
-                                    .clickable { draft = draft.copy(nameQuery = "") }
+                                    .clickable { updateDraft(draft.copy(nameQuery = "")) }
                             )
                         }
                     }
@@ -273,21 +282,21 @@ internal fun GameHubFilterDialog(
                         icon = Icons.Rounded.EmojiEvents,
                         selected = draft.completedOnly,
                         focused = focusedRow == 0,
-                        onClick = { draft = draft.copy(completedOnly = !draft.completedOnly) }
+                        onClick = { updateDraft(draft.copy(completedOnly = !draft.completedOnly)) }
                     )
                     FilterChoiceChip(
                         label = stringResource(R.string.pocket_hub_filter_recent),
                         icon = Icons.Rounded.History,
                         selected = draft.recentOnly,
                         focused = focusedRow == 1,
-                        onClick = { draft = draft.copy(recentOnly = !draft.recentOnly) }
+                        onClick = { updateDraft(draft.copy(recentOnly = !draft.recentOnly)) }
                     )
                     FilterChoiceChip(
                         label = stringResource(R.string.pocket_hub_filter_favorites),
                         icon = Icons.Rounded.Star,
                         selected = draft.favoritesOnly,
                         focused = focusedRow == 2,
-                        onClick = { draft = draft.copy(favoritesOnly = !draft.favoritesOnly) }
+                        onClick = { updateDraft(draft.copy(favoritesOnly = !draft.favoritesOnly)) }
                     )
                 }
 
@@ -304,7 +313,7 @@ internal fun GameHubFilterDialog(
                             label = if (stars == null) stringResource(R.string.pocket_hub_filter_any) else "★ ${if (stars % 1f == 0f) stars.toInt().toString() else stars.toString()}+",
                             selected = selected,
                             focused = focusedRow == 3 && selected,
-                            onClick = { draft = draft.copy(minRatingStars = stars) }
+                            onClick = { updateDraft(draft.copy(minRatingStars = stars)) }
                         )
                     }
                 }
@@ -327,7 +336,7 @@ internal fun GameHubFilterDialog(
                             label = label,
                             selected = selected,
                             focused = focusedRow == 4 && selected,
-                            onClick = { draft = draft.copy(players = opt) }
+                            onClick = { updateDraft(draft.copy(players = opt)) }
                         )
                     }
                 }
@@ -345,7 +354,7 @@ internal fun GameHubFilterDialog(
                             label = stringResource(R.string.pocket_hub_filter_any),
                             selected = anySelected,
                             focused = focusedRow == 5 && anySelected,
-                            onClick = { draft = draft.copy(genre = null) }
+                            onClick = { updateDraft(draft.copy(genre = null)) }
                         )
                         availableGenres.forEach { genre ->
                             val selected = draft.genre.equals(genre, ignoreCase = true)
@@ -353,7 +362,7 @@ internal fun GameHubFilterDialog(
                                 label = genre,
                                 selected = selected,
                                 focused = focusedRow == 5 && selected,
-                                onClick = { draft = draft.copy(genre = if (selected) null else genre) }
+                                onClick = { updateDraft(draft.copy(genre = if (selected) null else genre)) }
                             )
                         }
                     }

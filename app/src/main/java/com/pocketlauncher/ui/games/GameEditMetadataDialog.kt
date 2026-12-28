@@ -141,8 +141,8 @@ internal fun GameEditMetadataDialog(
                     GameHubStorage.MEDIA_COVERS -> g.copy(coverUri = null)
                     GameHubStorage.MEDIA_SCREENSHOTS -> g.copy(screenshotUri = null)
                     GameHubStorage.MEDIA_FANART -> g.copy(fanartUri = null)
-                    GameHubStorage.MEDIA_MARQUEES -> g.copy(marqueeUri = null)
-                    GameHubStorage.MEDIA_PHYSICAL -> g.copy(physicalMediaUri = null)
+                    GameHubStorage.MEDIA_MARQUEES -> g.copy(marqueeUri = null, titlescreenUri = null)
+                    GameHubStorage.MEDIA_PHYSICAL -> g.copy(physicalMediaUri = null, box3dUri = null, miximageUri = null)
                     GameHubStorage.MEDIA_VIDEOS -> {
                         GameLibraryRepository.setCompanionVideoUri(null)
                         g.copy(videoUri = null)
@@ -161,7 +161,10 @@ internal fun GameEditMetadataDialog(
                     liveGame.screenshotUri,
                     liveGame.fanartUri,
                     liveGame.marqueeUri,
+                    liveGame.titlescreenUri,
                     liveGame.physicalMediaUri,
+                    liveGame.box3dUri,
+                    liveGame.miximageUri,
                     liveGame.videoUri
                 ).forEach { GameHubStorage.deleteMediaFile(context, it) }
             }
@@ -180,7 +183,10 @@ internal fun GameEditMetadataDialog(
                     screenshotUri = null,
                     fanartUri = null,
                     marqueeUri = null,
+                    titlescreenUri = null,
                     physicalMediaUri = null,
+                    box3dUri = null,
+                    miximageUri = null,
                     videoUri = null,
                     description = null,
                     developer = null,

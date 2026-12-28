@@ -260,7 +260,7 @@ internal object GameHubNavigation {
 
         return games.filter { game ->
             if (nameTokens.isNotEmpty()) {
-                val titleNorm = normalizeForSearch(game.cleanTitle)
+                val titleNorm = "${normalizeForSearch(game.title)} ${normalizeForSearch(game.cleanTitle)}"
                 if (!nameTokens.all { tok -> titleNorm.contains(tok) }) return@filter false
             }
             if (genreFilter != null) {
@@ -268,8 +268,9 @@ internal object GameHubNavigation {
                 if (g != genreFilter) return@filter false
             }
             if (minStars != null) {
-                val r = game.rating ?: return@filter false
-                val stars = if (r <= 1f) r * 5f else r.coerceAtMost(5f)
+                val norm = com.pocketlauncher.data.games.GameLibraryUtils.normalizeRating(game.rating)
+                    ?: return@filter false
+                val stars = norm * 5f
                 if (stars + 0.001f < minStars) return@filter false
             }
             when (filter.players) {
@@ -283,7 +284,7 @@ internal object GameHubNavigation {
                     if (maxP < 2) return@filter false
                 }
             }
-            if (filter.completedOnly && game.id !in completedGameIds) return@filter false
+            if (filter.completedOnly && game.id !in completedGameIds && game.manualBeaten != true) return@filter false
             if (filter.recentOnly && game.id !in recentGameIds) return@filter false
             if (filter.favoritesOnly && !game.isFavorite) return@filter false
             true
