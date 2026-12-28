@@ -681,6 +681,88 @@ fun WidgetPopupMenu(
     }
 }
 
+data class HubTilePopupAction(
+    val icon: ImageVector,
+    val label: String,
+    val destructive: Boolean = false,
+    val accent: Boolean = false,
+    val onClick: () -> Unit
+)
+
+@Composable
+fun HubTilePopupMenu(
+    title: String,
+    actions: List<HubTilePopupAction>,
+    gamepadFocus: Boolean = false,
+    onDismiss: () -> Unit
+) {
+    val positionProvider = rememberAnchoredPositionProvider()
+    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 24)
+        .coerceAtLeast(180).dp
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = gamepadFocus)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .popupEnterAnimation()
+                .width(240.dp)
+                .heightIn(max = maxPopupHeight)
+                .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .popupStickVerticalScroll()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+                actions.forEachIndexed { idx, action ->
+                    if (action.destructive && idx > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                        )
+                    }
+                    MenuActionRow(
+                        icon = action.icon,
+                        label = action.label,
+                        tint = when {
+                            action.destructive -> MaterialTheme.colorScheme.error
+                            action.accent -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        onClick = {
+                            onDismiss()
+                            action.onClick()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun AppPairPopupMenu(
     pairLabel: String,

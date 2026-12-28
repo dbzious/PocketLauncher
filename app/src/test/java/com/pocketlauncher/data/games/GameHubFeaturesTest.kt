@@ -1,5 +1,9 @@
 package com.pocketlauncher.data.games
 
+import com.pocketlauncher.data.isResizableTile
+import com.pocketlauncher.data.minResizeSpan
+import com.pocketlauncher.data.withGridPosition
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1136,5 +1140,258 @@ class GameHubFeaturesTest {
         // Android Games always sorts last by default
         val sortedSystems = GameSystem.entries.sortedWith(GameSystem.FAMILY_ALPHA_COMPARATOR)
         assertEquals(GameSystem.ANDROID, sortedSystems.last())
+    }
+
+    @Test
+    fun pocketHubHomeItemsSupportResizingAndGridPositioning() {
+        val gs = com.pocketlauncher.data.HomeItem.GameShortcut(
+            id = "gs1",
+            gameId = "rom:gba:1",
+            systemId = "gba",
+            fallbackTitle = "Metroid Fusion",
+            page = 0,
+            col = 0,
+            row = 0
+        )
+        val sf = com.pocketlauncher.data.HomeItem.GameSystemFolder(
+            id = "sf1",
+            collectionKey = "sys:gba",
+            fallbackLabel = "Game Boy Advance",
+            page = 0,
+            col = 1,
+            row = 0
+        )
+        val hw = com.pocketlauncher.data.HomeItem.HubWidget(
+            id = "hw1",
+            widgetType = com.pocketlauncher.data.HubWidgetType.LAST_PLAYED.name,
+            page = 0,
+            col = 0,
+            row = 2
+        )
+
+        assertTrue(gs.isResizableTile)
+        assertTrue(sf.isResizableTile)
+        assertTrue(hw.isResizableTile)
+        assertEquals(1 to 1, gs.minResizeSpan())
+        assertEquals(2, sf.colSpan)
+        assertEquals(2, sf.rowSpan)
+        assertEquals(2 to 1, hw.minResizeSpan())
+
+        val resizedGs = gs.withGridPosition(page = 1, col = 2, row = 1, colSpan = 3, rowSpan = 2)
+        assertEquals(1, resizedGs.page)
+        assertEquals(2, resizedGs.col)
+        assertEquals(1, resizedGs.row)
+        assertEquals(3, resizedGs.colSpan)
+        assertEquals(2, resizedGs.rowSpan)
+    }
+
+    @Test
+    fun pocketHubTilesSupportDisplacementAndBlockOverlappingResize() {
+        val config = com.pocketlauncher.data.GridConfig(columns = 5, rows = 4)
+        val shortcut = com.pocketlauncher.data.HomeItem.Shortcut(
+            id = "sc1",
+            packageName = "com.example.app",
+            activityName = "MainActivity",
+            label = "App",
+            page = 0,
+            col = 2,
+            row = 0
+        )
+        val gs = com.pocketlauncher.data.HomeItem.GameShortcut(
+            id = "gs1",
+            gameId = "rom:gba:1",
+            systemId = "gba",
+            fallbackTitle = "Metroid Fusion",
+            page = 0,
+            col = 0,
+            row = 0,
+            colSpan = 1,
+            rowSpan = 1
+        )
+        val sf = com.pocketlauncher.data.HomeItem.GameSystemFolder(
+            id = "sf1",
+            collectionKey = "sys:gba",
+            fallbackLabel = "GBA",
+            page = 0,
+            col = 3,
+            row = 0,
+            colSpan = 2,
+            rowSpan = 2
+        )
+        val hw = com.pocketlauncher.data.HomeItem.HubWidget(
+            id = "hw1",
+            widgetType = com.pocketlauncher.data.HubWidgetType.RECENTS.name,
+            page = 0,
+            col = 0,
+            row = 2,
+            colSpan = 3,
+            rowSpan = 2
+        )
+        val items = listOf(shortcut, gs, sf, hw)
+
+        // Moving GameShortcut onto a regular Shortcut computes a valid displacement
+        val disp = com.pocketlauncher.data.HomeGridRepository.computeTemporaryDisplacement(
+            items = items,
+            movingWidgetId = gs.id,
+            page = 0,
+            targetCol = 2,
+            targetRow = 0,
+            colSpan = 1,
+            rowSpan = 1,
+            config = config
+        )
+        assertNotNull(disp)
+        assertTrue(disp!!.containsKey(shortcut.id))
+
+        // Moving GameShortcut onto a GameSystemFolder or HubWidget is rejected
+        assertNull(
+            com.pocketlauncher.data.HomeGridRepository.computeTemporaryDisplacement(
+                items = items,
+                movingWidgetId = gs.id,
+                page = 0,
+                targetCol = 3,
+                targetRow = 0,
+                colSpan = 1,
+                rowSpan = 1,
+                config = config
+            )
+        )
+        assertNull(
+            com.pocketlauncher.data.HomeGridRepository.computeTemporaryDisplacement(
+                items = items,
+                movingWidgetId = hw.id,
+                page = 0,
+                targetCol = 2,
+                targetRow = 1,
+                colSpan = 3,
+                rowSpan = 2,
+                config = config
+            )
+        )
+
+        // Resizing GameShortcut into empty cell (2x2) is allowed, but expanding into shortcut (3x1) or HubWidget (1x3) is blocked
+        assertTrue(
+            com.pocketlauncher.data.HomeGridRepository.canPlaceItem(
+                items = items,
+                movingItemId = gs.id,
+                page = 0,
+                col = 0,
+                row = 0,
+                config = config,
+                colSpan = 2,
+                rowSpan = 2
+            )
+        )
+        assertFalse(
+            com.pocketlauncher.data.HomeGridRepository.canPlaceItem(
+                items = items,
+                movingItemId = gs.id,
+                page = 0,
+                col = 0,
+                row = 0,
+                config = config,
+                colSpan = 3,
+                rowSpan = 1
+            )
+        )
+        assertFalse(
+            com.pocketlauncher.data.HomeGridRepository.canPlaceItem(
+                items = items,
+                movingItemId = gs.id,
+                page = 0,
+                col = 0,
+                row = 0,
+                config = config,
+                colSpan = 1,
+                rowSpan = 3
+            )
+        )
+    }
+
+    @Test
+    fun retroAchievementsParsesBothUnlockedAndLockedAndUserSummary() {
+        val gameJson = """
+            {
+              "ID": 777,
+              "Title": "Summon Night: Swordcraft Story",
+              "ImageIcon": "/Images/012345.png",
+              "NumAchievements": 2,
+              "NumAwardedToUser": 1,
+              "NumAwardedToUserHardcore": 1,
+              "Achievements": {
+                "101": {
+                  "ID": 101,
+                  "Title": "First Forge",
+                  "Description": "Forge your first weapon",
+                  "Points": 5,
+                  "BadgeName": "11111",
+                  "DateEarned": "2026-12-20 12:00:00",
+                  "DateEarnedHardcore": "2026-12-20 12:00:00"
+                },
+                "102": {
+                  "ID": 102,
+                  "Title": "Master Craftknight",
+                  "Description": "Win the tournament",
+                  "Points": 25,
+                  "BadgeName": "22222"
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedGame = RetroAchievementsService.parseGameProgressJson(gameJson)
+        assertNotNull(parsedGame)
+        assertEquals(2, parsedGame!!.achievements.size)
+        assertEquals(1, parsedGame.achievements.count { it.earned })
+        assertEquals(1, parsedGame.achievements.count { !it.earned })
+        assertEquals(5, parsedGame.pointsEarned)
+        assertEquals(30, parsedGame.pointsTotal)
+
+        val userSummaryJson = """
+            {
+              "TotalPoints": 1450,
+              "TotalSoftcorePoints": 200,
+              "RecentlyPlayed": [
+                {
+                  "GameID": 777,
+                  "Title": "Summon Night: Swordcraft Story",
+                  "ConsoleName": "Game Boy Advance",
+                  "ImageIcon": "/Images/012345.png",
+                  "ImageBoxArt": "/Images/box777.png",
+                  "NumPossibleAchievements": 36
+                }
+              ],
+              "Awarded": {
+                "777": {
+                  "NumAchieved": 18,
+                  "NumAchievedHardcore": 18,
+                  "NumPossibleAchievements": 36
+                }
+              },
+              "RecentAchievements": {
+                "777": {
+                  "101": {
+                    "ID": 101,
+                    "GameID": 777,
+                    "GameTitle": "Summon Night: Swordcraft Story",
+                    "Title": "First Forge",
+                    "Description": "Forge your first weapon",
+                    "Points": 5,
+                    "BadgeName": "11111",
+                    "IsAwarded": "1",
+                    "HardcoreAchieved": "1",
+                    "DateAwarded": "2026-12-20 12:00:00"
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedUser = RetroAchievementsService.parseUserSummaryJson(userSummaryJson, "tester")
+        assertNotNull(parsedUser)
+        assertEquals(1450, parsedUser!!.totalPoints)
+        assertEquals(1, parsedUser.recentGames.size)
+        assertEquals(18, parsedUser.recentGames.first().numAwarded)
+        assertEquals(1, parsedUser.recentAchievements.size)
+        assertEquals("First Forge", parsedUser.recentAchievements.first().title)
+        assertEquals("https://media.retroachievements.org/Badge/11111.png", parsedUser.recentAchievements.first().badgeUrl)
     }
 }

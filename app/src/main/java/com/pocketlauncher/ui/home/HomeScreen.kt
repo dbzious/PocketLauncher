@@ -142,6 +142,7 @@ import com.pocketlauncher.data.FolderShape
 import com.pocketlauncher.data.GridConfig
 import com.pocketlauncher.data.HomeGridRepository
 import com.pocketlauncher.data.HomeItem
+import com.pocketlauncher.data.isResizableTile
 import com.pocketlauncher.data.IconPackManager
 import com.pocketlauncher.data.ScreenSettings
 import com.pocketlauncher.display.DisplayState
@@ -325,7 +326,7 @@ fun HomeScreen(
     }
     val currentGridPage = (pagerState.currentPage - toolsPageOffset).coerceAtLeast(0)
     var appPairCreateTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
-    val resizingWidget = homeItems.filterIsInstance<HomeItem.Widget>().firstOrNull { it.id == homeAux.resizingWidgetId }
+    val resizingWidget = homeItems.firstOrNull { it.isResizableTile && it.id == homeAux.resizingWidgetId }
     LaunchedEffect(homeAux.resizingWidgetId, homeAux.resizeHandleDragging, resizingWidget?.col, resizingWidget?.row, resizingWidget?.colSpan, resizingWidget?.rowSpan) {
         if (homeAux.resizingWidgetId != null && !homeAux.resizeHandleDragging) {
             delay(3000)
@@ -338,6 +339,9 @@ fun HomeScreen(
         ?: homeAux.folderMenuTargetId
         ?: homeAux.widgetMenuTargetId
         ?: homeAux.appPairMenuTargetId
+        ?: homeAux.gameShortcutMenuTargetId
+        ?: homeAux.gameSystemFolderMenuTargetId
+        ?: homeAux.hubWidgetMenuTargetId
         ?: homeAux.confirmDeleteFolder?.id
         ?: homeAux.editingShortcutTarget?.id
         ?: AppPairEditState.get(homeScreenKey)
@@ -349,6 +353,9 @@ fun HomeScreen(
         homeAux.folderMenuTargetId = null
         homeAux.widgetMenuTargetId = null
         homeAux.appPairMenuTargetId = null
+        homeAux.gameShortcutMenuTargetId = null
+        homeAux.gameSystemFolderMenuTargetId = null
+        homeAux.hubWidgetMenuTargetId = null
         homeAux.dockMenuSlot = null
     }
 
@@ -566,7 +573,13 @@ fun HomeScreen(
                             3 -> if (target != null) { dismissHomeEdit(); onRequestAddWidget(target.first, target.second, target.third) }
                             4 -> if (target != null) { SmartFolderUi.open(homeScreenKey, target); dismissHomeEdit() }
                             5 -> if (target != null && isDualScreenActive) { dismissHomeEdit(); appPairCreateTarget = target }
-                            6 -> if (pageCount > 1 && currentGridPage in 1 until pageCount) { homeAux.editBarFocus = -1; homeAux.confirmDeleteFocused = -1; homeAux.confirmDeletePage = currentGridPage }
+                            6 -> if (pageCount > 1 && currentGridPage in 1 until pageCount) {
+                                if (homeItems.none { it.page == currentGridPage }) {
+                                    onRemovePage(currentGridPage)
+                                } else {
+                                    homeAux.editBarFocus = -1; homeAux.confirmDeleteFocused = -1; homeAux.confirmDeletePage = currentGridPage
+                                }
+                            }
                             7 -> { dismissHomeEdit(); openSettingsClearingFocus() }
                         }
                         return@run true
@@ -632,11 +645,11 @@ fun HomeScreen(
                     if (action == GamepadAction.DPAD_DOWN && !editMove.active && homeAux.emptyCellMenuTarget != null && (item?.let { it.row + it.rowSpan } ?: (cell.second + 1)) >= gridConfig.rows) { homeAux.editBarFocus = 3; return@run true }
                     val dx = if (action == GamepadAction.DPAD_LEFT) -1 else if (action == GamepadAction.DPAD_RIGHT) 1 else 0
                     val dy = if (action == GamepadAction.DPAD_UP) -1 else if (action == GamepadAction.DPAD_DOWN) 1 else 0
-                    val focusedWidget = item as? HomeItem.Widget
+                    val focusedWidget = item?.takeIf { it.isResizableTile }
                     val rawCol = if (!editMove.active && focusedWidget != null && dx > 0) focusedWidget.col + focusedWidget.colSpan else cell.first + dx
                     val rawRow = if (!editMove.active && focusedWidget != null && dy > 0) focusedWidget.row + focusedWidget.rowSpan else cell.second + dy
                     val rawNext = rawCol.coerceIn(0, gridConfig.columns - 1) to rawRow.coerceIn(0, gridConfig.rows - 1)
-                    val nextWidget = if (editMove.active || isOnToolsPage) null else homeItems.firstOrNull { it is HomeItem.Widget && it.page == currentGridPage && rawNext.first in it.col until it.col + it.colSpan && rawNext.second in it.row until it.row + it.rowSpan } as? HomeItem.Widget
+                    val nextWidget = if (editMove.active || isOnToolsPage) null else homeItems.firstOrNull { it.isResizableTile && it.page == currentGridPage && rawNext.first in it.col until it.col + it.colSpan && rawNext.second in it.row until it.row + it.rowSpan }
                     val next = if (nextWidget != null) nextWidget.col to nextWidget.row else rawNext
                     homeAux.focusedCell = next
                     if (editMove.active) editMove.delta = editMove.delta.first + next.first - cell.first to editMove.delta.second + next.second - cell.second
@@ -649,6 +662,15 @@ fun HomeScreen(
         val hasOpenMenuOrDialog = homeAux.folderItemMenuKey != null || homeAux.shortcutMenuTargetId != null ||
             homeAux.folderMenuTargetId != null ||
             homeAux.widgetMenuTargetId != null ||
+            homeAux.gameShortcutMenuTargetId != null ||
+            homeAux.gameSystemFolderMenuTargetId != null ||
+            homeAux.hubWidgetMenuTargetId != null ||
+            homeAux.openGameSystemFolderId != null ||
+            homeAux.folderGameMenuEntry != null ||
+            homeAux.gameInfoDialogEntry != null ||
+            homeAux.gameEmulatorDialogEntry != null ||
+            homeAux.gameAchievementsDialogEntry != null ||
+            homeAux.gamePreferredScreenDialogEntry != null ||
             homeAux.appPairMenuTargetId != null ||
             appPairCreateTarget != null ||
             AppPairEditState.get(homeScreenKey) != null ||
@@ -666,6 +688,22 @@ fun HomeScreen(
                     homeAux.shortcutMenuTargetId = null
                     homeAux.folderMenuTargetId = null
                     homeAux.widgetMenuTargetId = null
+                    homeAux.gameShortcutMenuTargetId = null
+                    homeAux.gameSystemFolderMenuTargetId = null
+                    homeAux.hubWidgetMenuTargetId = null
+                    if (homeAux.folderGameMenuEntry != null) {
+                        homeAux.folderGameMenuEntry = null
+                    } else if (homeAux.gameInfoDialogEntry != null) {
+                        homeAux.gameInfoDialogEntry = null
+                    } else if (homeAux.gameEmulatorDialogEntry != null) {
+                        homeAux.gameEmulatorDialogEntry = null
+                    } else if (homeAux.gameAchievementsDialogEntry != null) {
+                        homeAux.gameAchievementsDialogEntry = null
+                    } else if (homeAux.gamePreferredScreenDialogEntry != null) {
+                        homeAux.gamePreferredScreenDialogEntry = null
+                    } else if (homeAux.openGameSystemFolderId != null) {
+                        homeAux.openGameSystemFolderId = null
+                    }
                     homeAux.dockMenuSlot = null
                     dismissHomeEdit()
                     homeAux.dockPickerSlot = null
@@ -819,13 +857,13 @@ fun HomeScreen(
                             with(density) { 8.dp.toPx() }, gridConfig.columns, gridConfig.rows, dockSlotCount
                         )
 
-                        fun widgetAt(col: Int, row: Int): HomeItem.Widget? =
+                        fun widgetAt(col: Int, row: Int): HomeItem? =
                             homeItems.firstOrNull { item ->
-                                item is HomeItem.Widget &&
+                                item.isResizableTile &&
                                     item.page == curPage &&
                                     col in item.col until (item.col + item.colSpan) &&
                                     row in item.row until (item.row + item.rowSpan)
-                            } as? HomeItem.Widget
+                            }
 
                         fun normalizeCell(col: Int, row: Int): Pair<Int, Int> {
                             val w = widgetAt(col, row)
@@ -965,6 +1003,12 @@ fun HomeScreen(
                                     }
                                 }
                                 is HomeItem.Widget -> Unit
+                                is HomeItem.GameShortcut -> {
+                                    val g = com.pocketlauncher.data.games.GameLibraryRepository.state.value.games.firstOrNull { it.id == item.gameId }
+                                    com.pocketlauncher.ui.games.launchPocketHubGameFromHome(context, g, homeScreenKey, coroutineScope)
+                                }
+                                is HomeItem.GameSystemFolder -> homeAux.openGameSystemFolderId = item.id
+                                is HomeItem.HubWidget -> onOpenPocketHub()
                                 null -> {
                                     enterHomeEdit(page, cell.first, cell.second)
                                     com.pocketlauncher.audio.SoundEffectManager.playMenuOpen()
@@ -1033,6 +1077,18 @@ fun HomeScreen(
                                 is HomeItem.Folder -> homeAux.folderMenuTargetId = item.id
                                 is HomeItem.Widget -> homeAux.widgetMenuTargetId = item.id
                                 is HomeItem.AppPair -> homeAux.appPairMenuTargetId = item.id
+                                is HomeItem.GameShortcut -> {
+                                    homeAux.gameShortcutMenuTargetId = item.id
+                                    if (!screenSettings.lockLayout) homeAux.resizingWidgetId = item.id
+                                }
+                                is HomeItem.GameSystemFolder -> {
+                                    homeAux.gameSystemFolderMenuTargetId = item.id
+                                    if (!screenSettings.lockLayout) homeAux.resizingWidgetId = item.id
+                                }
+                                is HomeItem.HubWidget -> {
+                                    homeAux.hubWidgetMenuTargetId = item.id
+                                    if (!screenSettings.lockLayout) homeAux.resizingWidgetId = item.id
+                                }
                                 null -> enterHomeEdit(page, cell.first, cell.second)
                             }
                             com.pocketlauncher.audio.SoundEffectManager.playMenuOpen()
@@ -1738,8 +1794,8 @@ fun HomeScreen(
                 externalDraggedWidget.colSpan.coerceAtMost(gridConfig.columns),
                 externalDraggedWidget.rowSpan.coerceAtMost(gridConfig.rows)
             )
-            homeAux.draggingHomeItem is HomeItem.Widget -> {
-                val w = homeAux.draggingHomeItem as HomeItem.Widget
+            homeAux.draggingHomeItem?.isResizableTile == true -> {
+                val w = homeAux.draggingHomeItem!!
                 Triple(
                     w.id,
                     w.colSpan.coerceAtMost(gridConfig.columns),
@@ -1822,6 +1878,7 @@ fun HomeScreen(
             onMoveWidgetWithDisplacement = onMoveWidgetWithDisplacement,
             onResizeWidget = onResizeWidget,
             onResizeWidgetBounds = onResizeWidgetBounds,
+            onOpenPocketHub = onOpenPocketHub,
             onCreateFolder = onCreateFolder,
             onAddToFolder = onAddToFolder,
             onDropAppAt = onDropAppAt,
@@ -1970,7 +2027,13 @@ fun HomeScreen(
                         enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) androidx.compose.animation.expandHorizontally(animationSpec = tween(260), expandFrom = Alignment.Start) + androidx.compose.animation.fadeIn(animationSpec = tween(160)) else androidx.compose.animation.EnterTransition.None,
                         exit = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) androidx.compose.animation.shrinkHorizontally(animationSpec = tween(260), shrinkTowards = Alignment.Start) + androidx.compose.animation.fadeOut(animationSpec = tween(120)) else androidx.compose.animation.ExitTransition.None
                     ) {
-                        EditFooterButton(focused = homeAux.editBarFocus == 6, onClick = { homeAux.editBarFocus = -1; homeAux.confirmDeleteFocused = -1; homeAux.confirmDeletePage = currentGridPage }) {
+                        EditFooterButton(focused = homeAux.editBarFocus == 6, onClick = {
+                            if (homeItems.none { it.page == currentGridPage }) {
+                                onRemovePage(currentGridPage)
+                            } else {
+                                homeAux.editBarFocus = -1; homeAux.confirmDeleteFocused = -1; homeAux.confirmDeletePage = currentGridPage
+                            }
+                        }) {
                             Icon(Icons.Rounded.DeleteSweep, contentDescription = null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.menu_delete_screen))
                         }
                     }
@@ -2117,5 +2180,22 @@ fun HomeScreen(
                 onDismiss = { dockSmartFolderCategory = null }
             )
         }
+        com.pocketlauncher.ui.games.PocketHubHomeOverlays(
+            screenKey = homeScreenKey,
+            homeItems = homeItems,
+            openGameSystemFolderId = homeAux.openGameSystemFolderId,
+            folderGameMenuEntry = homeAux.folderGameMenuEntry,
+            gameInfoDialogEntry = homeAux.gameInfoDialogEntry,
+            gameEmulatorDialogEntry = homeAux.gameEmulatorDialogEntry,
+            gameAchievementsDialogEntry = homeAux.gameAchievementsDialogEntry,
+            gamePreferredScreenDialogEntry = homeAux.gamePreferredScreenDialogEntry,
+            onDismissSystemFolder = { homeAux.openGameSystemFolderId = null },
+            onOpenFolderGameMenu = { homeAux.folderGameMenuEntry = it },
+            onDismissFolderGameMenu = { homeAux.folderGameMenuEntry = null },
+            onDismissGameInfo = { homeAux.gameInfoDialogEntry = null },
+            onDismissGameEmulator = { homeAux.gameEmulatorDialogEntry = null },
+            onDismissGameAchievements = { homeAux.gameAchievementsDialogEntry = null },
+            onDismissGamePreferredScreen = { homeAux.gamePreferredScreenDialogEntry = null }
+        )
     }
 }

@@ -40,6 +40,7 @@ import com.pocketlauncher.data.AppRepository
 import com.pocketlauncher.data.GridConfig
 import com.pocketlauncher.data.HomeGridRepository
 import com.pocketlauncher.data.HomeItem
+import com.pocketlauncher.data.isResizableTile
 import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.display.DualDisplayManager
 import com.pocketlauncher.input.GamepadDispatcher
@@ -326,13 +327,13 @@ class SecondaryActivity : ComponentActivity() {
                         },
                         onMoveWidgetWithDisplacement = { widgetId, newPage, newCol, newRow ->
                             val existing = (HomeGridRepository.itemsByScreen.value[SCREEN_KEY] ?: emptyList())
-                                .firstOrNull { it.id == widgetId } as? HomeItem.Widget
+                                .firstOrNull { it.id == widgetId && it.isResizableTile }
                             if (existing != null) {
                                 HomeGridRepository.placeOrMoveWidgetWithDisplacement(
                                     context = applicationContext,
                                     screenKey = SCREEN_KEY,
                                     widgetId = existing.id,
-                                    appWidgetId = existing.appWidgetId,
+                                    appWidgetId = (existing as? HomeItem.Widget)?.appWidgetId ?: -1,
                                     page = newPage,
                                     col = newCol,
                                     row = newRow,

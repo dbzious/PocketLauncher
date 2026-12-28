@@ -134,6 +134,8 @@ import com.pocketlauncher.data.FolderShape
 import com.pocketlauncher.data.GridConfig
 import com.pocketlauncher.data.HomeGridRepository
 import com.pocketlauncher.data.HomeItem
+import com.pocketlauncher.data.isResizableTile
+import com.pocketlauncher.data.minResizeSpan
 import com.pocketlauncher.data.IconPackManager
 import com.pocketlauncher.data.ScreenSettings
 import com.pocketlauncher.display.DisplayState
@@ -227,7 +229,8 @@ internal fun HomePagerSection(
     onLaunchPairApp: (AppInfo, Boolean) -> Unit,
     onLaunchPinnedShortcut: (String, String, Boolean) -> Unit,
     onChangePreferredScreen: (AppInfo) -> Unit,
-    onUninstallApp: (AppInfo) -> Unit
+    onUninstallApp: (AppInfo) -> Unit,
+    onOpenPocketHub: () -> Unit = {}
 ) {
         val toolsPageOffset = if (hasToolsPage) 1 else 0
         val homeBottomInset = LocalHomeBottomLegendInset.current
@@ -311,7 +314,10 @@ internal fun HomePagerSection(
                 else homeItems.filter { it.page == page }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                if (homeAux.resizingWidgetId != null || homeAux.widgetMenuTargetId != null) {
+                if (homeAux.resizingWidgetId != null || homeAux.widgetMenuTargetId != null ||
+                    homeAux.gameShortcutMenuTargetId != null || homeAux.gameSystemFolderMenuTargetId != null ||
+                    homeAux.hubWidgetMenuTargetId != null
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -321,7 +327,7 @@ internal fun HomePagerSection(
                                 indication = null,
                                 onClick = {
                                     homeAux.resizingWidgetId = null
-                                    homeAux.widgetMenuTargetId = null
+                                    clearContextPopups()
                                 }
                             )
                     )
@@ -361,7 +367,7 @@ internal fun HomePagerSection(
                             homeAux.openFolderId == null &&
                             activeGridPage == page &&
                             pageItems.none { w ->
-                                w is HomeItem.Widget &&
+                                w.isResizableTile &&
                                     col in w.col until (w.col + w.colSpan) &&
                                     row in w.row until (w.row + w.rowSpan)
                             }
@@ -412,7 +418,7 @@ internal fun HomePagerSection(
                                         }
 
                                         homeAux.isEditingUi -> {
-                                            val insideWidget = pageItems.any { it is HomeItem.Widget && col in it.col until it.col + it.colSpan && row in it.row until it.row + it.rowSpan }
+                                            val insideWidget = pageItems.any { it.isResizableTile && col in it.col until it.col + it.colSpan && row in it.row until it.row + it.rowSpan }
                                             Modifier
                                                 .focusProperties { canFocus = false }
                                                 .clickable(enabled = !isOccupied && homeAux.emptyCellMenuTarget != null, interactionSource = remember { MutableInteractionSource() }, indication = null) { dismissHomeEdit() }
@@ -1758,6 +1764,40 @@ internal fun HomePagerSection(
                                     )
                                 }
                             }
+                        }
+
+                        is HomeItem.GameShortcut,
+                        is HomeItem.GameSystemFolder,
+                        is HomeItem.HubWidget -> {
+                            HomeHubTileWrapper(
+                                item = item,
+                                page = page,
+                                activeGridPage = activeGridPage,
+                                homeScreenKey = homeScreenKey,
+                                isSecondaryScreen = isSecondaryScreen,
+                                gridConfig = gridConfig,
+                                screenSettings = screenSettings,
+                                hapticEnabled = hapticEnabled,
+                                cellWidthDp = cellWidthDp,
+                                cellHeightDp = cellHeightDp,
+                                contextBlurRadius = contextBlurRadius,
+                                focusedPopupItemId = focusedPopupItemId,
+                                homeAux = homeAux,
+                                homeDrag = homeDrag,
+                                homeGeometry = homeGeometry,
+                                homeItems = homeItems,
+                                tempDisplacements = tempDisplacements,
+                                screenTransferEvent = screenTransferEvent,
+                                incomingTransferOffsetY = incomingTransferOffsetY,
+                                gamepadDispatcher = gamepadDispatcher,
+                                clearContextPopups = clearContextPopups,
+                                computeEdgeDirection = computeEdgeDirection,
+                                computeOppositeDropDirection = computeOppositeDropDirection,
+                                onMoveWidgetWithDisplacement = onMoveWidgetWithDisplacement,
+                                onResizeWidgetBounds = onResizeWidgetBounds,
+                                onRemoveItem = onRemoveItem,
+                                onOpenPocketHub = onOpenPocketHub
+                            )
                         }
                     }
                     }
