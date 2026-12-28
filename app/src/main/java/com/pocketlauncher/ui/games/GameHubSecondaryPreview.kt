@@ -99,8 +99,16 @@ import com.pocketlauncher.data.games.GameScraper
 import com.pocketlauncher.data.games.GameSystem
 import com.pocketlauncher.data.games.RetroAchievementsService
 import com.pocketlauncher.data.games.RetroAchievementsSummary
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import com.pocketlauncher.input.GamepadAction
+import com.pocketlauncher.input.GamepadHint
 import com.pocketlauncher.ui.components.CompactDialog
 import com.pocketlauncher.ui.components.CompactDialogButton
+import com.pocketlauncher.ui.components.verticalFade
 import com.pocketlauncher.ui.theme.LocalAnimationsEnabled
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -143,6 +151,10 @@ internal fun GameHubSecondaryPreview(
     var showOptionsDialog by remember(displayGame?.id) { mutableStateOf(false) }
     var showRaDialog by remember(displayGame?.id) { mutableStateOf(false) }
 
+    LaunchedEffect(prefs.gameHubRaUsername, prefs.gameHubRaApiKey, libraryState.games.size) {
+        RetroAchievementsService.syncUserCompletionAwardsIfNeeded(context)
+    }
+
     LaunchedEffect(displayGame?.id, prefs.gameHubRaUsername, prefs.gameHubRaApiKey) {
         if (displayGame != null && !prefs.gameHubRaUsername.isNullOrBlank() && !prefs.gameHubRaApiKey.isNullOrBlank()) {
             RetroAchievementsService.loadForGame(context, displayGame)
@@ -150,24 +162,27 @@ internal fun GameHubSecondaryPreview(
     }
 
     fun launchOnPrimary(targetGame: GameEntry) {
-        val preferredPkg = prefs.gameHubSystemEmulators[targetGame.systemId]
-        val raCore = prefs.gameHubRetroArchCores[targetGame.systemId]
-        val res = EmulatorCatalog.launchGame(
-            context = context,
-            game = targetGame,
-            preferredSystemEmulatorPkg = preferredPkg,
-            retroArchCoreFileName = raCore,
-            targetDisplayId = primaryDisplayId
-        )
-        if (res.isFailure) {
-            val isNoEmu = res.exceptionOrNull()?.message == "NO_EMULATOR"
-            Toast.makeText(
-                context,
-                context.getString(if (isNoEmu) R.string.game_hub_no_emulator_toast else R.string.game_hub_launch_failed),
-                Toast.LENGTH_SHORT
-            ).show()
-        } else {
-            GameLibraryRepository.onGameLaunchedOnTop(targetGame, prefs.gameHubAutoDimBottomOnLaunch)
+        scope.launch {
+            kotlinx.coroutines.yield()
+            val preferredPkg = prefs.gameHubSystemEmulators[targetGame.systemId]
+            val raCore = prefs.gameHubRetroArchCores[targetGame.systemId]
+            val res = EmulatorCatalog.launchGame(
+                context = context,
+                game = targetGame,
+                preferredSystemEmulatorPkg = preferredPkg,
+                retroArchCoreFileName = raCore,
+                targetDisplayId = primaryDisplayId
+            )
+            if (res.isFailure) {
+                val isNoEmu = res.exceptionOrNull()?.message == "NO_EMULATOR"
+                Toast.makeText(
+                    context,
+                    context.getString(if (isNoEmu) R.string.game_hub_no_emulator_toast else R.string.game_hub_launch_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                GameLibraryRepository.onGameLaunchedOnTop(targetGame, prefs.gameHubAutoDimBottomOnLaunch)
+            }
         }
     }
 
@@ -243,8 +258,11 @@ internal fun GameHubSecondaryPreview(
                     }
                 }
                 val colGames = remember(activeCol, visibleGames) { gamesForCollection(activeCol, visibleGames) }
-                val slideshowUris = remember(colGames) { GameLibraryUtils.collectSlideshowUris(colGames) }
-                var slideIndex by remember(focusedCollectionKey, slideshowUris.size) { mutableIntStateOf(0) }
+                val featuredGameId = (activeCol as? GameHubCollection.System)?.let { prefs.gameHubSystemFeaturedGames[it.system.id] }
+                val slideshowUris = remember(colGames, featuredGameId) {
+                    GameLibraryUtils.collectSlideshowUris(colGames, featuredGameId = featuredGameId)
+                }
+                var slideIndex by remember(focusedCollectionKey, featuredGameId, slideshowUris.size) { mutableIntStateOf(0) }
 
                 LaunchedEffect(focusedCollectionKey, slideshowUris, prefs.gameHubSlideshowEnabled, prefs.gameHubSlideshowIntervalSec) {
                     if (prefs.gameHubSlideshowEnabled && slideshowUris.size > 1) {
@@ -271,12 +289,13 @@ internal fun GameHubSecondaryPreview(
                 LaunchedEffect(hasSlideBg, currentSlideUri) {
                     GameLibraryRepository.setCompanionBackdropUri(if (hasSlideBg) currentSlideUri else null)
                 }
-                val totalPlayTime = remember(colGames) { colGames.sumOf { it.playTimeSeconds } }
-                val playedCount = remember(colGames) { colGames.count { it.lastPlayedMs > 0L } }
+                val completedCount = remember(colGames, raSummaries) {
+                    colGames.count { raSummaries[it.id]?.isBeatenOrCompleted == true }
+                }
                 val lastPlayedGame = remember(colGames) { colGames.filter { it.lastPlayedMs > 0L }.maxByOrNull { it.lastPlayedMs } }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Background artwork + gradient is rendered edge-to-edge by GameHubWindowBackdrop (including status bar)
+                    // Background artwork + gradient is rendered by GameHubWindowBackdrop
 
                     Column(
                         modifier = Modifier
@@ -284,35 +303,7 @@ internal fun GameHubSecondaryPreview(
                             .padding(horizontal = 18.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Top bar: subtle stats pill + App Drawer pill
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (hasSlideBg) Color.Black.copy(alpha = 0.38f) else colors.surfaceContainerHigh.copy(alpha = 0.72f)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.game_hub_system_stats_sub, colGames.size, playedCount),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (hasSlideBg) Color.White.copy(alpha = 0.94f) else colors.onSurface,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = onOpenAppDrawer,
-                                shape = CircleShape
-                            ) {
-                                Icon(Icons.Rounded.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.game_hub_open_app_drawer))
-                            }
-                        }
-
-                        // Center Hero: System image/logo centered prominently
+                        // Center Hero: System image/logo centered in the full free space above the bottom cards
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -389,8 +380,8 @@ internal fun GameHubSecondaryPreview(
                                             .background(colors.outlineVariant.copy(alpha = 0.45f))
                                     )
                                     CompactMetricColumn(
-                                        icon = Icons.Rounded.Schedule,
-                                        value = GameLibraryUtils.formatPlayTime(totalPlayTime),
+                                        icon = Icons.Rounded.EmojiEvents,
+                                        value = completedCount.toString(),
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -459,11 +450,10 @@ internal fun GameHubSecondaryPreview(
                 }
             } else {
                 // Step 2 Companion View: Full-screen art with subtle dim + UNDIMMED marquee/title on top + sections below
-                val galleryItems = remember(target.id, target.fanartUri, target.screenshotUri, target.titlescreenUri, target.coverUri) {
+                val galleryItems = remember(target.id, target.fanartUri, target.screenshotUri, target.coverUri) {
                     buildList {
                         target.fanartUri?.let { add(R.string.game_hub_gallery_fanart to it) }
                         target.screenshotUri?.let { add(R.string.game_hub_gallery_screenshot to it) }
-                        target.titlescreenUri?.let { add(R.string.game_hub_gallery_title to it) }
                         if (isEmpty()) target.coverUri?.let { add(R.string.game_hub_gallery_cover to it) }
                     }
                 }
@@ -516,6 +506,7 @@ internal fun GameHubSecondaryPreview(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!heroLogoUri.isNullOrBlank()) {
+                                    val isTitleScreenFallback = target.marqueeUri.isNullOrBlank()
                                     GameArtImage(
                                         game = target,
                                         preferredUri = heroLogoUri,
@@ -524,6 +515,13 @@ internal fun GameHubSecondaryPreview(
                                         modifier = Modifier
                                             .fillMaxHeight(0.76f)
                                             .fillMaxWidth(0.68f)
+                                            .then(
+                                                if (isTitleScreenFallback) {
+                                                    Modifier
+                                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                                        .clip(RoundedCornerShape(16.dp))
+                                                } else Modifier
+                                            )
                                     )
                                 } else {
                                     Text(
@@ -543,51 +541,35 @@ internal fun GameHubSecondaryPreview(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.End,
-                                modifier = Modifier.align(Alignment.TopEnd)
-                            ) {
-                                if (galleryItems.size > 1) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = colors.surfaceContainerHigh.copy(alpha = 0.62f)
+                            if (galleryItems.size > 1) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.surfaceContainerHigh.copy(alpha = 0.62f),
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.padding(3.dp)
                                     ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                            modifier = Modifier.padding(3.dp)
-                                        ) {
-                                            galleryItems.forEachIndexed { idx, (labelRes, _) ->
-                                                val active = idx == galleryIndex
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = if (active) colors.primary else Color.Transparent,
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .clickable { galleryIndex = idx }
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(labelRes),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                                        color = if (active) colors.onPrimary else colors.onSurface,
-                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                                    )
-                                                }
+                                        galleryItems.forEachIndexed { idx, (labelRes, _) ->
+                                            val active = idx == galleryIndex
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = if (active) colors.primary else Color.Transparent,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .clickable { galleryIndex = idx }
+                                            ) {
+                                                Text(
+                                                    text = stringResource(labelRes),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (active) colors.onPrimary else colors.onSurface,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                                )
                                             }
                                         }
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                FilledTonalIconButton(
-                                    onClick = onOpenAppDrawer,
-                                    modifier = Modifier.size(34.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Apps,
-                                        contentDescription = stringResource(R.string.game_hub_open_app_drawer),
-                                        modifier = Modifier.size(18.dp)
-                                    )
                                 }
                             }
                         }
@@ -758,60 +740,34 @@ internal fun GameHubSecondaryPreview(
                     }
 
                     if (showEmulatorPicker && target.androidComponentName == null) {
-                        CompactDialog(
-                            onDismissRequest = { showEmulatorPicker = false },
-                            title = { Text(stringResource(R.string.game_hub_detail_emulator_picker_title)) },
-                            content = {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                GameLibraryRepository.setCustomEmulator(context, target.id, null)
-                                                showEmulatorPicker = false
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    ) {
-                                        RadioButton(
-                                            selected = target.customEmulatorPackage == null,
-                                            onClick = {
-                                                GameLibraryRepository.setCustomEmulator(context, target.id, null)
-                                                showEmulatorPicker = false
-                                            }
+                        val emuOptions = remember(installedEmulators, target.customEmulatorPackage) {
+                            buildList<ControllerPickerOption<String?>> {
+                                add(
+                                    ControllerPickerOption(
+                                        value = null,
+                                        label = context.getString(R.string.game_hub_detail_emulator_default),
+                                        selected = target.customEmulatorPackage == null
+                                    )
+                                )
+                                installedEmulators.forEach { emu ->
+                                    add(
+                                        ControllerPickerOption(
+                                            value = emu.packageName,
+                                            label = emu.definition.displayName,
+                                            selected = target.customEmulatorPackage == emu.packageName
                                         )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(stringResource(R.string.game_hub_detail_emulator_default))
-                                    }
-                                    installedEmulators.forEach { emu ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable {
-                                                    GameLibraryRepository.setCustomEmulator(context, target.id, emu.packageName)
-                                                    showEmulatorPicker = false
-                                                }
-                                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                        ) {
-                                            RadioButton(
-                                                selected = target.customEmulatorPackage == emu.packageName,
-                                                onClick = {
-                                                    GameLibraryRepository.setCustomEmulator(context, target.id, emu.packageName)
-                                                    showEmulatorPicker = false
-                                                }
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(emu.definition.displayName)
-                                        }
-                                    }
+                                    )
                                 }
-                            },
-                            footer = {
-                                CompactDialogButton(onClick = { showEmulatorPicker = false }) { Text(stringResource(R.string.action_close)) }
                             }
+                        }
+                        ControllerPickerDialog(
+                            title = stringResource(R.string.game_hub_detail_emulator_picker_title),
+                            options = emuOptions,
+                            onSelect = { pkg ->
+                                GameLibraryRepository.setCustomEmulator(context, target.id, pkg)
+                                showEmulatorPicker = false
+                            },
+                            onDismiss = { showEmulatorPicker = false }
                         )
                     }
                 }
@@ -1014,11 +970,78 @@ private fun RetroAchievementsDetailDialog(
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val focusReq = remember { FocusRequester() }
+    val sortedAchievements = remember(summary.achievements) {
+        summary.achievements.sortedByDescending { it.earned }
+    }
     val unlocked = if (preferHardcore && summary.numAwardedHardcore > 0) summary.numAwardedHardcore else maxOf(summary.numAwarded, summary.numAwardedHardcore)
+
+    RegisterHubModalGamepad(
+        hints = remember {
+            listOf(
+                GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_scroll),
+                GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
+            )
+        }
+    ) { action ->
+        when (action) {
+            GamepadAction.DPAD_UP -> {
+                val targetIdx = (listState.firstVisibleItemIndex - 2).coerceAtLeast(0)
+                scope.launch { listState.animateScrollToItem(targetIdx) }
+                true
+            }
+            GamepadAction.DPAD_DOWN -> {
+                val maxIdx = (sortedAchievements.lastIndex).coerceAtLeast(0)
+                val targetIdx = (listState.firstVisibleItemIndex + 2).coerceAtMost(maxIdx)
+                scope.launch { listState.animateScrollToItem(targetIdx) }
+                true
+            }
+            GamepadAction.BACK,
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                onDismiss()
+                true
+            }
+            else -> true
+        }
+    }
+
+    LaunchedEffect(Unit) { runCatching { focusReq.requestFocus() } }
+
     CompactDialog(
         onDismissRequest = onDismiss,
-        maxWidth = 460.dp,
+        inlineOverlay = true,
+        maxWidth = 380.dp,
         maxHeight = 460.dp,
+        modifier = Modifier
+            .focusRequester(focusReq)
+            .onPreviewKeyEvent { keyEvent ->
+                val native = keyEvent.nativeKeyEvent
+                when (native.keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+                            scope.launch { listState.animateScrollToItem((listState.firstVisibleItemIndex - 2).coerceAtLeast(0)) }
+                        }
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (native.action == android.view.KeyEvent.ACTION_DOWN) {
+                            val maxIdx = (sortedAchievements.lastIndex).coerceAtLeast(0)
+                            scope.launch { listState.animateScrollToItem((listState.firstVisibleItemIndex + 2).coerceAtMost(maxIdx)) }
+                        }
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_BUTTON_B,
+                    android.view.KeyEvent.KEYCODE_BUTTON_A,
+                    android.view.KeyEvent.KEYCODE_BACK -> {
+                        if (native.action == android.view.KeyEvent.ACTION_UP) onDismiss()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusable(),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!summary.iconUrl.isNullOrBlank()) {
@@ -1026,7 +1049,7 @@ private fun RetroAchievementsDetailDialog(
                         uriString = summary.iconUrl,
                         contentDescription = summary.title,
                         maxDimension = 128,
-                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
+                        modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
                     )
                 } else {
                     Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = colors.primary, modifier = Modifier.size(28.dp))
@@ -1051,12 +1074,14 @@ private fun RetroAchievementsDetailDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 270.dp)
+                        .verticalFade(listState)
                 ) {
-                    items(summary.achievements, key = { it.id }) { ach ->
+                    items(sortedAchievements, key = { it.id }) { ach ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (ach.earned) colors.primaryContainer.copy(alpha = 0.35f) else colors.surfaceContainer
@@ -1111,7 +1136,7 @@ private fun RetroAchievementsDetailDialog(
             }
         },
         footer = {
-            CompactDialogButton(onClick = onDismiss) { Text(stringResource(android.R.string.ok)) }
+            CompactDialogButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         }
     )
 }

@@ -1,5 +1,6 @@
 package com.pocketlauncher.ui.games
 
+import com.pocketlauncher.ui.components.verticalFade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -13,8 +14,26 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
+import com.pocketlauncher.data.LauncherSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,6 +65,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
@@ -75,7 +95,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -109,14 +134,12 @@ internal fun gamesForCollection(
 ): List<GameEntry> = when (collection) {
     GameHubCollection.All -> visibleGames
     GameHubCollection.Favorites -> visibleGames.filter { it.isFavorite }
-    GameHubCollection.Recents -> visibleGames
-        .filter { it.lastPlayedMs > 0L }
-        .sortedByDescending { it.lastPlayedMs }
+    GameHubCollection.Recents -> GameHubNavigation.recentGames(visibleGames)
     is GameHubCollection.Custom -> visibleGames.filter { it.id in collection.collection.gameIds }
     is GameHubCollection.System -> visibleGames.filter { it.systemId == collection.system.id }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalTextApi::class)
 @Composable
 internal fun GameHubSystemSelector(
     collections: List<GameHubCollection>,
@@ -127,10 +150,20 @@ internal fun GameHubSystemSelector(
     isScanning: Boolean,
     usingGamepad: Boolean,
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    carouselState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
+    lastScrollIndexHolder: IntArray = remember { intArrayOf(-1) },
+    lastScrollViewModeHolder: Array<GameHubViewMode?> = remember { arrayOf(null) },
     onViewModeChange: (GameHubViewMode) -> Unit,
     onGridColumnsChange: (Int) -> Unit,
     onSelectIndex: (Int) -> Unit,
     onOpenCollection: (Int) -> Unit,
+    onOpenSystemContextMenu: (GameHubCollection, IntRect?) -> Unit = { _, _ -> },
+    onDismissSystemContextMenu: () -> Unit = {},
+    contextMenuKey: String? = null,
+    collectionBoundsMap: MutableMap<String, IntRect>? = null,
+    onOpenSearch: () -> Unit = {},
     onRescan: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -152,14 +185,24 @@ internal fun GameHubSystemSelector(
         "LARGE" -> 1.12f
         else -> 1.0f
     }
-    val carouselState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
-    val listState = rememberLazyListState()
-
-    // Ultra-smooth critically damped spring scroll per view mode (preserves momentum during continuous D-Pad hold)
+    // Ultra-smooth critically damped spring scroll per view mode (preserves momentum during continuous D-Pad hold).
+    // When returning from Step 2 (Games) to the same system & viewMode, do NOT touch scroll at all —
+    // the hoisted LazyListState / LazyGridState already preserves the exact pixel position.
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 220f) }
+    val mountedFresh = remember { BooleanArray(1) { true } }
     LaunchedEffect(selectedIndex, viewMode) {
         if (selectedIndex !in collections.indices) return@LaunchedEffect
+        val prevIndex = lastScrollIndexHolder[0]
+        val prevMode = lastScrollViewModeHolder[0]
+        val wasFreshMount = mountedFresh[0]
+        mountedFresh[0] = false
+        lastScrollIndexHolder[0] = selectedIndex
+        lastScrollViewModeHolder[0] = viewMode
+
+        if (prevIndex == selectedIndex && prevMode == viewMode) {
+            return@LaunchedEffect
+        }
+        val animate = !wasFreshMount && prevIndex >= 0 && prevMode == viewMode
         when (viewMode) {
             GameHubViewMode.CAROUSEL -> {
                 val info = carouselState.layoutInfo
@@ -167,11 +210,13 @@ internal fun GameHubSystemSelector(
                 val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2
                 val target = visible.firstOrNull { it.index == selectedIndex }
                 if (target == null) {
-                    carouselState.animateScrollToItem(selectedIndex)
+                    if (animate) carouselState.animateScrollToItem(selectedIndex)
+                    else carouselState.scrollToItem(selectedIndex)
                 } else {
                     val delta = (target.offset + target.size / 2) - viewportCenter
                     if (kotlin.math.abs(delta) > 4) {
-                        carouselState.animateScrollBy(delta.toFloat(), animationSpec = smoothSpring)
+                        if (animate) carouselState.animateScrollBy(delta.toFloat(), animationSpec = smoothSpring)
+                        else carouselState.scrollBy(delta.toFloat())
                     }
                 }
             }
@@ -182,12 +227,13 @@ internal fun GameHubSystemSelector(
                 val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2
                 val target = visible.firstOrNull { it.index == selectedIndex }
                 if (target == null) {
-                    gridState.animateScrollToItem(selectedIndex)
+                    if (animate) gridState.animateScrollToItem(selectedIndex)
+                    else gridState.scrollToItem(selectedIndex)
                 } else {
                     val itemCenter = target.offset.y + target.size.height / 2
                     val delta = itemCenter - viewportCenter
                     if (kotlin.math.abs(delta) > target.size.height / 4) {
-                        if (kotlin.math.abs(delta) > viewportHeight * 0.9f) {
+                        if (!animate || kotlin.math.abs(delta) > viewportHeight * 0.9f) {
                             gridState.scrollBy(delta.toFloat())
                         } else {
                             gridState.animateScrollBy(delta.toFloat(), animationSpec = smoothSpring)
@@ -208,7 +254,7 @@ internal fun GameHubSystemSelector(
                     val itemCenter = target.offset + target.size / 2
                     val delta = itemCenter - viewportCenter
                     if (kotlin.math.abs(delta) > target.size / 4) {
-                        if (kotlin.math.abs(delta) > viewportHeight * 0.9f) {
+                        if (!animate || kotlin.math.abs(delta) > viewportHeight * 0.9f) {
                             listState.scrollBy(delta.toFloat())
                         } else {
                             listState.animateScrollBy(delta.toFloat(), animationSpec = smoothSpring)
@@ -219,14 +265,45 @@ internal fun GameHubSystemSelector(
         }
     }
 
-    val countsByCollection = remember(collections, allGames) {
-        collections.associate { col -> col.key to gamesForCollection(col, allGames).size }
+    val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val dragSlopPx = remember(density) { with(density) { 14.dp.toPx() } }
+
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var totalDragDelta by remember { mutableStateOf(Offset.Zero) }
+    var selectorRootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var dragOverlayOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var dragOverlaySize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    var hasDraggedBeyondSlop by remember { mutableStateOf(false) }
+    var suppressClicksUntilMs by remember { mutableLongStateOf(0L) }
+    val latestCollections by androidx.compose.runtime.rememberUpdatedState(collections)
+    val latestOnOpenSystemContextMenu by androidx.compose.runtime.rememberUpdatedState(onOpenSystemContextMenu)
+    val latestOnDismissSystemContextMenu by androidx.compose.runtime.rememberUpdatedState(onDismissSystemContextMenu)
+    val latestOnSelectIndex by androidx.compose.runtime.rememberUpdatedState(onSelectIndex)
+    val contextBlurRadius by animateFloatAsState(
+        targetValue = if (contextMenuKey != null && draggingKey == null) 10f else 0f,
+        animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.defaultEffectsSpec()),
+        label = "hubSysContextBlur"
+    )
+    var liveCollections by remember { mutableStateOf(collections) }
+    LaunchedEffect(collections, draggingKey) {
+        if (draggingKey == null) liveCollections = collections
+    }
+    val displayCollections = if (draggingKey != null) liveCollections else collections
+
+    val countsByCollection = remember(displayCollections, allGames) {
+        displayCollections.associate { col -> col.key to gamesForCollection(col, allGames).size }
     }
 
-    val previewGameByCollection = remember(collections, allGames) {
-        collections.associate { col ->
+    val previewGameByCollection = remember(displayCollections, allGames, prefs.gameHubSystemFeaturedGames) {
+        displayCollections.associate { col ->
             val pool = gamesForCollection(col, allGames)
-            val pick = pool.firstOrNull { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() }
+            val featuredId = (col as? GameHubCollection.System)?.let { prefs.gameHubSystemFeaturedGames[it.system.id] }
+            val featured = featuredId?.let { id -> pool.firstOrNull { it.id == id } }
+            val pick = featured?.takeIf { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() || !it.coverUri.isNullOrBlank() }
+                ?: pool.firstOrNull { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() }
                 ?: pool.firstOrNull { !it.coverUri.isNullOrBlank() }
                 ?: pool.firstOrNull()
             col.key to pick
@@ -234,11 +311,19 @@ internal fun GameHubSystemSelector(
     }
 
     val surfaceBg = if (prefs.gameHubAmoledSurface) androidx.compose.ui.graphics.Color.Black else colors.surface
-    val hasWindowThemeBg = remember(prefs.gameHubUseLauncherWallpaper, useThemeBgs, selectedIndex, collections, themeAssets, prefs.gameHubThemeBgVariant) {
-        if (prefs.gameHubUseLauncherWallpaper) true
+    val hasWindowThemeBg = remember(
+        prefs.gameHubUseLauncherWallpaper,
+        prefs.gameHubUseGameArtBackdrop,
+        useThemeBgs,
+        selectedIndex,
+        displayCollections,
+        themeAssets,
+        prefs.gameHubThemeBgVariant
+    ) {
+        if (prefs.gameHubUseLauncherWallpaper || prefs.gameHubUseGameArtBackdrop) true
         else if (!useThemeBgs) false
         else {
-            val col = collections.getOrNull(selectedIndex)
+            val col = displayCollections.getOrNull(selectedIndex)
             val key = col?.let { themeKeyFor(it) }
             !themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, key).isNullOrBlank()
         }
@@ -246,56 +331,60 @@ internal fun GameHubSystemSelector(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                selectorRootOrigin = coords.positionInWindow()
+            }
             .background(if (hasWindowThemeBg) androidx.compose.ui.graphics.Color.Transparent else surfaceBg)
     ) {
     Column(
         modifier = Modifier.fillMaxSize()
     ) {
-        // Header bar (without welcome tour or back arrow; with Carousel / Grid / List switcher)
+        // Slim header bar with Fredoka brand title and squircle action buttons
+        val fredoka = remember {
+            FontFamily(
+                Font(
+                    R.font.fredoka,
+                    weight = FontWeight.SemiBold,
+                    variationSettings = FontVariation.Settings(FontVariation.weight(600))
+                )
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .then(if (contextBlurRadius > 0.1f) Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(11.dp),
                 color = colors.primaryContainer,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(30.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.SportsEsports,
                         contentDescription = null,
                         tint = colors.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.game_hub_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface,
-                    maxLines = 1
-                )
-                Text(
-                    text = stringResource(
-                        R.string.game_hub_select_system_subtitle,
-                        allGames.size,
-                        collections.count { it is GameHubCollection.System }
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = stringResource(R.string.game_hub_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = fredoka,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
 
             // View mode switcher: Carousel / Grid / List
-            val viewSwitcherShape = RoundedCornerShape(16.dp)
+            val viewSwitcherShape = RoundedCornerShape(13.dp)
             Surface(
                 shape = viewSwitcherShape,
                 color = colors.surfaceContainerHigh.copy(alpha = if (hasWindowThemeBg) 0.84f else 1f)
@@ -303,7 +392,7 @@ internal fun GameHubSystemSelector(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.then(com.pocketlauncher.ui.components.etchedGlass()).padding(3.dp)
+                    modifier = Modifier.then(com.pocketlauncher.ui.components.etchedGlass()).padding(2.dp)
                 ) {
                     ViewModeChip(
                         icon = Icons.Rounded.ViewCarousel,
@@ -326,23 +415,43 @@ internal fun GameHubSystemSelector(
                 }
             }
 
+            val squircleShape = RoundedCornerShape(12.dp)
+            FilledTonalIconButton(
+                onClick = onOpenSearch,
+                shape = squircleShape,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.pocket_hub_search_hint),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
             FilledTonalIconButton(
                 enabled = !isScanning,
-                onClick = onRescan
+                onClick = onRescan,
+                shape = squircleShape,
+                modifier = Modifier.size(36.dp)
             ) {
                 if (isScanning) {
-                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.settings_game_hub_scan_now)
+                        contentDescription = stringResource(R.string.settings_game_hub_scan_now),
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
-            FilledTonalIconButton(onClick = onOpenSettings) {
+            FilledTonalIconButton(
+                onClick = onOpenSettings,
+                shape = squircleShape,
+                modifier = Modifier.size(36.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
-                    contentDescription = stringResource(R.string.game_hub_settings_title)
+                    contentDescription = stringResource(R.string.game_hub_settings_title),
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -418,25 +527,136 @@ internal fun GameHubSystemSelector(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            itemsIndexed(collections, key = { _, c -> c.key }) { idx, col ->
-                                val isFocused = idx == selectedIndex
+                            itemsIndexed(displayCollections, key = { _, c -> c.key }) { idx, col ->
+                                val isFocused = draggingKey == null && idx == selectedIndex
                                 val themeKey = themeKeyFor(col)
+                                val isDraggingThis = draggingKey == col.key
+                                val dragScale by animateFloatAsState(
+                                    targetValue = if (isDraggingThis) 1.06f else 1f,
+                                    animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.fastSpatialSpec()),
+                                    label = "carouselDragScale"
+                                )
+                                var itemBounds by remember(col.key) { mutableStateOf<IntRect?>(null) }
                                 SystemSelectorCard(
                                     collection = col,
                                     count = countsByCollection[col.key] ?: 0,
                                     previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[col.key] else null,
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
-                                    themeBgUri = if (!prefs.gameHubSystemCardGameArt && useThemeBgs) themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, themeKey) else null,
+                                    themeBgUri = null,
                                     backdropDim = prefs.gameHubBackdropDim,
                                     backdropBlurDp = prefs.gameHubBackdropBlurDp,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
-                                    showFocusRing = usingGamepad && isFocused,
+                                    showFocusRing = usingGamepad && isFocused && draggingKey == null,
                                     modifier = Modifier
+                                        .zIndex(if (isDraggingThis) 100f else if (col.key == contextMenuKey) 50f else 0f)
+                                        .onGloballyPositioned { coords ->
+                                            val r = coords.boundsInWindow()
+                                            val rect = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
+                                            itemBounds = rect
+                                            collectionBoundsMap?.put(col.key, rect)
+                                        }
+                                        .then(
+                                            if (!isDraggingThis) {
+                                                Modifier.animateItem(
+                                                    placementSpec = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                                                        spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMediumLow
+                                                        )
+                                                    } else null
+                                                )
+                                            } else Modifier
+                                        )
+                                        .then(
+                                            if (contextBlurRadius > 0.1f && col.key != contextMenuKey) {
+                                                Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                            } else Modifier
+                                        )
+                                        .graphicsLayer {
+                                            if (isDraggingThis) {
+                                                alpha = 0f
+                                            }
+                                        }
+                                        .pointerInput(col.key) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    if (prefs.hapticEnabled) {
+                                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                    }
+                                                    suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                    liveCollections = latestCollections
+                                                    dragOffset = Offset.Zero
+                                                    totalDragDelta = Offset.Zero
+                                                    hasDraggedBeyondSlop = false
+                                                    itemBounds?.let { b ->
+                                                        dragOverlayOriginInRoot = Offset(
+                                                            b.left - selectorRootOrigin.x,
+                                                            b.top - selectorRootOrigin.y
+                                                        )
+                                                        dragOverlaySize = androidx.compose.ui.unit.IntSize(b.width, b.height)
+                                                    }
+                                                    latestOnOpenSystemContextMenu(col, itemBounds)
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragOffset += dragAmount
+                                                    totalDragDelta += dragAmount
+                                                    if (!hasDraggedBeyondSlop && totalDragDelta.getDistance() > dragSlopPx) {
+                                                        hasDraggedBeyondSlop = true
+                                                        draggingKey = col.key
+                                                        latestOnDismissSystemContextMenu()
+                                                    }
+                                                    if (hasDraggedBeyondSlop) {
+                                                        val curIdx = liveCollections.indexOfFirst { it.key == col.key }
+                                                        val visible = carouselState.layoutInfo.visibleItemsInfo
+                                                        val curInfo = visible.firstOrNull { it.index == curIdx }
+                                                        if (curIdx >= 0 && curInfo != null) {
+                                                            val draggedCenterX = curInfo.offset + curInfo.size / 2f + dragOffset.x
+                                                            val target = visible.firstOrNull { item ->
+                                                                val pad = item.size * 0.16f
+                                                                item.index != curIdx &&
+                                                                    draggedCenterX in (item.offset + pad)..(item.offset + item.size - pad)
+                                                            }
+                                                            if (target != null) {
+                                                                val shiftX = target.offset - curInfo.offset
+                                                                liveCollections = GameHubNavigation.reorderByInsertion(liveCollections, curIdx, target.index)
+                                                                dragOffset = dragOffset.copy(x = dragOffset.x - shiftX)
+                                                                if (prefs.hapticEnabled) {
+                                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    val moved = hasDraggedBeyondSlop
+                                                    val finalOrder = liveCollections
+                                                    suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                    draggingKey = null
+                                                    dragOffset = Offset.Zero
+                                                    totalDragDelta = Offset.Zero
+                                                    hasDraggedBeyondSlop = false
+                                                    if (moved) {
+                                                        LauncherSettings.setGameHubCustomSystemOrder(context, finalOrder.map { it.key })
+                                                        val newIdx = finalOrder.indexOfFirst { it.key == col.key }
+                                                        if (newIdx >= 0) latestOnSelectIndex(newIdx)
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                    draggingKey = null
+                                                    dragOffset = Offset.Zero
+                                                    totalDragDelta = Offset.Zero
+                                                    hasDraggedBeyondSlop = false
+                                                }
+                                            )
+                                        }
                                         .width(cardWidth)
                                         .height(cardHeight),
                                     onClick = {
+                                        if (contextMenuKey != null || draggingKey != null || SystemClock.uptimeMillis() < suppressClicksUntilMs) return@SystemSelectorCard
                                         onSelectIndex(idx)
                                         onOpenCollection(idx)
                                     }
@@ -449,6 +669,7 @@ internal fun GameHubSystemSelector(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(if (contextBlurRadius > 0.1f) Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded) else Modifier)
                             .padding(bottom = 10.dp + bottomContentPadding),
                         contentAlignment = Alignment.Center
                     ) {
@@ -507,28 +728,145 @@ internal fun GameHubSystemSelector(
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp + bottomContentPadding),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalFade(gridState, topOnly = true)
                         ) {
-                            gridItemsIndexed(collections, key = { _, c -> c.key }) { idx, col ->
-                                val isFocused = idx == selectedIndex
+                            gridItemsIndexed(displayCollections, key = { _, c -> c.key }) { idx, col ->
+                                val isFocused = draggingKey == null && idx == selectedIndex
                                 val themeKey = themeKeyFor(col)
+                                val isDraggingThis = draggingKey == col.key
+                                val dragScale by animateFloatAsState(
+                                    targetValue = if (isDraggingThis) 1.06f else 1f,
+                                    animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.fastSpatialSpec()),
+                                    label = "gridDragScale"
+                                )
+                                var itemBounds by remember(col.key) { mutableStateOf<IntRect?>(null) }
                                 SystemSelectorCard(
                                     collection = col,
                                     count = countsByCollection[col.key] ?: 0,
                                     previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[col.key] else null,
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
-                                    themeBgUri = if (!prefs.gameHubSystemCardGameArt && useThemeBgs) themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, themeKey) else null,
+                                    themeBgUri = null,
                                     backdropDim = prefs.gameHubBackdropDim,
                                     backdropBlurDp = prefs.gameHubBackdropBlurDp,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
-                                    showFocusRing = usingGamepad && isFocused,
+                                    showFocusRing = usingGamepad && isFocused && draggingKey == null,
                                     compact = true,
                                     modifier = Modifier
+                                        .zIndex(if (isDraggingThis) 100f else if (col.key == contextMenuKey) 50f else 0f)
+                                        .onGloballyPositioned { coords ->
+                                            val r = coords.boundsInWindow()
+                                            val rect = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
+                                            itemBounds = rect
+                                            collectionBoundsMap?.put(col.key, rect)
+                                        }
+                                        .then(
+                                            if (!isDraggingThis) {
+                                                Modifier.animateItem(
+                                                    placementSpec = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                                                        spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMediumLow
+                                                        )
+                                                    } else null
+                                                )
+                                            } else Modifier
+                                        )
+                                        .then(
+                                            if (contextBlurRadius > 0.1f && col.key != contextMenuKey) {
+                                                Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                            } else Modifier
+                                        )
+                                        .graphicsLayer {
+                                            if (isDraggingThis) {
+                                                alpha = 0f
+                                            }
+                                        }
+                                        .pointerInput(col.key) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    if (prefs.hapticEnabled) {
+                                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                    }
+                                                    suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                    liveCollections = latestCollections
+                                                    dragOffset = Offset.Zero
+                                                    totalDragDelta = Offset.Zero
+                                                    hasDraggedBeyondSlop = false
+                                                    itemBounds?.let { b ->
+                                                        dragOverlayOriginInRoot = Offset(
+                                                            b.left - selectorRootOrigin.x,
+                                                            b.top - selectorRootOrigin.y
+                                                        )
+                                                        dragOverlaySize = androidx.compose.ui.unit.IntSize(b.width, b.height)
+                                                    }
+                                                    latestOnOpenSystemContextMenu(col, itemBounds)
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragOffset += dragAmount
+                                                    totalDragDelta += dragAmount
+                                                    if (!hasDraggedBeyondSlop && totalDragDelta.getDistance() > dragSlopPx) {
+                                                        hasDraggedBeyondSlop = true
+                                                        draggingKey = col.key
+                                                        latestOnDismissSystemContextMenu()
+                                                    }
+                                                    if (hasDraggedBeyondSlop) {
+                                                        val curIdx = liveCollections.indexOfFirst { it.key == col.key }
+                                                        val visible = gridState.layoutInfo.visibleItemsInfo
+                                                        val curInfo = visible.firstOrNull { it.index == curIdx }
+                                                        if (curIdx >= 0 && curInfo != null) {
+                                                            val draggedCenterX = curInfo.offset.x + curInfo.size.width / 2f + dragOffset.x
+                                                            val draggedCenterY = curInfo.offset.y + curInfo.size.height / 2f + dragOffset.y
+                                                            val target = visible.firstOrNull { item ->
+                                                                val padX = item.size.width * 0.16f
+                                                                val padY = item.size.height * 0.16f
+                                                                item.index != curIdx &&
+                                                                    draggedCenterX in (item.offset.x + padX)..(item.offset.x + item.size.width - padX) &&
+                                                                    draggedCenterY in (item.offset.y + padY)..(item.offset.y + item.size.height - padY)
+                                                            }
+                                                            if (target != null) {
+                                                                val shiftX = target.offset.x - curInfo.offset.x
+                                                                val shiftY = target.offset.y - curInfo.offset.y
+                                                                liveCollections = GameHubNavigation.reorderByInsertion(liveCollections, curIdx, target.index)
+                                                                dragOffset = Offset(dragOffset.x - shiftX, dragOffset.y - shiftY)
+                                                                if (prefs.hapticEnabled) {
+                                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    val moved = hasDraggedBeyondSlop
+                                                    val finalOrder = liveCollections
+                                                    suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                    draggingKey = null
+                                                    dragOffset = Offset.Zero
+                                                    totalDragDelta = Offset.Zero
+                                                    hasDraggedBeyondSlop = false
+                                                    if (moved) {
+                                                        LauncherSettings.setGameHubCustomSystemOrder(context, finalOrder.map { it.key })
+                                                        val newIdx = finalOrder.indexOfFirst { it.key == col.key }
+                                                        if (newIdx >= 0) latestOnSelectIndex(newIdx)
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                    draggingKey = null
+                                                    dragOffset = Offset.Zero
+                                                    totalDragDelta = Offset.Zero
+                                                    hasDraggedBeyondSlop = false
+                                                }
+                                            )
+                                        }
                                         .fillMaxWidth()
                                         .aspectRatio(1.22f),
                                     onClick = {
+                                        if (contextMenuKey != null || draggingKey != null || SystemClock.uptimeMillis() < suppressClicksUntilMs) return@SystemSelectorCard
                                         onSelectIndex(idx)
                                         onOpenCollection(idx)
                                     }
@@ -546,30 +884,209 @@ internal fun GameHubSystemSelector(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
+                            .verticalFade(listState, topOnly = true)
                     ) {
-                        itemsIndexed(collections, key = { _, c -> c.key }) { idx, col ->
-                            val isFocused = idx == selectedIndex
+                        itemsIndexed(displayCollections, key = { _, c -> c.key }) { idx, col ->
+                            val isFocused = draggingKey == null && idx == selectedIndex
                             val themeKey = themeKeyFor(col)
-                            SystemSelectorListRow(
-                                collection = col,
-                                count = countsByCollection[col.key] ?: 0,
-                                previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[col.key] else null,
-                                themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
-                                themeBgUri = if (!prefs.gameHubSystemCardGameArt && useThemeBgs) themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, themeKey) else null,
-                                backdropDim = prefs.gameHubBackdropDim,
-                                backdropBlurDp = prefs.gameHubBackdropBlurDp,
-                                cornerStyle = prefs.gameHubCornerRadius,
-                                showSystemName = prefs.gameHubShowSystemNames,
-                                isFocused = isFocused,
-                                showFocusRing = usingGamepad && isFocused,
-                                onClick = {
-                                    onSelectIndex(idx)
-                                    onOpenCollection(idx)
-                                }
+                            val isDraggingThis = draggingKey == col.key
+                            val dragScale by animateFloatAsState(
+                                targetValue = if (isDraggingThis) 1.04f else 1f,
+                                animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.fastSpatialSpec()),
+                                label = "listDragScale"
                             )
+                            var itemBounds by remember(col.key) { mutableStateOf<IntRect?>(null) }
+                            Box(
+                                modifier = Modifier
+                                    .zIndex(if (isDraggingThis) 100f else if (col.key == contextMenuKey) 50f else 0f)
+                                    .onGloballyPositioned { coords ->
+                                        val r = coords.boundsInWindow()
+                                        val rect = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
+                                        itemBounds = rect
+                                        collectionBoundsMap?.put(col.key, rect)
+                                    }
+                                    .then(
+                                        if (!isDraggingThis) {
+                                            Modifier.animateItem(
+                                                placementSpec = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                                                    spring(
+                                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                                        stiffness = Spring.StiffnessMediumLow
+                                                    )
+                                                } else null
+                                            )
+                                        } else Modifier
+                                    )
+                                    .then(
+                                        if (contextBlurRadius > 0.1f && col.key != contextMenuKey) {
+                                            Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                        } else Modifier
+                                    )
+                                    .graphicsLayer {
+                                        if (isDraggingThis) {
+                                            alpha = 0f
+                                        }
+                                    }
+                                    .pointerInput(col.key) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                if (prefs.hapticEnabled) {
+                                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                }
+                                                suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                liveCollections = latestCollections
+                                                dragOffset = Offset.Zero
+                                                totalDragDelta = Offset.Zero
+                                                hasDraggedBeyondSlop = false
+                                                itemBounds?.let { b ->
+                                                    dragOverlayOriginInRoot = Offset(
+                                                        b.left - selectorRootOrigin.x,
+                                                        b.top - selectorRootOrigin.y
+                                                    )
+                                                    dragOverlaySize = androidx.compose.ui.unit.IntSize(b.width, b.height)
+                                                }
+                                                latestOnOpenSystemContextMenu(col, itemBounds)
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragOffset += dragAmount
+                                                totalDragDelta += dragAmount
+                                                if (!hasDraggedBeyondSlop && totalDragDelta.getDistance() > dragSlopPx) {
+                                                    hasDraggedBeyondSlop = true
+                                                    draggingKey = col.key
+                                                    latestOnDismissSystemContextMenu()
+                                                }
+                                                if (hasDraggedBeyondSlop) {
+                                                    val curIdx = liveCollections.indexOfFirst { it.key == col.key }
+                                                    val visible = listState.layoutInfo.visibleItemsInfo
+                                                    val curInfo = visible.firstOrNull { it.index == curIdx }
+                                                    if (curIdx >= 0 && curInfo != null) {
+                                                        val draggedCenterY = curInfo.offset + curInfo.size / 2f + dragOffset.y
+                                                        val target = visible.firstOrNull { item ->
+                                                            val padY = item.size * 0.18f
+                                                            item.index != curIdx &&
+                                                                draggedCenterY in (item.offset + padY)..(item.offset + item.size - padY)
+                                                        }
+                                                        if (target != null) {
+                                                            val shiftY = target.offset - curInfo.offset
+                                                            liveCollections = GameHubNavigation.reorderByInsertion(liveCollections, curIdx, target.index)
+                                                            dragOffset = dragOffset.copy(y = dragOffset.y - shiftY)
+                                                            if (prefs.hapticEnabled) {
+                                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                val moved = hasDraggedBeyondSlop
+                                                val finalOrder = liveCollections
+                                                suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                draggingKey = null
+                                                dragOffset = Offset.Zero
+                                                totalDragDelta = Offset.Zero
+                                                hasDraggedBeyondSlop = false
+                                                if (moved) {
+                                                    LauncherSettings.setGameHubCustomSystemOrder(context, finalOrder.map { it.key })
+                                                    val newIdx = finalOrder.indexOfFirst { it.key == col.key }
+                                                    if (newIdx >= 0) latestOnSelectIndex(newIdx)
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                suppressClicksUntilMs = SystemClock.uptimeMillis() + 500L
+                                                draggingKey = null
+                                                dragOffset = Offset.Zero
+                                                totalDragDelta = Offset.Zero
+                                                hasDraggedBeyondSlop = false
+                                            }
+                                        )
+                                    }
+                            ) {
+                                SystemSelectorListRow(
+                                    collection = col,
+                                    count = countsByCollection[col.key] ?: 0,
+                                    previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[col.key] else null,
+                                    themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
+                                    themeBgUri = null,
+                                    backdropDim = prefs.gameHubBackdropDim,
+                                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                                    cornerStyle = prefs.gameHubCornerRadius,
+                                    showSystemName = prefs.gameHubShowSystemNames,
+                                    isFocused = isFocused,
+                                    showFocusRing = usingGamepad && isFocused && draggingKey == null,
+                                    onClick = {
+                                        if (contextMenuKey != null || draggingKey != null || SystemClock.uptimeMillis() < suppressClicksUntilMs) return@SystemSelectorListRow
+                                        onSelectIndex(idx)
+                                        onOpenCollection(idx)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    val draggedCol = draggingKey?.let { key -> displayCollections.firstOrNull { it.key == key } }
+    if (draggedCol != null && dragOverlaySize.width > 0 && dragOverlaySize.height > 0) {
+        val overlayScale by animateFloatAsState(
+            targetValue = if (viewMode == GameHubViewMode.LIST) 1.04f else 1.06f,
+            animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.fastSpatialSpec()),
+            label = "sysDragOverlayScale"
+        )
+        val themeKey = themeKeyFor(draggedCol)
+        val overlayX = if (viewMode == GameHubViewMode.LIST) dragOverlayOriginInRoot.x else dragOverlayOriginInRoot.x + totalDragDelta.x
+        val overlayY = dragOverlayOriginInRoot.y + totalDragDelta.y
+        Box(
+            modifier = Modifier
+                .zIndex(200f)
+                .graphicsLayer {
+                    translationX = overlayX
+                    translationY = overlayY
+                    scaleX = overlayScale
+                    scaleY = overlayScale
+                    shadowElevation = with(density) { 18.dp.toPx() }
+                    clip = false
+                    alpha = 0.96f
+                }
+                .size(
+                    width = with(density) { dragOverlaySize.width.toDp() },
+                    height = with(density) { dragOverlaySize.height.toDp() }
+                )
+        ) {
+            if (viewMode == GameHubViewMode.LIST) {
+                SystemSelectorListRow(
+                    collection = draggedCol,
+                    count = countsByCollection[draggedCol.key] ?: 0,
+                    previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[draggedCol.key] else null,
+                    themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
+                    themeBgUri = null,
+                    backdropDim = prefs.gameHubBackdropDim,
+                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                    cornerStyle = prefs.gameHubCornerRadius,
+                    showSystemName = prefs.gameHubShowSystemNames,
+                    isFocused = false,
+                    showFocusRing = false,
+                    onClick = {}
+                )
+            } else {
+                SystemSelectorCard(
+                    collection = draggedCol,
+                    count = countsByCollection[draggedCol.key] ?: 0,
+                    previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[draggedCol.key] else null,
+                    themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
+                    themeBgUri = null,
+                    backdropDim = prefs.gameHubBackdropDim,
+                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                    cornerStyle = prefs.gameHubCornerRadius,
+                    showSystemName = prefs.gameHubShowSystemNames,
+                    isFocused = false,
+                    showFocusRing = false,
+                    compact = viewMode == GameHubViewMode.GRID,
+                    modifier = Modifier.fillMaxSize(),
+                    onClick = {}
+                )
             }
         }
     }

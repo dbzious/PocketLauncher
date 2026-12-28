@@ -61,7 +61,7 @@ internal fun HubThemeColorRow(
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .clip(shape)
-            .background(if (focused) colors.primaryContainer.copy(alpha = 0.45f) else Color.Transparent)
+            .background(if (focused) colors.secondaryContainer else Color.Transparent)
             .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
@@ -69,7 +69,7 @@ internal fun HubThemeColorRow(
             text = stringResource(R.string.pocket_hub_theme_color_title),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
-            color = colors.onSurface
+            color = if (focused) colors.onSecondaryContainer else colors.onSurface
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -155,9 +155,9 @@ internal fun HubActionItemCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
-    val bg = if (focused && !secondaryFocused) colors.primaryContainer else Color.Transparent
-    val fg = if (focused && !secondaryFocused) colors.onPrimaryContainer else colors.onSurface
-    val subFg = if (focused && !secondaryFocused) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
+    val bg = if (focused && !secondaryFocused) colors.secondaryContainer else Color.Transparent
+    val fg = if (focused && !secondaryFocused) colors.onSecondaryContainer else colors.onSurface
+    val subFg = if (focused && !secondaryFocused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
 
     Box(
         modifier = Modifier
@@ -169,7 +169,7 @@ internal fun HubActionItemCard(
             .clickable(onClick = onPrimaryClick)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-            Icon(icon, contentDescription = null, tint = if (focused && !secondaryFocused) colors.onPrimaryContainer else colors.primary, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, tint = if (focused && !secondaryFocused) colors.onSecondaryContainer else colors.primary, modifier = Modifier.size(22.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle.isNotBlank()) {
@@ -207,14 +207,14 @@ internal fun HubSwitchCard(
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .clip(shape)
-            .background(if (focused) colors.primaryContainer else Color.Transparent)
+            .background(if (focused) colors.secondaryContainer else Color.Transparent)
             .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
             .clickable { onToggle(!checked) }
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = if (focused) colors.onPrimaryContainer else colors.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (focused) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant)
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = if (focused) colors.onSecondaryContainer else colors.onSurface)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (focused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant)
             }
             Switch(checked = checked, onCheckedChange = onToggle)
         }
@@ -236,11 +236,11 @@ internal fun HubSegmentedCard(
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .clip(shape)
-            .background(if (focused) colors.primaryContainer.copy(alpha = 0.45f) else Color.Transparent)
+            .background(if (focused) colors.secondaryContainer else Color.Transparent)
             .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = colors.onSurface, modifier = Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = if (focused) colors.onSecondaryContainer else colors.onSurface, modifier = Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 options.forEachIndexed { idx, label ->
                     val sel = idx == selectedIdx
@@ -273,7 +273,7 @@ internal fun HubSliderCard(
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .clip(shape)
-            .background(if (focused) colors.primaryContainer.copy(alpha = 0.45f) else Color.Transparent)
+            .background(if (focused) colors.secondaryContainer else Color.Transparent)
             .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
     ) {
         Column(
@@ -290,7 +290,7 @@ internal fun HubSliderCard(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface,
+                    color = if (focused) colors.onSecondaryContainer else colors.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 Surface(

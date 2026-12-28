@@ -22,7 +22,11 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
-private fun Modifier.verticalFade(canScrollBack: () -> Boolean, canScrollForward: () -> Boolean): Modifier =
+private fun Modifier.verticalFade(
+    canScrollBack: () -> Boolean,
+    canScrollForward: () -> Boolean,
+    topOnly: Boolean = false
+): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         val edge = 24.dp.toPx().coerceAtMost(size.height / 2f)
@@ -30,14 +34,18 @@ private fun Modifier.verticalFade(canScrollBack: () -> Boolean, canScrollForward
             Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, edge),
             size = Size(size.width, edge), blendMode = BlendMode.DstIn
         )
-        if (edge > 0 && canScrollForward()) drawRect(
+        if (!topOnly && edge > 0 && canScrollForward()) drawRect(
             Brush.verticalGradient(listOf(Color.Black, Color.Transparent), size.height - edge, size.height),
             topLeft = Offset(0f, size.height - edge), size = Size(size.width, edge), blendMode = BlendMode.DstIn
         )
     }
 
-fun Modifier.verticalFade(state: ScrollState): Modifier = verticalFade({ state.canScrollBackward }, { state.canScrollForward })
-fun Modifier.verticalFade(state: androidx.compose.foundation.lazy.grid.LazyGridState): Modifier = verticalFade({ state.canScrollBackward }, { state.canScrollForward })
+fun Modifier.verticalFade(state: ScrollState, topOnly: Boolean = false): Modifier =
+    verticalFade({ state.canScrollBackward }, { state.canScrollForward }, topOnly = topOnly)
+fun Modifier.verticalFade(state: LazyListState, topOnly: Boolean = false): Modifier =
+    verticalFade({ state.canScrollBackward }, { state.canScrollForward }, topOnly = topOnly)
+fun Modifier.verticalFade(state: androidx.compose.foundation.lazy.grid.LazyGridState, topOnly: Boolean = false): Modifier =
+    verticalFade({ state.canScrollBackward }, { state.canScrollForward }, topOnly = topOnly)
 fun Modifier.horizontalFade(state: ScrollState, glowColor: Color = Color.Transparent): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()

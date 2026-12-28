@@ -4,7 +4,14 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -14,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -40,10 +48,14 @@ fun GameHubWindowBackdrop(
     val animationsEnabled = LocalAnimationsEnabled.current
     val hubSurfaceColor = pocketHubColorScheme(prefs).surface
     val themeAssets by EsDeThemeLoader.activeAssets.collectAsState()
+    val libraryState by GameLibraryRepository.state.collectAsState()
+    val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val focusedCollectionKey by GameLibraryRepository.focusedCollectionKey.collectAsState()
     val activeHost by GameLibraryRepository.activeHostScreen.collectAsState()
     val selectedGame by GameLibraryRepository.selectedGame.collectAsState()
     val companionBackdropUri by GameLibraryRepository.companionBackdropUri.collectAsState()
+    val hubSettingsBlurFracState = remember(screenKey) { GameLibraryRepository.hubSettingsBlurFractionState(screenKey) }
+    val hubModalDimFracState = remember(screenKey) { GameLibraryRepository.hubModalDimFractionState(screenKey) }
     val liveBackdropAlphaState = remember(screenKey) { GameLibraryRepository.liveBackdropAlphaState(screenKey) }
     val isCompanion = (prefs.isDualScreenActive() && prefs.gameHubPreferredHostScreen != screenKey) ||
         (activeHost != null && activeHost != screenKey)
@@ -62,10 +74,35 @@ fun GameHubWindowBackdrop(
             else -> focusedCollectionKey
         }
     }
+    val focusedSystemGameArtUri = remember(
+        isCompanion,
+        prefs.gameHubUseGameArtBackdrop,
+        prefs.gameHubSystemFeaturedGames,
+        focusedSysId,
+        libraryState.games,
+        hiddenGameIds
+    ) {
+        if (isCompanion || !prefs.gameHubUseGameArtBackdrop) return@remember null
+        val visible = libraryState.games.filter { it.id !in hiddenGameIds }
+        val pool = when (focusedSysId) {
+            null, "all" -> visible
+            "favorites" -> visible.filter { it.isFavorite }
+            "recents" -> GameHubNavigation.recentGames(visible)
+            else -> visible.filter { it.systemId == focusedSysId }
+        }
+        val featuredId = focusedSysId?.let { prefs.gameHubSystemFeaturedGames[it] }
+        val featured = featuredId?.let { id -> pool.firstOrNull { it.id == id } }
+        val pick = featured?.takeIf { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() || !it.coverUri.isNullOrBlank() }
+            ?: pool.firstOrNull { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() }
+            ?: pool.firstOrNull { !it.coverUri.isNullOrBlank() }
+        pick?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri }
+    }
     val bgUri = remember(
         isCompanion,
         companionArtUri,
         prefs.gameHubUseLauncherWallpaper,
+        prefs.gameHubUseGameArtBackdrop,
+        focusedSystemGameArtUri,
         prefs.gameHubThemeUseBackgrounds,
         prefs.gameHubThemeBgVariant,
         focusedSysId,
@@ -74,6 +111,7 @@ fun GameHubWindowBackdrop(
         when {
             isCompanion -> companionArtUri
             prefs.gameHubUseLauncherWallpaper -> null
+            prefs.gameHubUseGameArtBackdrop -> focusedSystemGameArtUri
             !prefs.gameHubThemeUseBackgrounds -> null
             else -> themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, focusedSysId)
         }
@@ -97,9 +135,19 @@ fun GameHubWindowBackdrop(
             label = "hubWindowBgCrossfade"
         ) { targetUri ->
             if (!targetUri.isNullOrBlank()) {
-                val blurDp = if (isCompanion) prefs.gameHubCompanionBlurDp else prefs.gameHubBackdropBlurDp
-                val applyBlur = blurDp > 0
-                Box(modifier = Modifier.fillMaxSize()) {
+                val baseBlurDp = (if (isCompanion) prefs.gameHubCompanionBlurDp else prefs.gameHubBackdropBlurDp).toFloat()
+                val hubBlurFrac = hubSettingsBlurFracState.floatValue
+                val blurDp = if (hubBlurFrac > 0.01f) maxOf(baseBlurDp, 14f * hubBlurFrac) else baseBlurDp
+                val applyBlur = blurDp > 0.2f
+                val frameModifier = if (isCompanion) {
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                } else {
+                    Modifier.fillMaxSize()
+                }
+                Box(modifier = frameModifier) {
                     RemoteOrLocalImage(
                         uriString = targetUri,
                         contentDescription = null,
@@ -131,6 +179,16 @@ fun GameHubWindowBackdrop(
                     }
                 }
             }
+        }
+        val modalDimFrac = hubModalDimFracState.floatValue
+        if (modalDimFrac > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(Color.Black.copy(alpha = 0.52f * modalDimFrac))
+            )
         }
     }
 }

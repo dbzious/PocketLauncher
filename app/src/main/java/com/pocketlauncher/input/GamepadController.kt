@@ -144,7 +144,12 @@ class GamepadDispatcher {
     }
 }
 
-data class GamepadHint(val action: GamepadAction, @StringRes val labelRes: Int, val buttonOverride: GamepadButton? = null)
+data class GamepadHint(
+    val action: GamepadAction,
+    @StringRes val labelRes: Int,
+    val buttonOverride: GamepadButton? = null,
+    val isHoldOverride: Boolean = false
+)
 
 object GamepadInputCapture {
     @Volatile

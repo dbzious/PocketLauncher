@@ -197,6 +197,7 @@ class GameHubFeaturesTest {
                   "Description": "Collect the Morph Ball",
                   "Points": 5,
                   "BadgeName": "11111",
+                  "type": "win_condition",
                   "DateEarned": "2025-02-01 12:00:00",
                   "DateEarnedHardcore": "2025-02-01 12:00:00"
                 },
@@ -222,6 +223,7 @@ class GameHubFeaturesTest {
         assertEquals(5, summary.pointsEarned)
         assertEquals(30, summary.pointsTotal)
         assertTrue(summary.isHardcore)
+        assertTrue(summary.isBeatenOrCompleted)
         assertEquals(2, summary.achievements.size)
         assertTrue(summary.achievements.first().earned)
         assertFalse(summary.achievements.last().earned)
@@ -464,5 +466,293 @@ class GameHubFeaturesTest {
         assertEquals("https://cdn.thegamesdb.net/images/large/boxart/front/4242.jpg", parsed.coverUrl)
         assertEquals("https://cdn.thegamesdb.net/images/large/fanart/4242.jpg", parsed.fanartUrl)
         assertEquals("https://cdn.thegamesdb.net/images/large/clearlogo/4242.png", parsed.marqueeUrl)
+    }
+
+    @Test
+    fun esDeThemeLoader_classifiesCarouselStaticImageAsLogosNotBackgrounds() {
+        val tempTheme = java.nio.file.Files.createTempDirectory("iisu_theme_test").toFile()
+        try {
+            val artworkDir = java.io.File(tempTheme, "_inc/systems/artwork").apply { mkdirs() }
+            java.io.File(artworkDir, "gba.webp").writeBytes(ByteArray(12_000))
+            java.io.File(artworkDir, "snes.webp").writeBytes(ByteArray(12_000))
+            java.io.File(artworkDir, "n64.svg").writeText("<svg/>")
+            java.io.File(artworkDir, "n64dd.svg").writeText("<svg/>")
+            java.io.File(artworkDir, "auto-allgames.webp").writeBytes(ByteArray(12_000))
+            val imagesDir = java.io.File(tempTheme, "_inc/images").apply { mkdirs() }
+            java.io.File(imagesDir, "space.png").writeBytes(ByteArray(256))
+            java.io.File(imagesDir, "fundo_bolinhas.png").writeBytes(ByteArray(12_000))
+            val hiddenShots = java.io.File(tempTheme, ".screenshots").apply { mkdirs() }
+            java.io.File(hiddenShots, "dark-system.jpg").writeBytes(ByteArray(20_000))
+
+            java.io.File(tempTheme, "theme.xml").writeText(
+                """
+                <theme>
+                  <variables>
+                    <spacerImage>./_inc/images/space.png</spacerImage>
+                    <artworkFolder>./_inc/systems/artwork/${'$'}{system.theme}.webp</artworkFolder>
+                  </variables>
+                  <view name="system,gamelist">
+                    <image name="system-background">
+                      <size>1 1</size>
+                      <path>${'$'}{spacerImage}</path>
+                      <tile>true</tile>
+                    </image>
+                  </view>
+                  <view name="system">
+                    <image name="system-background-bolinhas">
+                      <size>1 1</size>
+                      <path>./_inc/images/fundo_bolinhas.png</path>
+                      <tile>true</tile>
+                    </image>
+                    <carousel name="system-carousel">
+                      <staticImage>${'$'}{artworkFolder}</staticImage>
+                    </carousel>
+                  </view>
+                </theme>
+                """.trimIndent()
+            )
+
+            val assets = EsDeThemeLoader.scanLocalThemeDir(tempTheme)
+            assertTrue(assets.systemLogos.containsKey("gba"))
+            assertTrue(assets.systemLogos.containsKey("snes"))
+            assertTrue(assets.systemLogos["n64"]?.endsWith("/n64.svg") == true)
+            assertTrue(assets.systemLogos.containsKey("all"))
+            assertTrue(assets.systemBackgrounds.isEmpty())
+            assertEquals(null, assets.defaultBackgroundUri)
+            assertEquals(null, assets.resolveBackgroundUri(null, "gba"))
+        } finally {
+            tempTheme.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun esDeThemeLoader_parsesColorSchemeBackgroundArtPathVariantsWithoutPollutingSystemBgs() {
+        val tempTheme = java.nio.file.Files.createTempDirectory("canvas_theme_test").toFile()
+        try {
+            val wallpapersDir = java.io.File(tempTheme, "wallpapers").apply { mkdirs() }
+            java.io.File(wallpapersDir, "dark.webp").writeBytes(ByteArray(16_000))
+            java.io.File(wallpapersDir, "snes.webp").writeBytes(ByteArray(16_000))
+            java.io.File(wallpapersDir, "neon.webp").writeBytes(ByteArray(16_000))
+
+            java.io.File(tempTheme, "capabilities.xml").writeText(
+                """
+                <themeCapabilities>
+                  <colorScheme name="dark-capsule"><label>[Capsule] Dark</label></colorScheme>
+                  <colorScheme name="snes-capsule"><label>[Capsule] SNES</label></colorScheme>
+                </themeCapabilities>
+                """.trimIndent()
+            )
+            java.io.File(tempTheme, "colors.xml").writeText(
+                """
+                <theme>
+                  <colorScheme name="dark,dark-capsule">
+                    <variables><backgroundArtPath>./wallpapers/dark</backgroundArtPath></variables>
+                  </colorScheme>
+                  <colorScheme name="snes,snes-capsule">
+                    <variables><backgroundArtPath>./wallpapers/snes</backgroundArtPath></variables>
+                  </colorScheme>
+                  <colorScheme name="neon">
+                    <variables><backgroundArtPath>./wallpapers/neon</backgroundArtPath></variables>
+                  </colorScheme>
+                </theme>
+                """.trimIndent()
+            )
+            java.io.File(tempTheme, "theme.xml").writeText(
+                """
+                <theme>
+                  <include>./colors.xml</include>
+                </theme>
+                """.trimIndent()
+            )
+
+            val assets = EsDeThemeLoader.scanLocalThemeDir(tempTheme)
+            assertEquals(3, assets.backgroundVariants.size)
+            assertEquals(listOf("dark", "snes", "neon"), assets.backgroundVariants.map { it.id })
+            assertEquals("Dark", assets.backgroundVariants[0].displayName)
+            assertEquals("SNES", assets.backgroundVariants[1].displayName)
+            assertEquals("Neon", assets.backgroundVariants[2].displayName)
+            assertTrue(assets.systemBackgrounds.isEmpty())
+            assertTrue(assets.resolveBackgroundUri("neon", "snes")?.endsWith("/neon.webp") == true)
+        } finally {
+            tempTheme.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun familyAlphaComparatorAndInsertionReorder_workDeterministically() {
+        val sample = listOf(GameSystem.PSP, GameSystem.DREAMCAST, GameSystem.SNES, GameSystem.GBA, GameSystem.PSX, GameSystem.MEGADRIVE)
+        val sorted = sample.sortedWith(GameSystem.FAMILY_ALPHA_COMPARATOR)
+        assertEquals(
+            listOf(GameSystem.GBA, GameSystem.SNES, GameSystem.PSX, GameSystem.PSP, GameSystem.DREAMCAST, GameSystem.MEGADRIVE),
+            sorted
+        )
+
+        val list = listOf("A", "B", "C", "D", "E")
+        assertEquals(listOf("A", "C", "D", "B", "E"), com.pocketlauncher.ui.games.GameHubNavigation.reorderByInsertion(list, 1, 3))
+        assertEquals(listOf("A", "D", "B", "C", "E"), com.pocketlauncher.ui.games.GameHubNavigation.reorderByInsertion(list, 3, 1))
+    }
+
+    @Test
+    fun recentGames_cappedAtFifteenAndSortedMostRecentFirst() {
+        val games = (1..20).map { i ->
+            GameEntry(
+                id = "g$i",
+                systemId = GameSystem.GBA.id,
+                title = "Game $i",
+                cleanTitle = "Game $i",
+                romUri = "content://rom/$i",
+                fileName = "game$i.gba",
+                lastPlayedMs = if (i == 20) 0L else i * 1000L
+            )
+        }
+        val recents = com.pocketlauncher.ui.games.GameHubNavigation.recentGames(games)
+        assertEquals(15, recents.size)
+        assertEquals("g19", recents.first().id)
+        assertEquals("g5", recents.last().id)
+        val ids = com.pocketlauncher.ui.games.GameHubNavigation.recentGameIds(games)
+        assertEquals(15, ids.size)
+        assertTrue("g19" in ids)
+        assertFalse("g4" in ids)
+        assertFalse("g20" in ids)
+    }
+
+    @Test
+    fun dynamicSearch_showsRecentsUnderTwoCharsAndFiltersDiacriticsFromTwoChars() {
+        val g1 = GameEntry(
+            id = "pkmn",
+            systemId = GameSystem.GBA.id,
+            title = "Pokémon Emerald",
+            cleanTitle = "Pokémon Emerald",
+            romUri = "content://rom/pkmn",
+            fileName = "pkmn.gba",
+            lastPlayedMs = 5000L
+        )
+        val g2 = GameEntry(
+            id = "mario",
+            systemId = GameSystem.SNES.id,
+            title = "Super Mario World",
+            cleanTitle = "Super Mario World",
+            romUri = "content://rom/mario",
+            fileName = "mario.sfc",
+            lastPlayedMs = 9000L
+        )
+        val g3 = GameEntry(
+            id = "zelda",
+            systemId = GameSystem.N64.id,
+            title = "The Legend of Zelda",
+            cleanTitle = "The Legend of Zelda",
+            romUri = "content://rom/zelda",
+            fileName = "zelda.z64",
+            lastPlayedMs = 0L
+        )
+        val pool = listOf(g1, g2, g3)
+
+        // < 2 chars -> recent games ordered most-recent-first
+        assertEquals(listOf("mario", "pkmn"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "").map { it.id })
+        assertEquals(listOf("mario", "pkmn"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "p").map { it.id })
+
+        // >= 2 chars -> diacritic-insensitive title and system search
+        assertEquals(listOf("pkmn"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "pokemon").map { it.id })
+        assertEquals(listOf("mario"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "snes").map { it.id })
+        assertEquals(listOf("zelda"), com.pocketlauncher.ui.games.GameHubNavigation.searchGames(pool, "ze").map { it.id })
+    }
+
+    @Test
+    fun retroAchievementsSummary_completedFlagReflectsBeatenOrMastered() {
+        val beaten = RetroAchievementsSummary(
+            gameId = 1, title = "G1", iconUrl = null, numAwarded = 5, numAwardedHardcore = 5,
+            numTotal = 10, pointsEarned = 50, pointsTotal = 100, completionPercent = 50, highestAwardKind = "beaten"
+        )
+        val mastered = RetroAchievementsSummary(
+            gameId = 2, title = "G2", iconUrl = null, numAwarded = 10, numAwardedHardcore = 10,
+            numTotal = 10, pointsEarned = 100, pointsTotal = 100, completionPercent = 100, highestAwardKind = "mastered"
+        )
+        val inProgress = RetroAchievementsSummary(
+            gameId = 3, title = "G3", iconUrl = null, numAwarded = 3, numAwardedHardcore = 0,
+            numTotal = 10, pointsEarned = 30, pointsTotal = 100, completionPercent = 30, highestAwardKind = null
+        )
+        assertTrue(beaten.isBeatenOrCompleted)
+        assertTrue(mastered.isBeatenOrCompleted)
+        assertFalse(inProgress.isBeatenOrCompleted)
+    }
+
+    @Test
+    fun alphabeticalBucketAndJumpIndex_normalizeDiacriticsAndLandOnFirstOfBucket() {
+        assertEquals('E', com.pocketlauncher.ui.games.GameHubNavigation.alphabeticalBucket("Élite Beat Agents"))
+        assertEquals('P', com.pocketlauncher.ui.games.GameHubNavigation.alphabeticalBucket("pokémon Emerald"))
+        assertEquals('#', com.pocketlauncher.ui.games.GameHubNavigation.alphabeticalBucket("007 GoldenEye"))
+        assertEquals('#', com.pocketlauncher.ui.games.GameHubNavigation.alphabeticalBucket("  "))
+
+        val games = listOf(
+            "007 Nightfire",
+            "Advance Wars",
+            "Aladdin",
+            "Élite",
+            "Metroid Fusion",
+            "Metroid Zero Mission",
+            "Pokémon Emerald",
+            "Zelda Minish Cap"
+        ).mapIndexed { i, t ->
+            GameEntry(
+                id = "g$i",
+                systemId = GameSystem.GBA.id,
+                title = t,
+                cleanTitle = t,
+                romUri = "content://rom/$i",
+                fileName = "g$i.gba"
+            )
+        }
+
+        // Forward jumps land on first game of the next distinct letter
+        assertEquals(1, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 0, forward = true)) // # -> A
+        assertEquals(3, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 1, forward = true)) // A -> E
+        assertEquals(4, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 3, forward = true)) // E -> M
+        assertEquals(6, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 4, forward = true)) // M -> P
+        assertEquals(7, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 6, forward = true)) // P -> Z
+        assertEquals(7, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 7, forward = true)) // Z -> Z
+
+        // Backward jumps land on first game of current letter (if mid-letter), else first game of previous letter
+        assertEquals(4, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 5, forward = false)) // 2nd M -> 1st M
+        assertEquals(3, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 4, forward = false)) // 1st M -> E
+        assertEquals(1, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 3, forward = false)) // E -> 1st A
+        assertEquals(0, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 1, forward = false)) // 1st A -> #
+        assertEquals(0, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 0, forward = false)) // # -> #
+
+        // ZL/ZR edge jumps
+        assertEquals(0, com.pocketlauncher.ui.games.GameHubNavigation.jumpToEdgeIndex(games.size, toEnd = false))
+        assertEquals(7, com.pocketlauncher.ui.games.GameHubNavigation.jumpToEdgeIndex(games.size, toEnd = true))
+        assertEquals(0, com.pocketlauncher.ui.games.GameHubNavigation.jumpToEdgeIndex(0, toEnd = true))
+    }
+
+    @Test
+    fun collectSlideshowUris_placesFeaturedGameArtworkFirstWithoutDuplicates() {
+        val g1 = GameEntry(
+            id = "snes_1",
+            systemId = "snes",
+            title = "Chrono Trigger",
+            cleanTitle = "Chrono Trigger",
+            romUri = "content://rom/1",
+            fileName = "ct.sfc",
+            screenshotUri = "file:///shot1.png",
+            fanartUri = "file:///fan1.png"
+        )
+        val g2 = GameEntry(
+            id = "snes_2",
+            systemId = "snes",
+            title = "Super Metroid",
+            cleanTitle = "Super Metroid",
+            romUri = "content://rom/2",
+            fileName = "sm.sfc",
+            screenshotUri = "file:///shot2.png",
+            fanartUri = "file:///fan2.png"
+        )
+        val uris = GameLibraryUtils.collectSlideshowUris(
+            games = listOf(g1, g2),
+            featuredGameId = "snes_2"
+        )
+        assertEquals("file:///fan2.png", uris.first())
+        assertEquals(uris.distinct(), uris)
+        assertTrue(uris.contains("file:///shot1.png"))
+        assertTrue(uris.contains("file:///shot2.png"))
     }
 }

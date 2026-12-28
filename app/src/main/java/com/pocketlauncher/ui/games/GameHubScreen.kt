@@ -11,6 +11,11 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -83,6 +88,8 @@ fun GameHubScreen(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
+    val isDualScreenActive = isDualScreenActive ||
+        (secondaryDisplayId != null && prefs.deviceType == com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE)
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val libraryState by GameLibraryRepository.state.collectAsState()
@@ -120,7 +127,13 @@ fun GameHubScreen(
     }
     var systemGridColumns by remember { mutableIntStateOf(3) }
     var searchQuery by remember { mutableStateOf("") }
+    var alphaJumpLetter by remember { mutableStateOf<Char?>(null) }
+    var alphaJumpTick by remember { mutableIntStateOf(0) }
+    var showSearchOverlay by remember { mutableStateOf(false) }
+    var searchFocusedGame by remember { mutableStateOf<GameEntry?>(null) }
     var optionsGameId by remember { mutableStateOf<String?>(null) }
+    var contextMenuTarget by remember { mutableStateOf<Pair<GameHubCollection, androidx.compose.ui.unit.IntRect?>?>(null) }
+    val collectionBoundsMap = remember { mutableMapOf<String, androidx.compose.ui.unit.IntRect>() }
     var showHubSettings by remember { mutableStateOf(false) }
     var settingsActionHandler by remember { mutableStateOf<((GamepadAction) -> Boolean)?>(null) }
     var showTour by remember(prefs.gameHubTourCompleted) {
@@ -134,20 +147,42 @@ fun GameHubScreen(
             g.id !in hiddenGameIds && (prefs.gameHubShowAndroidGames || g.systemId != GameSystem.ANDROID.id)
         }
     }
+    val recentGameIds = remember(visibleGames) {
+        GameHubNavigation.recentGameIds(visibleGames)
+    }
 
-    val collections = remember(visibleGames, customCollections, prefs.gameHubShowEmptySystems, prefs.gameHubShowAndroidGames) {
+    val collections = remember(
+        visibleGames,
+        customCollections,
+        prefs.gameHubShowEmptySystems,
+        prefs.gameHubShowAndroidGames,
+        prefs.gameHubHiddenSystems,
+        prefs.gameHubCustomSystemOrder
+    ) {
         val counts = visibleGames.groupingBy { it.systemId }.eachCount()
-        buildList {
+        val defaultOrdered = buildList {
             add(GameHubCollection.All)
             add(GameHubCollection.Favorites)
             add(GameHubCollection.Recents)
             customCollections.forEach { add(GameHubCollection.Custom(it)) }
-            GameSystem.entries.forEach { sys ->
-                if (sys == GameSystem.ANDROID && !prefs.gameHubShowAndroidGames) return@forEach
-                if (prefs.gameHubShowEmptySystems || (counts[sys.id] ?: 0) > 0) {
-                    add(GameHubCollection.System(sys))
+            GameSystem.entries
+                .sortedWith(GameSystem.FAMILY_ALPHA_COMPARATOR)
+                .forEach { sys ->
+                    if (sys == GameSystem.ANDROID && !prefs.gameHubShowAndroidGames) return@forEach
+                    if (prefs.gameHubShowEmptySystems || (counts[sys.id] ?: 0) > 0) {
+                        add(GameHubCollection.System(sys))
+                    }
                 }
-            }
+        }.filter { it is GameHubCollection.All || it.key !in prefs.gameHubHiddenSystems }
+
+        val customOrder = prefs.gameHubCustomSystemOrder
+        if (customOrder.isEmpty()) {
+            defaultOrdered
+        } else {
+            val rank = customOrder.withIndex().associate { (i, key) -> key to i }
+            defaultOrdered.sortedWith(
+                compareBy<GameHubCollection> { rank[it.key] ?: Int.MAX_VALUE }
+            )
         }
     }
 
@@ -238,48 +273,78 @@ fun GameHubScreen(
         }
     }
 
+    val lastOppositeLaunchMsHolder = remember { longArrayOf(0L) }
     val launchGame: (GameEntry, Boolean) -> Unit = { game, onOpposite ->
-        val isSecondary = screenKey == "secondary"
-        val targetDisplayId = if (isDualScreenActive && secondaryDisplayId != null) {
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (!onOpposite && nowMs - lastOppositeLaunchMsHolder[0] < 1500L) {
+            // Ignore stray ACTION_UP / fallback primary launch right after Hold-A opposite-screen launch
+        } else {
             if (onOpposite) {
-                if (isSecondary) primaryDisplayId else secondaryDisplayId
+                lastOppositeLaunchMsHolder[0] = nowMs
+            }
+            val isSecondary = screenKey == "secondary"
+            val targetDisplayId = if (isDualScreenActive && secondaryDisplayId != null) {
+                if (onOpposite) {
+                    if (isSecondary) primaryDisplayId else secondaryDisplayId
+                } else {
+                    if (isSecondary) secondaryDisplayId else primaryDisplayId
+                }
             } else {
-                if (isSecondary) secondaryDisplayId else primaryDisplayId
+                primaryDisplayId
             }
-        } else {
-            primaryDisplayId
-        }
-        val preferredPkg = prefs.gameHubSystemEmulators[game.systemId]
-        val raCore = prefs.gameHubRetroArchCores[game.systemId]
-        val result = EmulatorCatalog.launchGame(
-            context = context,
-            game = game,
-            preferredSystemEmulatorPkg = preferredPkg,
-            retroArchCoreFileName = raCore,
-            targetDisplayId = targetDisplayId
-        )
-        if (result.isFailure) {
-            val isNoEmulator = result.exceptionOrNull()?.message == "NO_EMULATOR"
-            Toast.makeText(
-                context,
-                context.getString(
-                    if (isNoEmulator) R.string.game_hub_no_emulator_toast
-                    else R.string.game_hub_launch_failed
-                ),
-                Toast.LENGTH_SHORT
-            ).show()
-        } else {
-            if (isDualScreenActive && targetDisplayId == primaryDisplayId) {
-                GameLibraryRepository.onGameLaunchedOnTop(game, prefs.gameHubAutoDimBottomOnLaunch)
-            }
-            if (prefs.hapticEnabled) {
-                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            val preferredPkg = prefs.gameHubSystemEmulators[game.systemId]
+            val raCore = prefs.gameHubRetroArchCores[game.systemId]
+            scope.launch {
+                kotlinx.coroutines.yield()
+                val result = EmulatorCatalog.launchGame(
+                    context = context,
+                    game = game,
+                    preferredSystemEmulatorPkg = preferredPkg,
+                    retroArchCoreFileName = raCore,
+                    targetDisplayId = targetDisplayId
+                )
+                if (result.isFailure) {
+                    val isNoEmulator = result.exceptionOrNull()?.message == "NO_EMULATOR"
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            if (isNoEmulator) R.string.game_hub_no_emulator_toast
+                            else R.string.game_hub_launch_failed
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    if (isDualScreenActive && targetDisplayId == primaryDisplayId) {
+                        GameLibraryRepository.onGameLaunchedOnTop(game, prefs.gameHubAutoDimBottomOnLaunch)
+                    }
+                    if (prefs.hapticEnabled) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    }
+                }
             }
         }
     }
 
-    BackHandler(enabled = isActivePage) {
+    val modalGamepadStack = remember { HubModalGamepadStack() }
+
+    DisposableEffect(screenKey, showHubSettings) {
+        GameLibraryRepository.setHubSettingsOpen(screenKey, showHubSettings)
+        onDispose {
+            GameLibraryRepository.setHubSettingsOpen(screenKey, false)
+        }
+    }
+
+    BackHandler(
+        enabled = isActivePage && (
+            modalGamepadStack.hasActiveModal ||
+                showTour ||
+                showHubSettings ||
+                optionsGameId != null ||
+                currentStep == GameHubStep.GAMES
+            )
+    ) {
         when {
+            modalGamepadStack.hasActiveModal -> modalGamepadStack.dispatch(GamepadAction.BACK)
             showTour -> {
                 showTour = false
                 LauncherSettings.setGameHubTourCompleted(context, true)
@@ -288,37 +353,175 @@ fun GameHubScreen(
             optionsGameId != null -> optionsGameId = null
             currentStep == GameHubStep.GAMES && searchQuery.isNotEmpty() -> searchQuery = ""
             currentStep == GameHubStep.GAMES -> currentStep = GameHubStep.SYSTEMS
-            else -> onClose()
+        }
+    }
+
+    fun jumpToListEdge(toEnd: Boolean) {
+        if (currentStep == GameHubStep.SYSTEMS) {
+            if (collections.isNotEmpty()) {
+                val target = GameHubNavigation.jumpToEdgeIndex(collections.size, toEnd)
+                if (target != activeCollectionIndex) {
+                    activeCollectionIndex = target
+                    focusedGameIndex = 0
+                    if (prefs.hapticEnabled) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                }
+            }
+        } else {
+            if (filteredGames.isNotEmpty()) {
+                val target = GameHubNavigation.jumpToEdgeIndex(filteredGames.size, toEnd)
+                if (target != focusedGameIndex) {
+                    focusedGameIndex = target
+                    if (prefs.hapticEnabled) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                }
+            }
+        }
+    }
+
+    val startHoldJobHolder = remember { arrayOf<kotlinx.coroutines.Job?>(null) }
+    val startHoldTriggeredHolder = remember { booleanArrayOf(false) }
+    val aHoldJobHolder = remember { arrayOf<kotlinx.coroutines.Job?>(null) }
+    val aHoldTriggeredHolder = remember { booleanArrayOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            startHoldJobHolder[0]?.cancel()
+            startHoldJobHolder[0] = null
+            aHoldJobHolder[0]?.cancel()
+            aHoldJobHolder[0] = null
         }
     }
 
     SideEffect {
         if (isActivePage && gamepadDispatcher != null) {
             gamepadDispatcher.rawKeyHandler = { event ->
+                val modalOpen = modalGamepadStack.hasActiveModal || showTour || showHubSettings || optionsGameId != null || contextMenuTarget != null
+                val canHandleStart = !showTour && !showHubSettings && optionsGameId == null && contextMenuTarget == null &&
+                    (!modalGamepadStack.hasActiveModal || showSearchOverlay)
+                val canHandleGameHoldA = isDualScreenActive && !showTour && !showHubSettings && optionsGameId == null && contextMenuTarget == null &&
+                    ((!modalGamepadStack.hasActiveModal && currentStep == GameHubStep.GAMES && filteredGames.isNotEmpty()) ||
+                        (showSearchOverlay && searchFocusedGame != null))
                 when {
-                    !showTour && isDualScreenActive && event.keyCode == KeyEvent.KEYCODE_BUTTON_Y -> {
+                    (isDualScreenActive || !modalOpen) && event.keyCode == KeyEvent.KEYCODE_BUTTON_Y -> {
                         if (event.action == KeyEvent.ACTION_UP) {
-                            optionsGameId = null
-                            showHubSettings = false
-                            GameLibraryRepository.requestSwapToOpposite(
-                                currentScreenKey = screenKey,
-                                stepName = currentStep.name,
-                                collectionKey = activeCollection.key,
-                                gameId = filteredGames.getOrNull(safeGameIndex)?.id
-                            )
-                            onRequestFocusOppositeDisplay()
+                            if (isDualScreenActive) {
+                                GameLibraryRepository.requestSwapToOpposite(
+                                    currentScreenKey = screenKey,
+                                    stepName = currentStep.name,
+                                    collectionKey = activeCollection.key,
+                                    gameId = if (showSearchOverlay) searchFocusedGame?.id else filteredGames.getOrNull(safeGameIndex)?.id
+                                )
+                            } else if (currentStep == GameHubStep.SYSTEMS) {
+                                val nextMode = GameHubNavigation.nextViewMode(systemViewMode)
+                                LauncherSettings.setGameHubSystemViewMode(context, nextMode.name)
+                            } else {
+                                filteredGames.getOrNull(safeGameIndex)?.let {
+                                    GameLibraryRepository.toggleFavorite(context, it.id)
+                                }
+                            }
                         }
                         true
                     }
-                    !showTour && !showHubSettings && event.keyCode == KeyEvent.KEYCODE_BUTTON_START -> {
+                    !modalOpen && event.keyCode == KeyEvent.KEYCODE_BUTTON_L2 -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            jumpToListEdge(toEnd = false)
+                        }
+                        true
+                    }
+                    !modalOpen && event.keyCode == KeyEvent.KEYCODE_BUTTON_R2 -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            jumpToListEdge(toEnd = true)
+                        }
+                        true
+                    }
+                    !showTour && !showHubSettings && event.keyCode == KeyEvent.KEYCODE_BUTTON_X -> {
                         if (event.action == KeyEvent.ACTION_UP) {
-                            if (optionsGameId != null) {
-                                optionsGameId = null
-                            } else if (currentStep == GameHubStep.GAMES) {
-                                filteredGames.getOrNull(safeGameIndex)?.let { optionsGameId = it.id }
-                            } else {
-                                showHubSettings = true
+                            optionsGameId = null
+                            contextMenuTarget = null
+                            showSearchOverlay = true
+                        }
+                        true
+                    }
+                    event.keyCode == KeyEvent.KEYCODE_BUTTON_START && (optionsGameId != null || contextMenuTarget != null) -> {
+                        if (event.action == KeyEvent.ACTION_UP) {
+                            optionsGameId = null
+                            contextMenuTarget = null
+                        }
+                        true
+                    }
+                    (canHandleStart || startHoldTriggeredHolder[0] || startHoldJobHolder[0] != null) && event.keyCode == KeyEvent.KEYCODE_BUTTON_START -> {
+                        when (event.action) {
+                            KeyEvent.ACTION_DOWN -> {
+                                if (event.repeatCount == 0) {
+                                    startHoldTriggeredHolder[0] = false
+                                    startHoldJobHolder[0]?.cancel()
+                                    startHoldJobHolder[0] = scope.launch {
+                                        kotlinx.coroutines.delay(380L)
+                                        startHoldTriggeredHolder[0] = true
+                                        if (prefs.hapticEnabled) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        }
+                                        showSearchOverlay = false
+                                        showHubSettings = true
+                                    }
+                                }
                             }
+                            KeyEvent.ACTION_UP -> {
+                                startHoldJobHolder[0]?.cancel()
+                                startHoldJobHolder[0] = null
+                                if (!startHoldTriggeredHolder[0]) {
+                                    when {
+                                        showSearchOverlay -> searchFocusedGame?.let { optionsGameId = it.id }
+                                        currentStep == GameHubStep.GAMES -> filteredGames.getOrNull(safeGameIndex)?.let { optionsGameId = it.id }
+                                        collections.isNotEmpty() -> contextMenuTarget = activeCollection to collectionBoundsMap[activeCollection.key]
+                                    }
+                                }
+                                startHoldTriggeredHolder[0] = false
+                            }
+                        }
+                        true
+                    }
+                    (canHandleGameHoldA || aHoldTriggeredHolder[0] || aHoldJobHolder[0] != null) && GamepadButton.A.matchesKeyCode(event.keyCode) -> {
+                        when (event.action) {
+                            KeyEvent.ACTION_DOWN -> {
+                                if (event.repeatCount == 0) {
+                                    aHoldTriggeredHolder[0] = false
+                                    aHoldJobHolder[0]?.cancel()
+                                    aHoldJobHolder[0] = scope.launch {
+                                        kotlinx.coroutines.delay(380L)
+                                        aHoldTriggeredHolder[0] = true
+                                        if (prefs.hapticEnabled) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        }
+                                        val targetGame = if (showSearchOverlay) searchFocusedGame else filteredGames.getOrNull(safeGameIndex)
+                                        if (targetGame != null) {
+                                            launchGame(targetGame, true)
+                                            if (showSearchOverlay) showSearchOverlay = false
+                                        }
+                                    }
+                                }
+                            }
+                            KeyEvent.ACTION_UP -> {
+                                aHoldJobHolder[0]?.cancel()
+                                aHoldJobHolder[0] = null
+                                if (!aHoldTriggeredHolder[0]) {
+                                    val targetGame = if (showSearchOverlay) searchFocusedGame else filteredGames.getOrNull(safeGameIndex)
+                                    if (targetGame != null) {
+                                        launchGame(targetGame, false)
+                                        if (showSearchOverlay) showSearchOverlay = false
+                                    }
+                                }
+                                aHoldTriggeredHolder[0] = false
+                            }
+                        }
+                        true
+                    }
+                    !showTour && GamepadButton.A.matchesKeyCode(event.keyCode) -> {
+                        if (event.action == KeyEvent.ACTION_UP) {
+                            gamepadDispatcher.handler?.invoke(GamepadAction.ACTIVATE_PRIMARY)
                         }
                         true
                     }
@@ -326,7 +529,7 @@ fun GameHubScreen(
                 }
             }
 
-            gamepadDispatcher.hints = when {
+            gamepadDispatcher.hints = modalGamepadStack.topHints ?: when {
                 showTour -> listOf(
                     GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
                     GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
@@ -336,31 +539,36 @@ fun GameHubScreen(
                     GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
                     GamepadHint(GamepadAction.PREV_PAGE, R.string.game_hub_settings_tab_hint),
                     GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
-                    GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back)
-                )
-                optionsGameId != null -> listOf(
-                    GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
-                    GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
-                    GamepadHint(GamepadAction.CONTEXT_MENU, R.string.game_hub_favorite_toggle),
-                    GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back)
+                    GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
                 )
                 currentStep == GameHubStep.SYSTEMS -> listOf(
                     GamepadHint(GamepadAction.DPAD_LEFT, R.string.gamepad_hint_navigate),
                     GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
+                    GamepadHint(GamepadAction.PREV_PAGE, R.string.gamepad_hint_launcher),
                     GamepadHint(
                         GamepadAction.CONTEXT_MENU,
                         if (isDualScreenActive) R.string.pocket_hub_swap_screens_hint else R.string.game_hub_view_mode_hint,
                         buttonOverride = GamepadButton.Y
                     ),
-                    GamepadHint(GamepadAction.TOGGLE_SETTINGS, R.string.game_hub_settings_hint, buttonOverride = GamepadButton.START),
-                    GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back)
+                    GamepadHint(GamepadAction.ACTIVATE_OPPOSITE, R.string.pocket_hub_search_hint, buttonOverride = GamepadButton.X),
+                    GamepadHint(GamepadAction.TOGGLE_SETTINGS, R.string.game_hub_options_hint, buttonOverride = GamepadButton.START),
+                    GamepadHint(GamepadAction.TOGGLE_SETTINGS, R.string.game_hub_settings_hint, buttonOverride = GamepadButton.START, isHoldOverride = true),
+                    GamepadHint(GamepadAction.FIRST_PAGE, R.string.pocket_hub_jump_top_hint, buttonOverride = GamepadButton.L2),
+                    GamepadHint(GamepadAction.LAST_PAGE, R.string.pocket_hub_jump_bottom_hint, buttonOverride = GamepadButton.R2)
                 )
                 else -> buildList {
                     add(GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate))
                     if (filteredGames.isNotEmpty()) {
                         add(GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.game_hub_play))
                         if (isDualScreenActive) {
-                            add(GamepadHint(GamepadAction.ACTIVATE_OPPOSITE, R.string.gamepad_hint_opposite))
+                            add(
+                                GamepadHint(
+                                    GamepadAction.ACTIVATE_OPPOSITE,
+                                    R.string.gamepad_hint_opposite,
+                                    buttonOverride = GamepadButton.A,
+                                    isHoldOverride = true
+                                )
+                            )
                         }
                         add(
                             GamepadHint(
@@ -371,6 +579,10 @@ fun GameHubScreen(
                         )
                         add(GamepadHint(GamepadAction.TOGGLE_SETTINGS, R.string.game_hub_options_hint, buttonOverride = GamepadButton.START))
                     }
+                    add(GamepadHint(GamepadAction.TOGGLE_SETTINGS, R.string.game_hub_settings_hint, buttonOverride = GamepadButton.START, isHoldOverride = true))
+                    add(GamepadHint(GamepadAction.ACTIVATE_OPPOSITE, R.string.pocket_hub_search_hint, buttonOverride = GamepadButton.X))
+                    add(GamepadHint(GamepadAction.FIRST_PAGE, R.string.pocket_hub_jump_top_hint, buttonOverride = GamepadButton.L2))
+                    add(GamepadHint(GamepadAction.LAST_PAGE, R.string.pocket_hub_jump_bottom_hint, buttonOverride = GamepadButton.R2))
                     add(GamepadHint(GamepadAction.PREV_PAGE, R.string.game_hub_switch_system_hint))
                     add(GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back))
                 }
@@ -378,6 +590,7 @@ fun GameHubScreen(
 
             gamepadDispatcher.handler = { action ->
                 when {
+                    modalGamepadStack.hasActiveModal -> modalGamepadStack.dispatch(action)
                     showTour -> {
                         if (action == GamepadAction.BACK) {
                             showTour = false
@@ -393,23 +606,31 @@ fun GameHubScreen(
                             } else false
                         }
                     }
-                    optionsGameId != null -> false
+                    action == GamepadAction.OPPOSITE_SETTINGS || action == GamepadAction.OPPOSITE_DRAWER -> true
                     action == GamepadAction.TOGGLE_SETTINGS -> {
-                        showHubSettings = true
+                        if (currentStep == GameHubStep.GAMES) {
+                            filteredGames.getOrNull(safeGameIndex)?.let { optionsGameId = it.id }
+                        } else if (collections.isNotEmpty()) {
+                            contextMenuTarget = activeCollection to collectionBoundsMap[activeCollection.key]
+                        }
                         true
                     }
                     currentStep == GameHubStep.SYSTEMS -> {
                         when (action) {
-                            GamepadAction.BACK -> {
+                            // PocketHub is a native launcher page; B must NOT dismiss it from Step 1.
+                            GamepadAction.BACK -> true
+                            // L1 returns to the previous launcher page (symmetric with R1 from Home).
+                            GamepadAction.PREV_PAGE -> {
                                 onClose()
                                 true
                             }
-                            GamepadAction.PREV_PAGE -> {
-                                if (safeCollectionIndex == 0) onClose() else switchCollectionDelta(-1)
+                            GamepadAction.NEXT_PAGE -> true
+                            GamepadAction.FIRST_PAGE -> {
+                                jumpToListEdge(toEnd = false)
                                 true
                             }
-                            GamepadAction.NEXT_PAGE -> {
-                                switchCollectionDelta(1)
+                            GamepadAction.LAST_PAGE -> {
+                                jumpToListEdge(toEnd = true)
                                 true
                             }
                             GamepadAction.CONTEXT_MENU -> {
@@ -502,6 +723,14 @@ fun GameHubScreen(
                                 switchCollectionDelta(1)
                                 true
                             }
+                            GamepadAction.FIRST_PAGE -> {
+                                jumpToListEdge(toEnd = false)
+                                true
+                            }
+                            GamepadAction.LAST_PAGE -> {
+                                jumpToListEdge(toEnd = true)
+                                true
+                            }
                             GamepadAction.DPAD_UP -> {
                                 if (filteredGames.isNotEmpty()) {
                                     focusedGameIndex = (focusedGameIndex - 1).coerceAtLeast(0)
@@ -516,13 +745,25 @@ fun GameHubScreen(
                             }
                             GamepadAction.DPAD_LEFT -> {
                                 if (filteredGames.isNotEmpty()) {
-                                    focusedGameIndex = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = false)
+                                    val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = false)
+                                    if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    }
+                                    focusedGameIndex = nextIdx
+                                    alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                    alphaJumpTick++
                                 }
                                 true
                             }
                             GamepadAction.DPAD_RIGHT -> {
                                 if (filteredGames.isNotEmpty()) {
-                                    focusedGameIndex = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = true)
+                                    val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = true)
+                                    if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    }
+                                    focusedGameIndex = nextIdx
+                                    alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                    alphaJumpTick++
                                 }
                                 true
                             }
@@ -559,8 +800,80 @@ fun GameHubScreen(
         }
     }
 
-    val animationsEnabled = LocalAnimationsEnabled.current
+    val systemCarouselState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val systemGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val systemListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val lastSystemScrollIndex = remember { intArrayOf(-1) }
+    val lastSystemScrollViewMode = remember { arrayOf<GameHubViewMode?>(null) }
 
+    val animationsEnabled = LocalAnimationsEnabled.current
+    var hubSettingsPullFraction by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(showHubSettings) {
+        if (!showHubSettings) hubSettingsPullFraction = 0f
+    }
+    LaunchedEffect(currentStep, modalGamepadStack.hasActiveModal, showHubSettings, showSearchOverlay, optionsGameId) {
+        if (currentStep != GameHubStep.GAMES || modalGamepadStack.hasActiveModal || showHubSettings || showSearchOverlay || optionsGameId != null) {
+            alphaJumpLetter = null
+        }
+    }
+
+    LaunchedEffect(isActivePage) {
+        if (!isActivePage) {
+            startHoldJobHolder[0]?.cancel()
+            startHoldJobHolder[0] = null
+            aHoldJobHolder[0]?.cancel()
+            aHoldJobHolder[0] = null
+            showSearchOverlay = false
+            optionsGameId = null
+            contextMenuTarget = null
+            showHubSettings = false
+        }
+    }
+
+    val hubSettingsOpenAnim by animateFloatAsState(
+        targetValue = if (showHubSettings) 1f else 0f,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultEffectsSpec() else androidx.compose.animation.core.tween(0),
+        label = "hubSettingsOpenAnim"
+    )
+    val hubModalOpenAnim by animateFloatAsState(
+        targetValue = if (modalGamepadStack.hasBackdropModal) 1f else 0f,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else androidx.compose.animation.core.tween(0),
+        label = "hubModalOpenAnim"
+    )
+    val contextMenuBlurAnim by animateFloatAsState(
+        targetValue = if (contextMenuTarget != null) 1f else 0f,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultEffectsSpec() else androidx.compose.animation.core.tween(0),
+        label = "hubContextMenuBlurAnim"
+    )
+    val effectiveHubBlurFrac = maxOf(
+        hubSettingsOpenAnim * (1f - hubSettingsPullFraction.coerceIn(0f, 1f)),
+        hubModalOpenAnim * 0.78f
+    ).coerceIn(0f, 1f)
+    val effectiveBackdropBlurFrac = maxOf(
+        effectiveHubBlurFrac,
+        contextMenuBlurAnim * 0.55f
+    ).coerceIn(0f, 1f)
+    SideEffect {
+        val activeScale = if (isActivePage) 1f else 0f
+        GameLibraryRepository.setHubSettingsBlurFraction(screenKey, effectiveBackdropBlurFrac * activeScale)
+        GameLibraryRepository.setHubModalDimFraction(screenKey, hubModalOpenAnim * activeScale)
+    }
+    DisposableEffect(screenKey) {
+        onDispose {
+            GameLibraryRepository.setHubSettingsBlurFraction(screenKey, 0f)
+            GameLibraryRepository.setHubModalDimFraction(screenKey, 0f)
+        }
+    }
+    val hubSettingsBlurDp = (14f * effectiveHubBlurFrac).dp
+    val gamesStepProgress by animateFloatAsState(
+        targetValue = if (currentStep == GameHubStep.GAMES) 1f else 0f,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else androidx.compose.animation.core.tween(0),
+        label = "hubGamesStepProgress"
+    )
+
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalHubModalGamepadStack provides modalGamepadStack
+    ) {
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = androidx.compose.ui.graphics.Color.Transparent
@@ -569,105 +882,122 @@ fun GameHubScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             val motionScheme = MaterialTheme.motionScheme
-            AnimatedContent(
-                targetState = currentStep,
-                modifier = Modifier.fillMaxSize(),
-                transitionSpec = {
-                    if (!animationsEnabled) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        val goingForward = targetState == GameHubStep.GAMES
-                        val spatial = motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-                        val scaleSpec = motionScheme.defaultSpatialSpec<Float>()
-                        val effects = motionScheme.fastEffectsSpec<Float>()
-                        val enter = slideInHorizontally(
-                            animationSpec = spatial,
-                            initialOffsetX = { if (goingForward) (it * 0.14f).toInt() else -(it * 0.14f).toInt() }
-                        ) + scaleIn(
-                            animationSpec = scaleSpec,
-                            initialScale = if (goingForward) 0.96f else 1.03f
-                        ) + fadeIn(effects)
-                        val exit = slideOutHorizontally(
+            // Main Hub content (blurred 40% when PocketHub Settings drawer is open)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (hubSettingsBlurDp > 0.2.dp) {
+                            Modifier.blur(hubSettingsBlurDp, BlurredEdgeTreatment.Rectangle)
+                        } else Modifier
+                    )
+            ) {
+                // Keep GameHubSystemSelector mounted so its LazyGridState / LazyListState
+                // NEVER disposes or re-scrolls when returning from Step 2 (Games) to Step 1 (Systems).
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = (1f - gamesStepProgress).coerceIn(0f, 1f)
+                        }
+                ) {
+                    GameHubSystemSelector(
+                        collections = collections,
+                        allGames = visibleGames,
+                        selectedIndex = safeCollectionIndex,
+                        viewMode = systemViewMode,
+                        prefs = prefs,
+                        isScanning = libraryState.isScanning,
+                        usingGamepad = gamepadDispatcher?.usingGamepad == true,
+                        bottomContentPadding = gamepadHintBottomInset,
+                        carouselState = systemCarouselState,
+                        gridState = systemGridState,
+                        listState = systemListState,
+                        lastScrollIndexHolder = lastSystemScrollIndex,
+                        lastScrollViewModeHolder = lastSystemScrollViewMode,
+                        onViewModeChange = { mode ->
+                            LauncherSettings.setGameHubSystemViewMode(context, mode.name)
+                        },
+                        onGridColumnsChange = { systemGridColumns = it },
+                        onSelectIndex = { idx ->
+                            activeCollectionIndex = idx
+                            focusedGameIndex = 0
+                        },
+                        onOpenCollection = { idx ->
+                            lastSystemScrollIndex[0] = idx
+                            lastSystemScrollViewMode[0] = systemViewMode
+                            activeCollectionIndex = idx
+                            focusedGameIndex = 0
+                            currentStep = GameHubStep.GAMES
+                        },
+                        onOpenSystemContextMenu = { col, bounds -> contextMenuTarget = col to bounds },
+                        onDismissSystemContextMenu = { contextMenuTarget = null },
+                        contextMenuKey = contextMenuTarget?.first?.key,
+                        collectionBoundsMap = collectionBoundsMap,
+                        onOpenSearch = { showSearchOverlay = true },
+                        onRescan = { scope.launch { GameLibraryRepository.rescan(context) } },
+                        onOpenSettings = { showHubSettings = true }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = currentStep == GameHubStep.GAMES,
+                    enter = if (animationsEnabled) {
+                        slideInHorizontally(
+                            animationSpec = motionScheme.defaultSpatialSpec(),
+                            initialOffsetX = { (it * 0.14f).toInt() }
+                        ) + fadeIn(motionScheme.fastEffectsSpec())
+                    } else EnterTransition.None,
+                    exit = if (animationsEnabled) {
+                        slideOutHorizontally(
                             animationSpec = motionScheme.fastSpatialSpec(),
-                            targetOffsetX = { if (goingForward) -(it * 0.08f).toInt() else (it * 0.08f).toInt() }
-                        ) + scaleOut(
-                            animationSpec = motionScheme.fastSpatialSpec(),
-                            targetScale = if (goingForward) 0.97f else 0.96f
-                        ) + fadeOut(effects)
-                        enter togetherWith exit
-                    }
-                },
-                label = "gameHubStepTransition"
-            ) { step ->
-                when (step) {
-                    GameHubStep.SYSTEMS -> {
-                        GameHubSystemSelector(
-                            collections = collections,
-                            allGames = visibleGames,
-                            selectedIndex = safeCollectionIndex,
-                            viewMode = systemViewMode,
-                            prefs = prefs,
-                            isScanning = libraryState.isScanning,
-                            usingGamepad = gamepadDispatcher?.usingGamepad == true,
-                            bottomContentPadding = gamepadHintBottomInset,
-                            onViewModeChange = { mode ->
-                                LauncherSettings.setGameHubSystemViewMode(context, mode.name)
-                            },
-                            onGridColumnsChange = { systemGridColumns = it },
-                            onSelectIndex = { idx ->
-                                activeCollectionIndex = idx
-                                focusedGameIndex = 0
-                            },
-                            onOpenCollection = { idx ->
-                                activeCollectionIndex = idx
-                                focusedGameIndex = 0
-                                currentStep = GameHubStep.GAMES
-                            },
-                            onRescan = { scope.launch { GameLibraryRepository.rescan(context) } },
-                            onOpenSettings = { showHubSettings = true }
-                        )
-                    }
-                    GameHubStep.GAMES -> {
-                        GameHubGameExplorer(
-                            activeCollection = activeCollection,
-                            games = filteredGames,
-                            focusedIndex = safeGameIndex,
-                            searchQuery = searchQuery,
-                            favoritesFirst = prefs.gameHubFavoritesFirst,
-                            prefs = prefs,
-                            isDualScreenActive = isDualScreenActive,
-                            usingGamepad = gamepadDispatcher?.usingGamepad == true,
-                            rightStickY = gamepadDispatcher?.rightStickY ?: 0f,
-                            bottomContentPadding = gamepadHintBottomInset,
-                            canSwitchPrev = safeCollectionIndex > 0,
-                            canSwitchNext = safeCollectionIndex < collections.lastIndex,
-                            onSearchQueryChange = {
-                                searchQuery = it
-                                focusedGameIndex = 0
-                            },
-                            onFavoritesFirstChange = {
-                                LauncherSettings.setGameHubFavoritesFirst(context, it)
-                            },
-                            onSwitchPrevCollection = { switchCollectionDelta(-1) },
-                            onSwitchNextCollection = { switchCollectionDelta(1) },
-                            onFocusGame = { focusedGameIndex = it },
-                            onPlayGame = { launchGame(it, false) },
-                            onOpenGameOptions = { optionsGameId = it.id },
-                            onToggleFavorite = { GameLibraryRepository.toggleFavorite(context, it.id) },
-                            onScrapeGame = { target ->
-                                scope.launch {
-                                    val ok = GameScraper.scrapeGame(context, target)
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(if (ok) R.string.game_hub_scrape_done else R.string.game_hub_scrape_failed),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            },
-                            onBackToSystems = { currentStep = GameHubStep.SYSTEMS },
-                            onOpenSettings = { showHubSettings = true }
-                        )
-                    }
+                            targetOffsetX = { (it * 0.12f).toInt() }
+                        ) + fadeOut(motionScheme.fastEffectsSpec())
+                    } else ExitTransition.None,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    GameHubGameExplorer(
+                        activeCollection = activeCollection,
+                        games = filteredGames,
+                        recentGameIds = recentGameIds,
+                        focusedIndex = safeGameIndex,
+                        alphaJumpLetter = alphaJumpLetter,
+                        alphaJumpTick = alphaJumpTick,
+                        searchQuery = searchQuery,
+                        favoritesFirst = prefs.gameHubFavoritesFirst,
+                        prefs = prefs,
+                        isDualScreenActive = isDualScreenActive,
+                        usingGamepad = gamepadDispatcher?.usingGamepad == true,
+                        rightStickY = gamepadDispatcher?.rightStickY ?: 0f,
+                        bottomContentPadding = gamepadHintBottomInset,
+                        canSwitchPrev = safeCollectionIndex > 0,
+                        canSwitchNext = safeCollectionIndex < collections.lastIndex,
+                        onSearchQueryChange = {
+                            searchQuery = it
+                            focusedGameIndex = 0
+                        },
+                        onFavoritesFirstChange = {
+                            LauncherSettings.setGameHubFavoritesFirst(context, it)
+                        },
+                        onSwitchPrevCollection = { switchCollectionDelta(-1) },
+                        onSwitchNextCollection = { switchCollectionDelta(1) },
+                        onFocusGame = { focusedGameIndex = it },
+                        onPlayGame = { launchGame(it, false) },
+                        onOpenGameOptions = { optionsGameId = it.id },
+                        onToggleFavorite = { GameLibraryRepository.toggleFavorite(context, it.id) },
+                        onScrapeGame = { target ->
+                            scope.launch {
+                                val ok = GameScraper.scrapeGame(context, target)
+                                Toast.makeText(
+                                    context,
+                                    context.getString(if (ok) R.string.game_hub_scrape_done else R.string.game_hub_scrape_failed),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onBackToSystems = { currentStep = GameHubStep.SYSTEMS },
+                        onOpenSettings = { showHubSettings = true }
+                    )
                 }
             }
 
@@ -698,6 +1028,7 @@ fun GameHubScreen(
                     usingGamepad = gamepadDispatcher?.usingGamepad == true,
                     gamepadHintBottomInset = gamepadHintBottomInset,
                     onRegisterActionHandler = { settingsActionHandler = it },
+                    onPullFractionChange = { frac -> hubSettingsPullFraction = frac },
                     onLaunchTour = {
                         showHubSettings = false
                         showTour = true
@@ -706,6 +1037,45 @@ fun GameHubScreen(
                 )
             }
         }
+    }
+
+    contextMenuTarget?.let { (targetCol, targetBounds) ->
+        SystemContextMenuDialog(
+            collection = targetCol,
+            anchorBounds = targetBounds,
+            hasCustomOrder = prefs.gameHubCustomSystemOrder.isNotEmpty(),
+            onOpen = {
+                val idx = collections.indexOfFirst { it.key == targetCol.key }
+                if (idx >= 0) {
+                    lastSystemScrollIndex[0] = idx
+                    lastSystemScrollViewMode[0] = systemViewMode
+                    activeCollectionIndex = idx
+                    focusedGameIndex = 0
+                    currentStep = GameHubStep.GAMES
+                }
+            },
+            onHide = {
+                LauncherSettings.setGameHubSystemHidden(context, targetCol.key, true)
+            },
+            onResetOrder = {
+                LauncherSettings.setGameHubCustomSystemOrder(context, emptyList())
+            },
+            onDismiss = { contextMenuTarget = null }
+        )
+    }
+
+    if (showSearchOverlay) {
+        GameHubSearchOverlay(
+            visibleGames = visibleGames,
+            recentGameIds = recentGameIds,
+            isDualScreenActive = isDualScreenActive,
+            usingGamepad = gamepadDispatcher?.usingGamepad == true,
+            bottomInset = gamepadHintBottomInset,
+            onFocusedGameChange = { searchFocusedGame = it },
+            onLaunchGame = { game, opposite -> launchGame(game, opposite) },
+            onOpenGameOptions = { game -> optionsGameId = game.id },
+            onDismiss = { showSearchOverlay = false }
+        )
     }
 
     val optionsGame = optionsGameId?.let { id -> visibleGames.firstOrNull { it.id == id } }
@@ -728,5 +1098,6 @@ fun GameHubScreen(
                 LauncherSettings.setGameHubTourCompleted(context, true)
             }
         )
+    }
     }
 }
