@@ -762,14 +762,34 @@ fun HomeScreen(
                         true
                     }
                     GamepadAction.PREV_PAGE -> {
-                        val targetPage = (pagerState.currentPage - 1).coerceAtLeast(0)
-                        coroutineScope.launch { pagerState.animateScrollToPage(targetPage) }
+                        val targetPage = (pagerState.targetPage - 1).coerceAtLeast(0)
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(
+                                targetPage,
+                                animationSpec = androidx.compose.animation.core.tween(
+                                    durationMillis = 220,
+                                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                                )
+                            )
+                        }
                         true
                     }
                     GamepadAction.NEXT_PAGE -> {
                         val maxPage = (toolsPageOffset + pageCount - 1 + if (hasPocketHubPage) 1 else 0).coerceAtLeast(0)
-                        val targetPage = (pagerState.currentPage + 1).coerceAtMost(maxPage)
-                        coroutineScope.launch { pagerState.animateScrollToPage(targetPage) }
+                        val targetPage = (pagerState.targetPage + 1).coerceAtMost(maxPage)
+                        if (hasPocketHubPage && targetPage == maxPage) {
+                            onOpenPocketHub()
+                        } else {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(
+                                    targetPage,
+                                    animationSpec = androidx.compose.animation.core.tween(
+                                        durationMillis = 220,
+                                        easing = androidx.compose.animation.core.FastOutSlowInEasing
+                                    )
+                                )
+                            }
+                        }
                         true
                     }
                     GamepadAction.FIRST_PAGE -> {

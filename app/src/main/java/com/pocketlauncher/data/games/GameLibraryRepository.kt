@@ -57,19 +57,18 @@ object GameLibraryRepository {
     data class CompanionSyncEvent(
         val targetScreenKey: String,
         val open: Boolean,
-        val timestamp: Long
+        val seq: Long
     )
 
-    private val _companionSyncEvent = MutableStateFlow<CompanionSyncEvent?>(null)
-    val companionSyncEvent: StateFlow<CompanionSyncEvent?> = _companionSyncEvent.asStateFlow()
+    private val companionSyncSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private val _companionSyncEvents = MutableStateFlow<Map<String, CompanionSyncEvent>>(emptyMap())
+    val companionSyncEvents: StateFlow<Map<String, CompanionSyncEvent>> = _companionSyncEvents.asStateFlow()
 
     fun requestCompanionSync(targetScreenKey: String, open: Boolean) {
-        val now = System.currentTimeMillis()
-        val prev = _companionSyncEvent.value
-        if (prev != null && prev.targetScreenKey == targetScreenKey && prev.open == open && now - prev.timestamp < 180L) {
-            return
+        val nextSeq = companionSyncSeq.incrementAndGet()
+        _companionSyncEvents.update { prev ->
+            prev + (targetScreenKey to CompanionSyncEvent(targetScreenKey, open, nextSeq))
         }
-        _companionSyncEvent.value = CompanionSyncEvent(targetScreenKey, open, now)
     }
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -103,12 +102,9 @@ object GameLibraryRepository {
     }
 
     fun requestOpenOnPreferredScreen(preferredScreenKey: String) {
-        val now = System.currentTimeMillis()
-        if (now - lastSwapTimeMs < 200L) return
-        lastSwapTimeMs = now
         val target = if (preferredScreenKey == "secondary") "secondary" else "primary"
         _activeHostScreen.value = target
-        _swapTargetScreen.value = target to now
+        requestCompanionSync(target, open = true)
     }
 
     fun isRecentSwap(windowMs: Long = 900L): Boolean =
@@ -243,6 +239,16 @@ object GameLibraryRepository {
 
     @Volatile
     var activeHostGamepadDispatcher: com.pocketlauncher.input.GamepadDispatcher? = null
+
+    private val _searchOverlayOpen = MutableStateFlow(false)
+    val searchOverlayOpen: StateFlow<Boolean> = _searchOverlayOpen.asStateFlow()
+
+    fun setSearchOverlayOpen(open: Boolean) {
+        _searchOverlayOpen.value = open
+    }
+
+    @Volatile
+    var activeSearchGamepadDispatcher: com.pocketlauncher.input.GamepadDispatcher? = null
 
     @Volatile
     private var activePlaySession: Pair<String, Long>? = null

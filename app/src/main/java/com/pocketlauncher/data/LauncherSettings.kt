@@ -207,7 +207,7 @@ data class LauncherPrefs(
     val gameHubCompanionBlurDp: Int = 0,
     val gameHubAutoDimBottomOnLaunch: Boolean = false,
     val gameHubAutoSyncCompanion: Boolean = true,
-    val gameHubPreferredHostScreen: String = "primary",
+    val gameHubPreferredHostScreen: String = "secondary",
     val gameHubDensity: String = "COMFORTABLE",
     val gameHubCoverFit: String = "CROP",
     val gameHubShowPhysicalArt: Boolean = true,
@@ -524,8 +524,8 @@ object LauncherSettings {
             gameHubCompanionBlurDp = sp.getInt(KEY_GAME_HUB_COMPANION_BLUR_DP, 0).coerceIn(0, 24),
             gameHubAutoDimBottomOnLaunch = sp.getBoolean(KEY_GAME_HUB_AUTO_DIM_BOTTOM_ON_LAUNCH, false),
             gameHubAutoSyncCompanion = sp.getBoolean(KEY_GAME_HUB_AUTO_SYNC_COMPANION, true),
-            gameHubPreferredHostScreen = sp.getString(KEY_GAME_HUB_PREFERRED_HOST_SCREEN, "primary")
-                ?.takeIf { it == "primary" || it == "secondary" } ?: "primary",
+            gameHubPreferredHostScreen = sp.getString(KEY_GAME_HUB_PREFERRED_HOST_SCREEN, "secondary")
+                ?.takeIf { it == "primary" || it == "secondary" } ?: "secondary",
             gameHubDensity = sp.getString(KEY_GAME_HUB_DENSITY, "COMFORTABLE") ?: "COMFORTABLE",
             gameHubCoverFit = sp.getString(KEY_GAME_HUB_COVER_FIT, "CROP") ?: "CROP",
             gameHubShowPhysicalArt = sp.getBoolean(KEY_GAME_HUB_SHOW_PHYSICAL, true),
