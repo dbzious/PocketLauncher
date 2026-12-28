@@ -992,4 +992,113 @@ class GameHubFeaturesTest {
             resettable
         )
     }
+
+    @Test
+    fun cleanOrphanedMediaDeletesOnlyRemovedRomsMediaAndEmptyDirs() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("pockethub_orphans_test").toFile()
+        try {
+            val snesCovers = java.io.File(tempRoot, "snes/covers").apply { mkdirs() }
+            val snesVideos = java.io.File(tempRoot, "snes/videos").apply { mkdirs() }
+            val gbaCovers = java.io.File(tempRoot, "gba/covers").apply { mkdirs() }
+
+            val keepCover = java.io.File(snesCovers, "Super Mario World.png").apply { writeText("ok") }
+            val orphanCover = java.io.File(snesCovers, "Deleted Game.png").apply { writeText("old") }
+            val orphanVideo = java.io.File(snesVideos, "Deleted Game.mp4").apply { writeText("oldvid") }
+            val removedSysCover = java.io.File(gbaCovers, "Metroid.png").apply { writeText("old") }
+
+            val validKeys = mapOf("snes" to setOf("super mario world"))
+            val cleaned = GameHubStorage.cleanOrphanedMediaInDir(tempRoot, validKeys)
+
+            assertEquals(3, cleaned)
+            assertTrue(keepCover.exists())
+            assertFalse(orphanCover.exists())
+            assertFalse(orphanVideo.exists())
+            assertFalse(removedSysCover.exists())
+            assertFalse(java.io.File(tempRoot, "gba").exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun screenScraperParserExtractsVideoUrl() {
+        val sampleJson = """
+            {
+              "response": {
+                "jeu": {
+                  "noms": [{"region": "us", "text": "Super Metroid"}],
+                  "medias": [
+                    {"type": "box-2D", "region": "us", "url": "https://screenscraper.fr/box.png"},
+                    {"type": "video-normalized", "region": "us", "url": "https://screenscraper.fr/preview.mp4"}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = GameScraper.parseScreenScraperResponse(sampleJson, preferredLang = "en", preferredRegion = "us")
+        assertNotNull(parsed)
+        assertEquals("https://screenscraper.fr/box.png", parsed?.coverUrl)
+        assertEquals("https://screenscraper.fr/preview.mp4", parsed?.videoUrl)
+    }
+
+    @Test
+    fun manualBeatenOverridesRetroAchievementsSummary() {
+        val base = GameEntry(
+            id = "rom:snes:1",
+            title = "Chrono Trigger",
+            cleanTitle = "Chrono Trigger",
+            systemId = "snes",
+            fileName = "Chrono Trigger.sfc"
+        )
+        val raCompleted = RetroAchievementsSummary(
+            gameId = 1,
+            title = "Chrono Trigger",
+            iconUrl = null,
+            numAwarded = 10,
+            numAwardedHardcore = 0,
+            numTotal = 10,
+            pointsEarned = 100,
+            pointsTotal = 100,
+            completionPercent = 100,
+            highestAwardKind = "beaten-softcore"
+        )
+        assertTrue(base.isBeaten(raCompleted))
+        assertFalse(base.isBeaten(null))
+        assertTrue(base.copy(manualBeaten = true).isBeaten(null))
+        assertFalse(base.copy(manualBeaten = false).isBeaten(raCompleted))
+    }
+
+    @Test
+    fun metadataJsonRoundTripsTitleModeAndManualBeaten() {
+        val meta = mapOf(
+            "xmen2p" to LocalGameMetadata(
+                baseKey = "xmen2p",
+                name = "X-Men",
+                rating = 0.8f,
+                useFileNameAsTitle = true,
+                manualBeaten = true
+            )
+        )
+        val json = GameHubStorage.serializeMetadataJson(meta)
+        val parsed = GameHubStorage.parseMetadataJson(json)
+        assertEquals(true, parsed["xmen2p"]?.useFileNameAsTitle)
+        assertEquals(true, parsed["xmen2p"]?.manualBeaten)
+        assertEquals("X-Men", parsed["xmen2p"]?.name)
+    }
+
+    @Test
+    fun autoRetroArchCoreFallsBackToDefaultCoreAndFormatsLabel() {
+        assertEquals(
+            "gambatte_libretro_android.so",
+            EmulatorCatalog.resolveEffectiveRetroArchCore("com.retroarch.aarch64", "gbc", null)
+        )
+        assertEquals(
+            "mgba_libretro_android.so",
+            EmulatorCatalog.resolveEffectiveRetroArchCore("com.retroarch.aarch64", "gbc", "mgba_libretro_android.so")
+        )
+        assertNull(
+            EmulatorCatalog.resolveEffectiveRetroArchCore("org.dolphinemu.dolphinemu", "gc", null)
+        )
+        assertEquals("mGBA (RetroArch)", EmulatorCatalog.formatRetroArchCoreLabel("mGBA"))
+    }
 }

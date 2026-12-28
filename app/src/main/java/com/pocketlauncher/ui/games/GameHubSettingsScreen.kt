@@ -54,11 +54,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -174,6 +176,8 @@ private sealed class HubSettingRow(val key: String) {
     data object ShowMarquee : HubSettingRow("show_marquee")
     data object CompanionDim : HubSettingRow("companion_dim")
     data object CompanionBlur : HubSettingRow("companion_blur")
+    data object VideoSound : HubSettingRow("video_sound")
+    data object PreferredHostScreen : HubSettingRow("preferred_host_screen")
     data object AutoDimBottomOnLaunch : HubSettingRow("auto_dim_bottom")
     data object AutoSyncCompanion : HubSettingRow("auto_sync_companion")
     data object BackdropDim : HubSettingRow("backdrop_dim")
@@ -184,7 +188,6 @@ private sealed class HubSettingRow(val key: String) {
     data object DataFolder : HubSettingRow("data")
     data object EsDeFolder : HubSettingRow("esde")
     data object ScanNow : HubSettingRow("scan")
-    data object ClearCache : HubSettingRow("clear_cache")
     data object UnhideAll : HubSettingRow("unhide_all")
     data object UnhideAllSystems : HubSettingRow("unhide_all_systems")
 
@@ -200,10 +203,13 @@ private sealed class HubSettingRow(val key: String) {
     data object ScreenScraperCreds : HubSettingRow("ss_creds")
     data object TgdbApiKey : HubSettingRow("tgdb_key")
     data object ScraperRegion : HubSettingRow("ss_region")
+    data object ScrapeMediaOptions : HubSettingRow("scrape_media_options")
     data object ScrapeMissing : HubSettingRow("scrape_missing")
     data object ScrapeAll : HubSettingRow("scrape_all")
     data object ScrapeAllLibrary : HubSettingRow("scrape_all_library")
     data object CancelScrape : HubSettingRow("cancel_scrape")
+    data object CleanOrphanedData : HubSettingRow("clean_orphaned_data")
+    data object DeleteAllVideos : HubSettingRow("delete_all_videos")
 
     // 6. RetroAchievements
     data object RaCreds : HubSettingRow("ra_creds")
@@ -220,6 +226,7 @@ internal fun GameHubSettingsScreen(
     isDualScreenActive: Boolean,
     usingGamepad: Boolean,
     gamepadHintBottomInset: androidx.compose.ui.unit.Dp = 0.dp,
+    initialSection: PocketHubSettingsSection? = null,
     onRegisterActionHandler: (((GamepadAction) -> Boolean)?) -> Unit,
     onPullFractionChange: (Float) -> Unit = {},
     onLaunchTour: () -> Unit,
@@ -234,6 +241,7 @@ internal fun GameHubSettingsScreen(
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val scrapeProgress by GameScraper.progress.collectAsState()
+    val maintenanceProgress by GameLibraryRepository.maintenanceProgress.collectAsState()
     val raScanProgress by RetroAchievementsService.scanProgress.collectAsState()
     val availableThemes by com.pocketlauncher.data.games.EsDeThemeLoader.availableThemes.collectAsState()
     val importedThemes by com.pocketlauncher.data.games.EsDeThemeLoader.importedThemes.collectAsState()
@@ -272,17 +280,33 @@ internal fun GameHubSettingsScreen(
     var showThemePickerDialog by remember { mutableStateOf(false) }
     var showBgSourcePickerDialog by remember { mutableStateOf(false) }
     var showBgVariantPickerDialog by remember { mutableStateOf(false) }
+    var showScrapeMediaDialog by remember { mutableStateOf(false) }
+    var showDeleteVideosDialog by remember { mutableStateOf(false) }
+    var showHiddenGamesDialog by remember { mutableStateOf(false) }
+    var showHiddenSystemsDialog by remember { mutableStateOf(false) }
+    var isCleaningOrphans by remember { mutableStateOf(false) }
 
     val anyDialogOpen = newCollectionDialog || renameCollectionTarget != null ||
         emuPickerSystem != null || scrapePickerOnlyMissing != null ||
         showSsCredsDialog || showTgdbKeyDialog || showRaCredsDialog ||
-        showThemePickerDialog || showBgSourcePickerDialog || showBgVariantPickerDialog
+        showThemePickerDialog || showBgSourcePickerDialog || showBgVariantPickerDialog ||
+        showScrapeMediaDialog || showDeleteVideosDialog ||
+        showHiddenGamesDialog || showHiddenSystemsDialog
 
     val contentScrollState = rememberScrollState()
     val drawerListState = rememberLazyListState()
     val sectionStripState = rememberLazyListState()
     val sections = remember(isDualScreenActive) {
         PocketHubSettingsSection.entries.filter { isDualScreenActive || it != PocketHubSettingsSection.BOTTOM_SCREEN }
+    }
+    LaunchedEffect(initialSection, sections) {
+        if (initialSection != null) {
+            val targetIdx = sections.indexOf(initialSection)
+            if (targetIdx >= 0) {
+                activeSectionIndex = targetIdx
+                focusInDrawer = false
+            }
+        }
     }
     val activeSection = sections.getOrElse(activeSectionIndex) { PocketHubSettingsSection.GENERAL }
     val defaultDataPath = remember { GameHubStorage.defaultDisplayPath(context) }
@@ -315,8 +339,6 @@ internal fun GameHubSettingsScreen(
                         titleRes = R.string.pocket_hub_group_lists,
                         rows = listOf(
                             HubSettingRow.FavoritesFirst,
-                            HubSettingRow.ShowSystemBadges,
-                            HubSettingRow.ShowPlaytimeInList,
                             HubSettingRow.ShowAndroid,
                             HubSettingRow.ShowEmpty
                         )
@@ -333,6 +355,8 @@ internal fun GameHubSettingsScreen(
                 HubSettingsGroup(
                     titleRes = R.string.pocket_hub_group_bottom_screen,
                     rows = buildList {
+                        add(HubSettingRow.PreferredHostScreen)
+                        add(HubSettingRow.VideoSound)
                         add(HubSettingRow.Slideshow)
                         if (prefs.gameHubSlideshowEnabled) add(HubSettingRow.SlideshowSpeed)
                         add(HubSettingRow.ShowMarquee)
@@ -384,6 +408,8 @@ internal fun GameHubSettingsScreen(
                         rows = buildList {
                             add(HubSettingRow.SystemCardGameArt)
                             add(HubSettingRow.ShowSystemNames)
+                            add(HubSettingRow.ShowSystemBadges)
+                            add(HubSettingRow.ShowPlaytimeInList)
                             add(HubSettingRow.CoverFit)
                             add(HubSettingRow.ShowPhysicalArt)
                             add(HubSettingRow.BackdropDim)
@@ -405,7 +431,6 @@ internal fun GameHubSettingsScreen(
                     titleRes = R.string.pocket_hub_group_maintenance,
                     rows = buildList {
                         add(HubSettingRow.ScanNow)
-                        add(HubSettingRow.ClearCache)
                         if (hiddenGameIds.isNotEmpty()) add(HubSettingRow.UnhideAll)
                         if (prefs.gameHubHiddenSystems.isNotEmpty()) add(HubSettingRow.UnhideAllSystems)
                     }
@@ -434,7 +459,8 @@ internal fun GameHubSettingsScreen(
                             HubSettingRow.ScraperProvider,
                             HubSettingRow.TgdbApiKey,
                             HubSettingRow.ScreenScraperCreds,
-                            HubSettingRow.ScraperRegion
+                            HubSettingRow.ScraperRegion,
+                            HubSettingRow.ScrapeMediaOptions
                         )
                     )
                 )
@@ -445,6 +471,8 @@ internal fun GameHubSettingsScreen(
                         add(HubSettingRow.ScrapeAllLibrary)
                     }
                     if (scrapeProgress?.active == true) add(HubSettingRow.CancelScrape)
+                    add(HubSettingRow.CleanOrphanedData)
+                    add(HubSettingRow.DeleteAllVideos)
                 }
                 if (actionRows.isNotEmpty()) {
                     add(HubSettingsGroup(titleRes = R.string.pocket_hub_group_scraper_actions, rows = actionRows))
@@ -638,6 +666,11 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.SystemCardGameArt -> LauncherSettings.setGameHubSystemCardGameArt(context, !prefs.gameHubSystemCardGameArt)
             HubSettingRow.ShowPhysicalArt -> LauncherSettings.setGameHubShowPhysicalArt(context, !prefs.gameHubShowPhysicalArt)
             HubSettingRow.ShowMarquee -> LauncherSettings.setGameHubShowMarquee(context, !prefs.gameHubShowMarquee)
+            HubSettingRow.VideoSound -> LauncherSettings.setGameHubVideoSoundEnabled(context, !prefs.gameHubVideoSoundEnabled)
+            HubSettingRow.PreferredHostScreen -> {
+                val next = if (prefs.gameHubPreferredHostScreen == "secondary") "primary" else "secondary"
+                LauncherSettings.setGameHubPreferredHostScreen(context, next)
+            }
             HubSettingRow.AutoDimBottomOnLaunch -> LauncherSettings.setGameHubAutoDimBottomOnLaunch(context, !prefs.gameHubAutoDimBottomOnLaunch)
             HubSettingRow.AutoSyncCompanion -> LauncherSettings.setGameHubAutoSyncCompanion(context, !prefs.gameHubAutoSyncCompanion)
             HubSettingRow.ShowSystemBadges -> LauncherSettings.setGameHubShowSystemBadges(context, !prefs.gameHubShowSystemBadges)
@@ -672,13 +705,8 @@ internal fun GameHubSettingsScreen(
                 } else esDePicker.launch(null)
             }
             HubSettingRow.ScanNow -> if (!libraryState.isScanning) scope.launch { GameLibraryRepository.rescan(context) }
-            HubSettingRow.ClearCache -> {
-                GameArtCache.clear()
-                GameLibraryRepository.clearLocalCaches(context)
-                scope.launch { GameLibraryRepository.rescan(context) }
-            }
-            HubSettingRow.UnhideAll -> GameLibraryRepository.unhideAllGames(context)
-            HubSettingRow.UnhideAllSystems -> LauncherSettings.restoreAllHiddenSystems(context)
+            HubSettingRow.UnhideAll -> showHiddenGamesDialog = true
+            HubSettingRow.UnhideAllSystems -> showHiddenSystemsDialog = true
             HubSettingRow.CreateCollection -> newCollectionDialog = true
             is HubSettingRow.CustomCol -> {
                 if (useSecondary) GameLibraryRepository.deleteCollection(context, row.col.id)
@@ -689,20 +717,33 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.TgdbApiKey -> showTgdbKeyDialog = true
             HubSettingRow.ScreenScraperCreds -> showSsCredsDialog = true
             HubSettingRow.ScraperRegion -> cycleRegion(1)
+            HubSettingRow.ScrapeMediaOptions -> showScrapeMediaDialog = true
             HubSettingRow.ScrapeMissing -> if (scrapeProgress?.active != true) scrapePickerOnlyMissing = true
             HubSettingRow.ScrapeAll -> if (scrapeProgress?.active != true) scrapePickerOnlyMissing = false
             HubSettingRow.ScrapeAllLibrary -> if (scrapeProgress?.active != true && detectedSystems.isNotEmpty()) {
                 val allIds = detectedSystems.map { it.id }
-                scope.launch {
-                    val count = GameScraper.scrapeSystems(context, allIds, onlyMissing = false)
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.settings_game_hub_scrape_system_done, count, context.getString(R.string.game_hub_collection_all)),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                GameScraper.launchSystemsScrape(
+                    context = context,
+                    systemIds = allIds,
+                    onlyMissing = false,
+                    label = context.getString(R.string.game_hub_collection_all)
+                )
             }
             HubSettingRow.CancelScrape -> GameScraper.cancelActiveScrape()
+            HubSettingRow.CleanOrphanedData -> if (!isCleaningOrphans && maintenanceProgress?.active != true && scrapeProgress?.active != true) {
+                scope.launch {
+                    isCleaningOrphans = true
+                    val cleaned = GameLibraryRepository.cleanOrphanedData(context)
+                    isCleaningOrphans = false
+                    val msg = if (cleaned > 0) {
+                        context.getString(R.string.pocket_hub_clean_orphans_done, cleaned)
+                    } else {
+                        context.getString(R.string.pocket_hub_clean_orphans_none)
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+            HubSettingRow.DeleteAllVideos -> showDeleteVideosDialog = true
             HubSettingRow.RaCreds -> showRaCredsDialog = true
             HubSettingRow.RaGetKey -> {
                 GameLibraryRepository.markAwaitingExternalReturn()
@@ -794,6 +835,11 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.ShowPhysicalArt -> LauncherSettings.setGameHubShowPhysicalArt(context, !prefs.gameHubShowPhysicalArt)
                         HubSettingRow.SystemCardGameArt -> LauncherSettings.setGameHubSystemCardGameArt(context, !prefs.gameHubSystemCardGameArt)
                         HubSettingRow.ShowMarquee -> LauncherSettings.setGameHubShowMarquee(context, !prefs.gameHubShowMarquee)
+                        HubSettingRow.VideoSound -> LauncherSettings.setGameHubVideoSoundEnabled(context, !prefs.gameHubVideoSoundEnabled)
+                        HubSettingRow.PreferredHostScreen -> {
+                            val next = if (prefs.gameHubPreferredHostScreen == "secondary") "primary" else "secondary"
+                            LauncherSettings.setGameHubPreferredHostScreen(context, next)
+                        }
                         HubSettingRow.AutoDimBottomOnLaunch -> LauncherSettings.setGameHubAutoDimBottomOnLaunch(context, !prefs.gameHubAutoDimBottomOnLaunch)
                         HubSettingRow.AutoSyncCompanion -> LauncherSettings.setGameHubAutoSyncCompanion(context, !prefs.gameHubAutoSyncCompanion)
                         HubSettingRow.ShowSystemBadges -> LauncherSettings.setGameHubShowSystemBadges(context, !prefs.gameHubShowSystemBadges)
@@ -1067,6 +1113,7 @@ internal fun GameHubSettingsScreen(
                                 libraryState = libraryState,
                                 hiddenCount = hiddenGameIds.size,
                                 scrapeProgress = scrapeProgress,
+                                maintenanceProgress = maintenanceProgress,
                                 isImportingTheme = isImportingTheme,
                                 themeImportProgress = themeImportProgress,
                                 defaultDataPath = defaultDataPath,
@@ -1083,6 +1130,7 @@ internal fun GameHubSettingsScreen(
                                         HubSettingRow.SystemCardGameArt -> LauncherSettings.setGameHubSystemCardGameArt(context, value)
                                         HubSettingRow.ShowPhysicalArt -> LauncherSettings.setGameHubShowPhysicalArt(context, value)
                                         HubSettingRow.ShowMarquee -> LauncherSettings.setGameHubShowMarquee(context, value)
+                                        HubSettingRow.VideoSound -> LauncherSettings.setGameHubVideoSoundEnabled(context, value)
                                         HubSettingRow.AutoDimBottomOnLaunch -> LauncherSettings.setGameHubAutoDimBottomOnLaunch(context, value)
                                         HubSettingRow.AutoSyncCompanion -> LauncherSettings.setGameHubAutoSyncCompanion(context, value)
                                         HubSettingRow.ShowSystemBadges -> LauncherSettings.setGameHubShowSystemBadges(context, value)
@@ -1141,6 +1189,7 @@ internal fun GameHubSettingsScreen(
                                 libraryState = libraryState,
                                 hiddenCount = hiddenGameIds.size,
                                 scrapeProgress = scrapeProgress,
+                                maintenanceProgress = maintenanceProgress,
                                 isImportingTheme = isImportingTheme,
                                 themeImportProgress = themeImportProgress,
                                 defaultDataPath = defaultDataPath,
@@ -1154,6 +1203,7 @@ internal fun GameHubSettingsScreen(
                                         HubSettingRow.SystemCardGameArt -> LauncherSettings.setGameHubSystemCardGameArt(context, value)
                                         HubSettingRow.ShowPhysicalArt -> LauncherSettings.setGameHubShowPhysicalArt(context, value)
                                         HubSettingRow.ShowMarquee -> LauncherSettings.setGameHubShowMarquee(context, value)
+                                        HubSettingRow.VideoSound -> LauncherSettings.setGameHubVideoSoundEnabled(context, value)
                                         HubSettingRow.AutoDimBottomOnLaunch -> LauncherSettings.setGameHubAutoDimBottomOnLaunch(context, value)
                                         HubSettingRow.AutoSyncCompanion -> LauncherSettings.setGameHubAutoSyncCompanion(context, value)
                                         HubSettingRow.ShowSystemBadges -> LauncherSettings.setGameHubShowSystemBadges(context, value)
@@ -1221,7 +1271,15 @@ internal fun GameHubSettingsScreen(
         newCollectionDialog = newCollectionDialog,
         onDismissNewCollectionDialog = { newCollectionDialog = false },
         renameCollectionTarget = renameCollectionTarget,
-        onDismissRenameCollection = { renameCollectionTarget = null }
+        onDismissRenameCollection = { renameCollectionTarget = null },
+        showScrapeMediaDialog = showScrapeMediaDialog,
+        onDismissScrapeMediaDialog = { showScrapeMediaDialog = false },
+        showDeleteVideosDialog = showDeleteVideosDialog,
+        onDismissDeleteVideosDialog = { showDeleteVideosDialog = false },
+        showHiddenGamesDialog = showHiddenGamesDialog,
+        onDismissHiddenGamesDialog = { showHiddenGamesDialog = false },
+        showHiddenSystemsDialog = showHiddenSystemsDialog,
+        onDismissHiddenSystemsDialog = { showHiddenSystemsDialog = false }
     )
 }
 
@@ -1238,6 +1296,7 @@ private fun SettingsRowsList(
     libraryState: com.pocketlauncher.data.games.GameLibraryState,
     hiddenCount: Int,
     scrapeProgress: com.pocketlauncher.data.games.ScrapeProgress?,
+    maintenanceProgress: GameLibraryRepository.HubMaintenanceProgress? = null,
     isImportingTheme: Boolean = false,
     themeImportProgress: com.pocketlauncher.data.games.ThemeImportProgress? = null,
     defaultDataPath: String,
@@ -1389,7 +1448,7 @@ private fun SettingsRowsList(
                     HubActionItemCard(
                         icon = Icons.Rounded.Palette,
                         title = stringResource(R.string.pocket_hub_esde_theme_title),
-                        subtitle = prefs.gameHubEsDeThemeName ?: stringResource(R.string.pocket_hub_theme_native),
+                        subtitle = com.pocketlauncher.data.games.EsDeThemeLoader.displayNameForTheme(context, prefs.gameHubEsDeThemeName),
                         focused = focused,
                         onPrimaryClick = { onFocusRow(idx); onActivate(row, false) }
                     )
@@ -1535,6 +1594,26 @@ private fun SettingsRowsList(
                         }
                     )
                 }
+                HubSettingRow.PreferredHostScreen -> {
+                    val hostScreens = listOf("secondary", "primary")
+                    val hIdx = hostScreens.indexOf(prefs.gameHubPreferredHostScreen).coerceAtLeast(0)
+                    HubSegmentedCard(
+                        title = stringResource(R.string.pocket_hub_selector_screen_title),
+                        options = listOf(
+                            stringResource(R.string.pocket_hub_screen_bottom),
+                            stringResource(R.string.pocket_hub_screen_top)
+                        ),
+                        selectedIdx = hIdx,
+                        focused = focused,
+                        onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubPreferredHostScreen(context, hostScreens[i]) }
+                    )
+                }
+                HubSettingRow.VideoSound -> HubSwitchCard(
+                    stringResource(R.string.pocket_hub_video_sound_title),
+                    stringResource(R.string.pocket_hub_video_sound_sub),
+                    prefs.gameHubVideoSoundEnabled,
+                    focused
+                ) { onFocusRow(idx); onTogglePref(row, it) }
                 HubSettingRow.AutoSyncCompanion -> HubSwitchCard(
                     stringResource(R.string.pocket_hub_auto_sync_companion),
                     stringResource(R.string.pocket_hub_auto_sync_companion_sub),
@@ -1586,7 +1665,6 @@ private fun SettingsRowsList(
                         }
                     }
                 }
-                HubSettingRow.ClearCache -> HubActionItemCard(Icons.Rounded.DeleteSweep, stringResource(R.string.game_hub_clear_cache), stringResource(R.string.settings_game_hub_scan_now), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                 HubSettingRow.UnhideAll -> HubActionItemCard(Icons.Rounded.Visibility, stringResource(R.string.game_hub_unhide_all, hiddenCount), stringResource(R.string.settings_game_hub_library_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                 HubSettingRow.UnhideAllSystems -> HubActionItemCard(Icons.Rounded.Visibility, stringResource(R.string.pocket_hub_unhide_systems, prefs.gameHubHiddenSystems.size), stringResource(R.string.settings_game_hub_library_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
 
@@ -1600,12 +1678,25 @@ private fun SettingsRowsList(
                     val selectedPkg = prefs.gameHubSystemEmulators[system.id]
                     val selectedCore = prefs.gameHubRetroArchCores[system.id]
                     val resolvedPkg = selectedPkg ?: installed.firstOrNull()?.packageName
-                    val coreSuffix = if (resolvedPkg?.startsWith("com.retroarch") == true && selectedCore != null) {
-                        cores.firstOrNull { it.fileName == selectedCore }?.label?.let { " · $it" } ?: ""
-                    } else ""
-                    val label = installed.firstOrNull { it.packageName == selectedPkg }?.definition?.displayName?.plus(coreSuffix)
-                        ?: installed.firstOrNull()?.let { stringResource(R.string.settings_game_hub_emulator_auto, it.definition.displayName) }
-                        ?: stringResource(R.string.settings_game_hub_emulator_none)
+                    val coreLabel = if (resolvedPkg?.startsWith("com.retroarch") == true && selectedCore != null) {
+                        cores.firstOrNull { it.fileName == selectedCore }?.label
+                    } else null
+                    val customAppLabel = remember(selectedPkg) {
+                        if (selectedPkg == null || installed.any { it.packageName == selectedPkg }) null
+                        else runCatching {
+                            val ai = context.packageManager.getApplicationInfo(selectedPkg, 0)
+                            context.packageManager.getApplicationLabel(ai).toString()
+                        }.getOrNull()
+                    }
+                    val label = when {
+                        selectedPkg != null && coreLabel != null -> EmulatorCatalog.formatRetroArchCoreLabel(coreLabel)
+                        selectedPkg != null -> installed.firstOrNull { it.packageName == selectedPkg }?.definition?.displayName
+                            ?: customAppLabel
+                            ?: selectedPkg.substringAfterLast('.')
+                        else -> EmulatorCatalog.resolveAutoEmulatorLabel(context, system.id)?.let {
+                            stringResource(R.string.settings_game_hub_emulator_auto, it)
+                        } ?: stringResource(R.string.settings_game_hub_emulator_none)
+                    }
                     val shape = RoundedCornerShape(14.dp)
                     Box(
                         modifier = Modifier
@@ -1654,6 +1745,29 @@ private fun SettingsRowsList(
                     val rIdx = regions.indexOfFirst { it.equals(prefs.gameHubScraperRegion, ignoreCase = true) }.coerceAtLeast(0)
                     HubSegmentedCard(stringResource(R.string.game_hub_scraper_region_label), listOf("EU", "US", "JP", "WOR"), rIdx, focused) { i -> onFocusRow(idx); onSelectRegion(regions[i]) }
                 }
+                HubSettingRow.ScrapeMediaOptions -> {
+                    val enabledLabels = buildList {
+                        if (prefs.gameHubScrapeMetadata) add(stringResource(R.string.pocket_hub_scrape_opt_metadata))
+                        if (prefs.gameHubScrapeCovers) add(stringResource(R.string.pocket_hub_scrape_opt_covers))
+                        if (prefs.gameHubScrapeScreenshots) add(stringResource(R.string.pocket_hub_scrape_opt_screenshots))
+                        if (prefs.gameHubScrapeFanart) add(stringResource(R.string.pocket_hub_scrape_opt_fanart))
+                        if (prefs.gameHubScrapeMarquees) add(stringResource(R.string.pocket_hub_scrape_opt_marquees))
+                        if (prefs.gameHubScrapePhysicalMedia) add(stringResource(R.string.pocket_hub_scrape_opt_physical))
+                        if (prefs.gameHubScrapeVideos) add(stringResource(R.string.pocket_hub_scrape_opt_videos))
+                    }
+                    val summary = if (enabledLabels.isEmpty()) {
+                        stringResource(R.string.pocket_hub_scrape_media_none)
+                    } else {
+                        enabledLabels.joinToString(" · ")
+                    }
+                    HubActionItemCard(
+                        icon = Icons.Rounded.Tune,
+                        title = stringResource(R.string.pocket_hub_scrape_media_title),
+                        subtitle = summary,
+                        focused = focused,
+                        onPrimaryClick = { onFocusRow(idx); onActivate(row, false) }
+                    )
+                }
                 HubSettingRow.ScrapeMissing -> HubActionItemCard(Icons.Rounded.CloudDownload, stringResource(R.string.game_hub_scrape_missing), stringResource(R.string.settings_game_hub_scraper_sub), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                 HubSettingRow.ScrapeAll -> HubActionItemCard(Icons.Rounded.CloudDownload, stringResource(R.string.settings_game_hub_scrape_system), stringResource(R.string.pocket_hub_scrape_select_systems), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                 HubSettingRow.ScrapeAllLibrary -> HubActionItemCard(Icons.Rounded.CloudDownload, stringResource(R.string.pocket_hub_scrape_all_library), stringResource(R.string.pocket_hub_scrape_all_library_sub), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
@@ -1662,6 +1776,84 @@ private fun SettingsRowsList(
                         HubActionItemCard(Icons.Rounded.Close, stringResource(android.R.string.cancel), scrapeProgress?.let { stringResource(R.string.settings_game_hub_scraping_progress, it.completed + 1, it.total.coerceAtLeast(1), it.currentTitle) } ?: "", focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                         if (scrapeProgress != null) {
                             LinearWavyProgressIndicator(progress = { if (scrapeProgress.total > 0) scrapeProgress.completed.toFloat() / scrapeProgress.total.toFloat() else 0f }, wavelength = 36.dp, amplitude = { 0.55f }, waveSpeed = 6.dp, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                HubSettingRow.CleanOrphanedData -> {
+                    val orphanProg = maintenanceProgress?.takeIf { it.active && it.taskKey == "clean_orphans" }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val subText = if (orphanProg != null) {
+                            if (orphanProg.total > 0) {
+                                stringResource(R.string.pocket_hub_maintenance_progress, orphanProg.processed, orphanProg.total, orphanProg.detail)
+                            } else {
+                                orphanProg.detail
+                            }
+                        } else {
+                            stringResource(R.string.pocket_hub_clean_orphans_sub)
+                        }
+                        HubActionItemCard(
+                            icon = Icons.Rounded.CleaningServices,
+                            title = stringResource(R.string.pocket_hub_clean_orphans_title),
+                            subtitle = subText,
+                            focused = focused,
+                            onPrimaryClick = { onFocusRow(idx); onActivate(row, false) }
+                        )
+                        if (orphanProg != null) {
+                            if (orphanProg.total > 0) {
+                                LinearWavyProgressIndicator(
+                                    progress = { (orphanProg.processed.toFloat() / orphanProg.total.toFloat()).coerceIn(0f, 1f) },
+                                    wavelength = 36.dp,
+                                    amplitude = { 0.55f },
+                                    waveSpeed = 6.dp,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                                )
+                            } else {
+                                LinearWavyProgressIndicator(
+                                    wavelength = 36.dp,
+                                    amplitude = 0.55f,
+                                    waveSpeed = 6.dp,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                HubSettingRow.DeleteAllVideos -> {
+                    val delVidProg = maintenanceProgress?.takeIf { it.active && it.taskKey == "delete_videos" }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val subText = if (delVidProg != null) {
+                            if (delVidProg.total > 0) {
+                                stringResource(R.string.pocket_hub_maintenance_progress, delVidProg.processed, delVidProg.total, delVidProg.detail)
+                            } else {
+                                delVidProg.detail
+                            }
+                        } else {
+                            stringResource(R.string.pocket_hub_delete_videos_sub)
+                        }
+                        HubActionItemCard(
+                            icon = Icons.Rounded.DeleteOutline,
+                            title = stringResource(R.string.pocket_hub_delete_videos_title),
+                            subtitle = subText,
+                            focused = focused,
+                            onPrimaryClick = { onFocusRow(idx); onActivate(row, false) }
+                        )
+                        if (delVidProg != null) {
+                            if (delVidProg.total > 0) {
+                                LinearWavyProgressIndicator(
+                                    progress = { (delVidProg.processed.toFloat() / delVidProg.total.toFloat()).coerceIn(0f, 1f) },
+                                    wavelength = 36.dp,
+                                    amplitude = { 0.55f },
+                                    waveSpeed = 6.dp,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                                )
+                            } else {
+                                LinearWavyProgressIndicator(
+                                    wavelength = 36.dp,
+                                    amplitude = 0.55f,
+                                    waveSpeed = 6.dp,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                                )
+                            }
                         }
                     }
                 }

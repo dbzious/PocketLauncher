@@ -156,6 +156,31 @@ object EmulatorCatalog {
         else -> emptyList()
     }
 
+    fun formatRetroArchCoreLabel(coreLabel: String): String = "$coreLabel (RetroArch)"
+
+    fun defaultRetroArchCoreForSystem(systemId: String): RetroArchCore? =
+        retroArchCoresForSystem(systemId).firstOrNull()
+
+    fun resolveEffectiveRetroArchCore(
+        emulatorPkg: String,
+        systemId: String,
+        configuredCoreFileName: String?
+    ): String? {
+        if (!emulatorPkg.startsWith("com.retroarch")) return null
+        return configuredCoreFileName?.takeIf { it.isNotBlank() }
+            ?: defaultRetroArchCoreForSystem(systemId)?.fileName
+    }
+
+    fun resolveAutoEmulatorLabel(context: Context, systemId: String): String? {
+        val first = getInstalledEmulatorsForSystem(context, systemId).firstOrNull() ?: return null
+        return if (first.packageName.startsWith("com.retroarch")) {
+            val core = defaultRetroArchCoreForSystem(systemId)
+            if (core != null) formatRetroArchCoreLabel(core.label) else first.definition.displayName
+        } else {
+            first.definition.displayName
+        }
+    }
+
     fun getInstalledEmulatorsForSystem(context: Context, systemId: String): List<InstalledEmulator> {
         val pm = context.packageManager
         return definitions
@@ -331,6 +356,11 @@ object EmulatorCatalog {
         val uri = Uri.parse(romUriStr)
         val filePath = resolveSafFilePath(uri)
         val resolvedDisplay = targetDisplayId ?: (context as? Activity)?.display?.displayId ?: Display.DEFAULT_DISPLAY
+        val effectiveCore = resolveEffectiveRetroArchCore(
+            emulatorPkg = emulatorPkg,
+            systemId = game.systemId,
+            configuredCoreFileName = retroArchCoreFileName
+        )
 
         val candidates = buildCandidateIntents(
             context = context,
@@ -338,7 +368,7 @@ object EmulatorCatalog {
             uri = uri,
             romUriStr = romUriStr,
             filePath = filePath,
-            retroArchCoreFileName = retroArchCoreFileName
+            retroArchCoreFileName = effectiveCore
         )
 
         var lastError: Throwable? = null

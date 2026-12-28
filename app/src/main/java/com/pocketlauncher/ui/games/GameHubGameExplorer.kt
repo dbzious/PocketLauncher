@@ -487,7 +487,7 @@ internal fun GameHubGameExplorer(
                                             showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
                                             showPlaytime = prefs.gameHubShowPlaytimeInList,
                                             isRecent = game.id in recentGameIds,
-                                            isCompleted = raSummaries[game.id]?.isBeatenOrCompleted == true,
+                                            isCompleted = game.isBeaten(raSummaries[game.id]),
                                             onClick = {
                                                 if (idx == focusedIndex) onPlayGame(game)
                                                 else onFocusGame(idx)
@@ -571,7 +571,7 @@ internal fun GameHubGameExplorer(
                                         showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
                                         showPlaytime = prefs.gameHubShowPlaytimeInList,
                                         isRecent = game.id in recentGameIds,
-                                        isCompleted = raSummaries[game.id]?.isBeatenOrCompleted == true,
+                                        isCompleted = game.isBeaten(raSummaries[game.id]),
                                         onClick = {
                                             if (idx == focusedIndex) onPlayGame(game)
                                             else onFocusGame(idx)

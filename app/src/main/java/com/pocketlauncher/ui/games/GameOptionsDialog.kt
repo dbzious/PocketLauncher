@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
@@ -99,6 +100,7 @@ private sealed class GameOptionItem(val key: String) {
     data object ToggleFavorite : GameOptionItem("favorite")
     data object SetAsSystemImage : GameOptionItem("set_sys_img")
     data object Scrape : GameOptionItem("scrape")
+    data object EditMetadata : GameOptionItem("edit_metadata")
     data object PickEmulator : GameOptionItem("emulator")
     data class CollectionToggle(val col: GameCollection) : GameOptionItem("col_${col.id}")
     data object CreateCollection : GameOptionItem("new_col")
@@ -128,6 +130,7 @@ internal fun GameOptionsDialog(
 
     var showEmulatorPicker by remember { mutableStateOf(false) }
     var showCreateCollection by remember { mutableStateOf(false) }
+    var showEditMetadata by remember { mutableStateOf(false) }
 
     val items = remember(game.id, isDualScreenActive, installedEmulators.size, collections, hasGameArt) {
         buildList {
@@ -135,8 +138,11 @@ internal fun GameOptionsDialog(
             if (isDualScreenActive) add(GameOptionItem.PlayOpposite)
             add(GameOptionItem.ToggleFavorite)
             if (hasGameArt && system != null) add(GameOptionItem.SetAsSystemImage)
-            if (game.androidComponentName == null) add(GameOptionItem.Scrape)
-            if (game.androidComponentName == null && installedEmulators.isNotEmpty()) add(GameOptionItem.PickEmulator)
+            if (game.androidComponentName == null) {
+                add(GameOptionItem.Scrape)
+                add(GameOptionItem.EditMetadata)
+                add(GameOptionItem.PickEmulator)
+            }
             collections.forEach { add(GameOptionItem.CollectionToggle(it)) }
             add(GameOptionItem.CreateCollection)
             add(GameOptionItem.HideGame)
@@ -181,15 +187,10 @@ internal fun GameOptionsDialog(
                 ).show()
             }
             GameOptionItem.Scrape -> {
-                scope.launch {
-                    val ok = GameScraper.scrapeGame(context, game)
-                    Toast.makeText(
-                        context,
-                        context.getString(if (ok) R.string.game_hub_scrape_done else R.string.game_hub_scrape_failed),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                GameScraper.launchSingleGameScrape(context, game)
+                onDismiss()
             }
+            GameOptionItem.EditMetadata -> showEditMetadata = true
             GameOptionItem.PickEmulator -> showEmulatorPicker = true
             is GameOptionItem.CollectionToggle -> GameLibraryRepository.toggleGameInCollection(context, item.col.id, game.id)
             GameOptionItem.CreateCollection -> showCreateCollection = true
@@ -254,7 +255,7 @@ internal fun GameOptionsDialog(
         modifier = Modifier
             .focusRequester(focusRequester)
             .onPreviewKeyEvent { keyEvent ->
-                if (showEmulatorPicker || showCreateCollection) return@onPreviewKeyEvent false
+                if (showEmulatorPicker || showCreateCollection || showEditMetadata) return@onPreviewKeyEvent false
                 val native = keyEvent.nativeKeyEvent
                 when (native.keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> {
@@ -301,18 +302,8 @@ internal fun GameOptionsDialog(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val statsLine = buildString {
-                        append(GameLibraryUtils.formatPlayTime(game.playTimeSeconds))
-                        if (game.playCount > 0) {
-                            append(" · ")
-                            append(stringResource(R.string.game_hub_sessions_count, game.playCount))
-                        }
-                        if (game.raGameId != null) {
-                            append(" · RA #${game.raGameId}")
-                        }
-                    }
                     Text(
-                        text = statsLine,
+                        text = game.fileName,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -382,6 +373,12 @@ internal fun GameOptionsDialog(
                                 focused = isFocused,
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
+                            GameOptionItem.EditMetadata -> OptionActionRow(
+                                icon = Icons.Rounded.Edit,
+                                label = stringResource(R.string.pocket_hub_edit_metadata_title),
+                                focused = isFocused,
+                                onClick = { focusedIdx = idx; executeItem(item) }
+                            )
                             GameOptionItem.PickEmulator -> OptionActionRow(
                                 icon = Icons.Rounded.Tune,
                                 label = stringResource(R.string.game_hub_detail_emulator_picker_title),
@@ -437,30 +434,13 @@ internal fun GameOptionsDialog(
     )
 
     if (showEmulatorPicker) {
-        val options = remember(installedEmulators, game.customEmulatorPackage) {
-            buildList<ControllerPickerOption<String?>> {
-                add(
-                    ControllerPickerOption(
-                        value = null,
-                        label = context.getString(R.string.game_hub_detail_emulator_default),
-                        selected = game.customEmulatorPackage == null
-                    )
-                )
-                installedEmulators.forEach { emu ->
-                    add(
-                        ControllerPickerOption(
-                            value = emu.packageName,
-                            label = emu.definition.displayName,
-                            selected = game.customEmulatorPackage == emu.packageName
-                        )
-                    )
-                }
-            }
-        }
-        ControllerPickerDialog(
+        EmulatorPickerDialog(
             title = stringResource(R.string.game_hub_detail_emulator_picker_title),
-            options = options,
-            onSelect = { pkg ->
+            system = system,
+            selectedPackage = game.customEmulatorPackage,
+            includeRetroArchCores = false,
+            defaultOptionLabel = stringResource(R.string.game_hub_detail_emulator_default),
+            onSelect = { pkg, _ ->
                 GameLibraryRepository.setCustomEmulator(context, game.id, pkg)
                 showEmulatorPicker = false
             },
@@ -491,6 +471,13 @@ internal fun GameOptionsDialog(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+
+    if (showEditMetadata) {
+        GameEditMetadataDialog(
+            game = game,
+            onDismiss = { showEditMetadata = false }
+        )
     }
 }
 
@@ -803,46 +790,13 @@ internal fun SystemContextMenuDialog(
     }
 
     if (showEmulatorPicker && system != null) {
-        val installed = remember(system.id) { EmulatorCatalog.getInstalledEmulatorsForSystem(context, system.id) }
-        val cores = remember(system.id) { EmulatorCatalog.retroArchCoresForSystem(system.id) }
-        val selectedPkg = prefs.gameHubSystemEmulators[system.id]
-        val selectedCore = prefs.gameHubRetroArchCores[system.id]
-        val emuOptions = remember(system.id, installed, cores, selectedPkg, selectedCore) {
-            buildList<ControllerPickerOption<Pair<String?, String?>>> {
-                add(
-                    ControllerPickerOption(
-                        null to null,
-                        context.getString(R.string.settings_game_hub_emulator_auto_label),
-                        selectedPkg == null
-                    )
-                )
-                installed.forEach { emu ->
-                    if (emu.packageName.startsWith("com.retroarch") && cores.isNotEmpty()) {
-                        cores.forEach { core ->
-                            add(
-                                ControllerPickerOption(
-                                    emu.packageName to core.fileName,
-                                    "${emu.definition.displayName} · ${core.label}",
-                                    selectedPkg == emu.packageName && selectedCore == core.fileName
-                                )
-                            )
-                        }
-                    } else {
-                        add(
-                            ControllerPickerOption(
-                                emu.packageName to null,
-                                emu.definition.displayName,
-                                selectedPkg == emu.packageName
-                            )
-                        )
-                    }
-                }
-            }
-        }
-        ControllerPickerDialog(
+        EmulatorPickerDialog(
             title = stringResource(R.string.settings_game_hub_pick_app_title, system.displayName),
-            options = emuOptions,
-            onSelect = { (pkg, core) ->
+            system = system,
+            selectedPackage = prefs.gameHubSystemEmulators[system.id],
+            selectedCoreFileName = prefs.gameHubRetroArchCores[system.id],
+            includeRetroArchCores = true,
+            onSelect = { pkg, core ->
                 LauncherSettings.setGameHubSystemEmulator(context, system.id, pkg)
                 LauncherSettings.setGameHubRetroArchCore(context, system.id, core)
                 showEmulatorPicker = false

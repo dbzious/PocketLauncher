@@ -69,6 +69,7 @@ fun GameHubWindowBackdrop(
     val activeHost by GameLibraryRepository.activeHostScreen.collectAsState()
     val selectedGame by GameLibraryRepository.selectedGame.collectAsState()
     val companionBackdropUri by GameLibraryRepository.companionBackdropUri.collectAsState()
+    val companionVideoUri by GameLibraryRepository.companionVideoUri.collectAsState()
     val hubSettingsBlurFracState = remember(screenKey) { GameLibraryRepository.hubSettingsBlurFractionState(screenKey) }
     val hubModalDimFracState = remember(screenKey) { GameLibraryRepository.hubModalDimFractionState(screenKey) }
     val liveBackdropAlphaState = remember(screenKey) { GameLibraryRepository.liveBackdropAlphaState(screenKey) }
@@ -251,6 +252,15 @@ fun GameHubWindowBackdrop(
                     }
                 }
             }
+        }
+        val activeCompanionVideo = if (isCompanion) companionVideoUri else null
+        if (!activeCompanionVideo.isNullOrBlank()) {
+            GamePreviewVideoLayer(
+                videoUri = activeCompanionVideo,
+                dimAlpha = prefs.gameHubCompanionDim.coerceIn(0f, 0.95f),
+                soundEnabled = prefs.gameHubVideoSoundEnabled,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         val modalDimFrac = hubModalDimFracState.floatValue
         if (modalDimFrac > 0.005f) {

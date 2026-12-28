@@ -282,6 +282,7 @@ data class GameEntry(
     val physicalMediaUri: String? = null,
     val box3dUri: String? = null,
     val miximageUri: String? = null,
+    val videoUri: String? = null,
     val description: String? = null,
     val developer: String? = null,
     val publisher: String? = null,
@@ -296,8 +297,14 @@ data class GameEntry(
     val romHash: String? = null,
     val raGameId: Int? = null,
     val customEmulatorPackage: String? = null,
-    val androidComponentName: String? = null
-)
+    val androidComponentName: String? = null,
+    val scrapedTitle: String? = null,
+    val useFileNameAsTitle: Boolean = false,
+    val manualBeaten: Boolean? = null
+) {
+    fun isBeaten(raSummary: RetroAchievementsSummary?): Boolean =
+        manualBeaten ?: (raSummary?.isBeatenOrCompleted == true)
+}
 
 data class LocalGameMetadata(
     val baseKey: String,
@@ -311,7 +318,9 @@ data class LocalGameMetadata(
     val rating: Float? = null,
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
-    val lastPlayedMs: Long = 0L
+    val lastPlayedMs: Long = 0L,
+    val useFileNameAsTitle: Boolean = false,
+    val manualBeaten: Boolean? = null
 )
 
 data class GameCollection(
@@ -339,7 +348,8 @@ data class SystemMediaIndex(
     val titlescreens: Map<String, String> = emptyMap(),
     val physicalMedia: Map<String, String> = emptyMap(),
     val boxes3d: Map<String, String> = emptyMap(),
-    val miximages: Map<String, String> = emptyMap()
+    val miximages: Map<String, String> = emptyMap(),
+    val videos: Map<String, String> = emptyMap()
 ) {
     fun mergeWith(other: SystemMediaIndex): SystemMediaIndex = SystemMediaIndex(
         covers = covers + other.covers,
@@ -349,7 +359,8 @@ data class SystemMediaIndex(
         titlescreens = titlescreens + other.titlescreens,
         physicalMedia = physicalMedia + other.physicalMedia,
         boxes3d = boxes3d + other.boxes3d,
-        miximages = miximages + other.miximages
+        miximages = miximages + other.miximages,
+        videos = videos + other.videos
     )
 }
 

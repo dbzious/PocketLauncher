@@ -12,11 +12,13 @@ object GameHubStorage {
     const val DEFAULT_FOLDER_NAME = "PocketHub"
     const val LEGACY_FOLDER_NAME = "GameHub"
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
+    private val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mkv")
 
     const val MEDIA_COVERS = "covers"
     const val MEDIA_SCREENSHOTS = "screenshots"
     const val MEDIA_FANART = "fanart"
     const val MEDIA_MARQUEES = "marquees"
+    const val MEDIA_VIDEOS = "videos"
     const val MEDIA_PHYSICAL = "physicalmedia"
     const val MEDIA_MIXIMAGES = "miximages"
     const val MEDIA_3DBOXES = "3dboxes"
@@ -139,11 +141,11 @@ object GameHubStorage {
     private fun scanFileSystemMedia(root: File, systemId: String): SystemMediaIndex {
         val sysDir = File(root, "media/$systemId")
         if (!sysDir.isDirectory) return SystemMediaIndex()
-        fun readType(folder: String): Map<String, String> {
+        fun readType(folder: String, extensions: Set<String> = IMAGE_EXTENSIONS): Map<String, String> {
             val dir = File(sysDir, folder)
             if (!dir.isDirectory) return emptyMap()
             return dir.listFiles()
-                ?.filter { it.isFile && GameLibraryUtils.fileExtension(it.name) in IMAGE_EXTENSIONS }
+                ?.filter { it.isFile && GameLibraryUtils.fileExtension(it.name) in extensions }
                 ?.associate {
                     GameLibraryUtils.romBaseName(it.name).lowercase(Locale.ROOT) to Uri.fromFile(it).toString()
                 }
@@ -157,7 +159,8 @@ object GameHubStorage {
             titlescreens = readType(MEDIA_TITLESCREENS),
             physicalMedia = readType(MEDIA_PHYSICAL),
             boxes3d = readType(MEDIA_3DBOXES),
-            miximages = readType(MEDIA_MIXIMAGES)
+            miximages = readType(MEDIA_MIXIMAGES),
+            videos = readType(MEDIA_VIDEOS, VIDEO_EXTENSIONS)
         )
     }
 
@@ -167,10 +170,10 @@ object GameHubStorage {
         val sysDocId = findChildDir(context, treeUri, mediaDocId, systemId) ?: return SystemMediaIndex()
         val mediaTypeDirs = queryChildren(context, treeUri, sysDocId).filter { it.isDirectory }
 
-        fun readType(folder: String): Map<String, String> {
+        fun readType(folder: String, extensions: Set<String> = IMAGE_EXTENSIONS): Map<String, String> {
             val dir = mediaTypeDirs.firstOrNull { it.name.equals(folder, ignoreCase = true) } ?: return emptyMap()
             return queryChildren(context, treeUri, dir.docId)
-                .filter { !it.isDirectory && GameLibraryUtils.fileExtension(it.name) in IMAGE_EXTENSIONS }
+                .filter { !it.isDirectory && GameLibraryUtils.fileExtension(it.name) in extensions }
                 .associate { GameLibraryUtils.romBaseName(it.name).lowercase(Locale.ROOT) to it.uri.toString() }
         }
         return SystemMediaIndex(
@@ -181,8 +184,158 @@ object GameHubStorage {
             titlescreens = readType(MEDIA_TITLESCREENS),
             physicalMedia = readType(MEDIA_PHYSICAL),
             boxes3d = readType(MEDIA_3DBOXES),
-            miximages = readType(MEDIA_MIXIMAGES)
+            miximages = readType(MEDIA_MIXIMAGES),
+            videos = readType(MEDIA_VIDEOS, VIDEO_EXTENSIONS)
         )
+    }
+
+    /**
+     * Deletes all downloaded videos in default PocketHub storage (and custom SAF storage if set).
+     * Returns the number of deleted video files.
+     */
+    fun deleteAllVideos(
+        context: Context,
+        customTreeUri: String?,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
+    ): Int {
+        val localFiles = mutableListOf<File>()
+        runCatching {
+            val mediaRoot = File(defaultRootDir(context), "media")
+            if (mediaRoot.isDirectory) {
+                mediaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
+                    val videoDir = File(sysDir, MEDIA_VIDEOS)
+                    if (videoDir.isDirectory) {
+                        videoDir.listFiles()?.filter { it.isFile }?.let { localFiles += it }
+                    }
+                }
+            }
+        }
+        val safVideos = mutableListOf<SafChild>()
+        if (!customTreeUri.isNullOrBlank()) {
+            runCatching {
+                val treeUri = Uri.parse(customTreeUri)
+                val mediaDocId = findChildDir(context, treeUri, DocumentsContract.getTreeDocumentId(treeUri), "media")
+                    ?: return@runCatching
+                queryChildren(context, treeUri, mediaDocId).filter { it.isDirectory }.forEach { sysDir ->
+                    val videosDocId = findChildDir(context, treeUri, sysDir.docId, MEDIA_VIDEOS) ?: return@forEach
+                    safVideos += queryChildren(context, treeUri, videosDocId).filter { !it.isDirectory }
+                }
+            }
+        }
+        val total = localFiles.size + safVideos.size
+        var processed = 0
+        var deleted = 0
+        localFiles.forEach { f ->
+            processed++
+            onProgress?.invoke(processed, total, f.name)
+            if (runCatching { f.delete() }.getOrDefault(false)) deleted++
+            val parent = f.parentFile
+            if (parent != null && parent.list()?.isEmpty() == true) runCatching { parent.delete() }
+        }
+        safVideos.forEach { child ->
+            processed++
+            onProgress?.invoke(processed, total, child.name)
+            if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, child.uri) }.getOrDefault(false)) {
+                deleted++
+            }
+        }
+        return deleted
+    }
+
+    /**
+     * Deletes media files and metadata entries belonging to ROMs that no longer exist on disk.
+     * [validBaseKeysBySystem] maps systemId -> set of lowercase ROM base names (raw and sanitized).
+     */
+    fun cleanOrphanedMedia(
+        context: Context,
+        customTreeUri: String?,
+        validBaseKeysBySystem: Map<String, Set<String>>,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
+    ): Int {
+        var deleted = 0
+        // 1. Default file system storage
+        runCatching {
+            val root = defaultRootDir(context)
+            deleted += cleanOrphanedMediaInDir(File(root, "media"), validBaseKeysBySystem, onProgress)
+            val metaRoot = File(root, "metadata")
+            if (metaRoot.isDirectory) {
+                metaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
+                    val sysId = sysDir.name
+                    val validKeys = validBaseKeysBySystem[sysId]
+                    val existing = readSystemMetadata(context, null, sysId)
+                    if (existing.isNotEmpty()) {
+                        val filtered = if (validKeys.isNullOrEmpty()) emptyMap()
+                        else existing.filterKeys { k -> k in validKeys }
+                        val removed = existing.size - filtered.size
+                        if (removed > 0) {
+                            deleted += removed
+                            writeSystemMetadata(context, null, sysId, filtered)
+                        }
+                    }
+                }
+            }
+        }
+        // 2. Custom SAF data tree if configured
+        if (!customTreeUri.isNullOrBlank()) {
+            runCatching {
+                val treeUri = Uri.parse(customTreeUri)
+                val mediaDocId = findChildDir(context, treeUri, DocumentsContract.getTreeDocumentId(treeUri), "media")
+                    ?: return@runCatching
+                val safEntries = mutableListOf<Pair<String, SafChild>>()
+                queryChildren(context, treeUri, mediaDocId).filter { it.isDirectory }.forEach { sysDir ->
+                    queryChildren(context, treeUri, sysDir.docId).filter { it.isDirectory }.forEach { typeDir ->
+                        queryChildren(context, treeUri, typeDir.docId).filter { !it.isDirectory }.forEach { file ->
+                            safEntries += sysDir.name to file
+                        }
+                    }
+                }
+                val total = safEntries.size
+                safEntries.forEachIndexed { idx, (sysName, file) ->
+                    onProgress?.invoke(idx + 1, total, file.name)
+                    val validKeys = validBaseKeysBySystem[sysName].orEmpty()
+                    val key = GameLibraryUtils.romBaseName(file.name).lowercase(Locale.ROOT)
+                    if (key !in validKeys) {
+                        if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, file.uri) }.getOrDefault(false)) {
+                            deleted++
+                        }
+                    }
+                }
+            }
+        }
+        return deleted
+    }
+
+    internal fun cleanOrphanedMediaInDir(
+        mediaRoot: File,
+        validBaseKeysBySystem: Map<String, Set<String>>,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
+    ): Int {
+        if (!mediaRoot.isDirectory) return 0
+        val allFiles = mutableListOf<Pair<String, File>>()
+        mediaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
+            sysDir.listFiles()?.filter { it.isDirectory }?.forEach { typeDir ->
+                typeDir.listFiles()?.filter { it.isFile }?.forEach { file ->
+                    allFiles += sysDir.name to file
+                }
+            }
+        }
+        val total = allFiles.size
+        var deleted = 0
+        allFiles.forEachIndexed { idx, (sysName, file) ->
+            onProgress?.invoke(idx + 1, total, file.name)
+            val validKeys = validBaseKeysBySystem[sysName].orEmpty()
+            val key = GameLibraryUtils.romBaseName(file.name).lowercase(Locale.ROOT)
+            if (key !in validKeys && file.delete()) {
+                deleted++
+            }
+        }
+        mediaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
+            sysDir.listFiles()?.filter { it.isDirectory }?.forEach { typeDir ->
+                if (typeDir.list()?.isEmpty() == true) typeDir.delete()
+            }
+            if (sysDir.list()?.isEmpty() == true) sysDir.delete()
+        }
+        return deleted
     }
 
     fun readSystemMetadata(
@@ -231,7 +384,9 @@ object GameHubStorage {
                     rating = if (obj.has("rating") && !obj.isNull("rating")) obj.optDouble("rating").toFloat() else null,
                     isFavorite = obj.optBoolean("isFavorite", false),
                     playCount = obj.optInt("playCount", 0),
-                    lastPlayedMs = obj.optLong("lastPlayedMs", 0L)
+                    lastPlayedMs = obj.optLong("lastPlayedMs", 0L),
+                    useFileNameAsTitle = obj.optBoolean("useFileNameAsTitle", false),
+                    manualBeaten = if (obj.has("manualBeaten") && !obj.isNull("manualBeaten")) obj.optBoolean("manualBeaten") else null
                 )
             }
         }
@@ -254,6 +409,8 @@ object GameHubStorage {
                 put("isFavorite", m.isFavorite)
                 put("playCount", m.playCount)
                 put("lastPlayedMs", m.lastPlayedMs)
+                if (m.useFileNameAsTitle) put("useFileNameAsTitle", true)
+                if (m.manualBeaten != null) put("manualBeaten", m.manualBeaten)
             })
         }
         return arr.toString()
@@ -383,20 +540,40 @@ object GameHubStorage {
             .firstOrNull { it.isDirectory && it.name.equals(name, ignoreCase = true) }
             ?.docId
 
-    private fun findOrCreateChildDir(context: Context, treeUri: Uri, parentDocId: String, name: String): String? {
-        findChildDir(context, treeUri, parentDocId, name)?.let { return it }
-        val created = DocumentsContract.createDocument(
-            context.contentResolver,
-            DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId),
-            DocumentsContract.Document.MIME_TYPE_DIR,
-            name
-        ) ?: return null
-        return runCatching { DocumentsContract.getDocumentId(created) }.getOrNull()
+    private val safDirLock = Any()
+
+    fun deleteMediaFile(context: Context, uriString: String?): Boolean {
+        if (uriString.isNullOrBlank()) return false
+        return runCatching {
+            val uri = Uri.parse(uriString)
+            when (uri.scheme) {
+                "file" -> uri.path?.let { File(it).delete() } ?: false
+                "content" -> DocumentsContract.deleteDocument(context.contentResolver, uri)
+                else -> false
+            }
+        }.getOrDefault(false)
     }
+
+    private fun findOrCreateChildDir(context: Context, treeUri: Uri, parentDocId: String, name: String): String? =
+        synchronized(safDirLock) {
+            findChildDir(context, treeUri, parentDocId, name)?.let { return@synchronized it }
+            val created = runCatching {
+                DocumentsContract.createDocument(
+                    context.contentResolver,
+                    DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId),
+                    DocumentsContract.Document.MIME_TYPE_DIR,
+                    name
+                )
+            }.getOrNull() ?: return@synchronized findChildDir(context, treeUri, parentDocId, name)
+            runCatching { DocumentsContract.getDocumentId(created) }.getOrNull()
+        }
 
     private fun mimeForExtension(ext: String): String = when (ext.lowercase(Locale.ROOT)) {
         "jpg", "jpeg" -> "image/jpeg"
         "webp" -> "image/webp"
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mkv" -> "video/x-matroska"
         else -> "image/png"
     }
 }

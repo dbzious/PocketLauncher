@@ -27,12 +27,24 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +107,7 @@ fun GameHubScreen(
     val libraryState by GameLibraryRepository.state.collectAsState()
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
+    val scrapeProgress by GameScraper.progress.collectAsState()
 
     LaunchedEffect(Unit) {
         GameLibraryRepository.loadCacheIfNeeded(context)
@@ -135,6 +148,7 @@ fun GameHubScreen(
     var contextMenuTarget by remember { mutableStateOf<Pair<GameHubCollection, androidx.compose.ui.unit.IntRect?>?>(null) }
     val collectionBoundsMap = remember { mutableMapOf<String, androidx.compose.ui.unit.IntRect>() }
     var showHubSettings by remember { mutableStateOf(false) }
+    var initialSettingsSection by remember { mutableStateOf<PocketHubSettingsSection?>(null) }
     var settingsActionHandler by remember { mutableStateOf<((GamepadAction) -> Boolean)?>(null) }
     var showTour by remember(prefs.gameHubTourCompleted) {
         mutableStateOf(!prefs.gameHubTourCompleted)
@@ -211,8 +225,11 @@ fun GameHubScreen(
     val activeCollection = collections.getOrElse(safeCollectionIndex) { GameHubCollection.All }
 
     val raSummaries by com.pocketlauncher.data.games.RetroAchievementsService.summariesByGameId.collectAsState()
-    val completedGameIds = remember(raSummaries) {
-        raSummaries.filterValues { it.isBeatenOrCompleted }.keys
+    val completedGameIds = remember(raSummaries, visibleGames) {
+        visibleGames.asSequence()
+            .filter { it.isBeaten(raSummaries[it.id]) }
+            .map { it.id }
+            .toSet()
     }
     val collectionGames = remember(visibleGames, activeCollection) {
         gamesForCollection(activeCollection, visibleGames)
@@ -994,18 +1011,70 @@ fun GameHubScreen(
                         onOpenGameOptions = { optionsGameId = it.id },
                         onToggleFavorite = { GameLibraryRepository.toggleFavorite(context, it.id) },
                         onScrapeGame = { target ->
-                            scope.launch {
-                                val ok = GameScraper.scrapeGame(context, target)
-                                Toast.makeText(
-                                    context,
-                                    context.getString(if (ok) R.string.game_hub_scrape_done else R.string.game_hub_scrape_failed),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            GameScraper.launchSingleGameScrape(context, target)
                         },
                         onBackToSystems = { currentStep = GameHubStep.SYSTEMS },
                         onOpenSettings = { showHubSettings = true }
                     )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = scrapeProgress?.active == true && !showHubSettings,
+                enter = fadeIn(motionScheme.fastEffectsSpec()),
+                exit = fadeOut(motionScheme.fastEffectsSpec()),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 20.dp, vertical = 12.dp + gamepadHintBottomInset)
+            ) {
+                val sp = scrapeProgress
+                if (sp != null) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .widthIn(min = 220.dp, max = 380.dp)
+                            .clickable {
+                                initialSettingsSection = PocketHubSettingsSection.SCRAPER
+                                showHubSettings = true
+                            }
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = if (sp.total <= 1) {
+                                    stringResource(R.string.pocket_hub_scraping_single_status, sp.currentTitle)
+                                } else {
+                                    stringResource(R.string.settings_game_hub_scraping_progress, sp.completed + 1, sp.total, sp.currentTitle)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (sp.total <= 1) {
+                                androidx.compose.material3.LinearWavyProgressIndicator(
+                                    wavelength = 32.dp,
+                                    amplitude = 0.55f,
+                                    waveSpeed = 8.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                androidx.compose.material3.LinearWavyProgressIndicator(
+                                    progress = { (sp.completed.toFloat() / sp.total.toFloat()).coerceIn(0f, 1f) },
+                                    wavelength = 32.dp,
+                                    amplitude = { 0.55f },
+                                    waveSpeed = 8.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1035,13 +1104,18 @@ fun GameHubScreen(
                     isDualScreenActive = isDualScreenActive,
                     usingGamepad = gamepadDispatcher?.usingGamepad == true,
                     gamepadHintBottomInset = gamepadHintBottomInset,
+                    initialSection = initialSettingsSection,
                     onRegisterActionHandler = { settingsActionHandler = it },
                     onPullFractionChange = { frac -> hubSettingsPullFraction = frac },
                     onLaunchTour = {
                         showHubSettings = false
+                        initialSettingsSection = null
                         showTour = true
                     },
-                    onBack = { showHubSettings = false }
+                    onBack = {
+                        showHubSettings = false
+                        initialSettingsSection = null
+                    }
                 )
             }
         }

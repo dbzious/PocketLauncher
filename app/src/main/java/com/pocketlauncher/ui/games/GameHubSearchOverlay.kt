@@ -518,7 +518,7 @@ internal fun GameHubSearchOverlay(
                                 game = game,
                                 isSelected = idx == safeFocus,
                                 showFocusRing = usingGamepad && idx == safeFocus,
-                                isCompleted = raSummaries[game.id]?.isBeatenOrCompleted == true,
+                                isCompleted = game.isBeaten(raSummaries[game.id]),
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                     fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
