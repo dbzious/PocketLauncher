@@ -283,7 +283,10 @@ internal fun PixelDock(
 
                     val dockFocusAlpha by animateFloatAsState(
                         targetValue = if (focusedDockSlot == slot) 1f else 0f,
-                        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(androidx.compose.animation.core.tween(if (focusedDockSlot == slot) 140 else 380)),
+                        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(
+                            if (focusedDockSlot != null) androidx.compose.animation.core.snap()
+                            else androidx.compose.animation.core.tween(180)
+                        ),
                         label = "dockFocusAlpha_$slot"
                     )
 

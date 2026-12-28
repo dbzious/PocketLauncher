@@ -238,7 +238,9 @@ internal fun HomePagerSection(
             state = pagerState,
             beyondViewportPageCount = HomeGridRepository.MAX_PAGES + toolsPageOffset + if (hasPocketHubPage) 1 else 0,
             userScrollEnabled = !isAnyDragging && homeAux.openFolderId == null && homeAux.resizingWidgetId == null,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .focusProperties { canFocus = false }
         ) { pagerPage ->
             if (hasToolsPage && pagerPage == 0) {
                 BottomScreenToolsPage(
@@ -248,6 +250,12 @@ internal fun HomePagerSection(
                     trackpadSensitivity = trackpadSensitivity,
                     modifier = (if (hideDockInBottomHub) Modifier else Modifier.padding(dockInsetPadding))
                         .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = homeGridOuterBottomPad)
+                        .focusProperties {
+                            if (pagerState.currentPage != 0) {
+                                canFocus = false
+                                onEnter = { cancelFocusChange() }
+                            }
+                        }
                 )
             } else if (hasPocketHubPage && pagerPage == hubPageIndex) {
                 Box(
@@ -266,6 +274,12 @@ internal fun HomePagerSection(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusProperties {
+                        if (pagerState.currentPage != pagerPage) {
+                            canFocus = false
+                            onEnter = { cancelFocusChange() }
+                        }
+                    }
                     .then(
                         if (hasPocketHubPage && pagerPage == lastHomePageIndex) {
                             Modifier.graphicsLayer {
@@ -353,7 +367,9 @@ internal fun HomePagerSection(
                             }
                         val cellFocusAlpha by animateFloatAsState(
                             targetValue = if (cellFocused) 1f else 0f,
-                            animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(if (homeAux.isEditingUi) snap() else tween(if (cellFocused) 140 else 380)),
+                            animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(
+                                if (homeAux.isEditingUi || homeAux.focusHintVisible) snap() else tween(180)
+                            ),
                             label = "cellFocus_${page}_${col}_$row"
                         )
 

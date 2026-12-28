@@ -93,6 +93,8 @@ open class MainActivity : ComponentActivity() {
     private var pendingWidgetScreenKey: String = SCREEN_KEY
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var homePressTick by mutableIntStateOf(0)
+    private var homePressFromBackground by mutableStateOf(false)
+    private var isActivityResumed = false
     private var tourRequested by mutableStateOf(false)
     private var showBottomHubUpdatePopup by mutableStateOf(false)
     private var externalOpenPanel by mutableStateOf<String?>(null)
@@ -396,6 +398,7 @@ open class MainActivity : ComponentActivity() {
                         suppressGamepadHints = tourRequested,
                         modifier = Modifier.graphicsLayer { alpha = if (tourRequested) 0f else 1f },
                         homePressTick = homePressTick,
+                        homePressFromBackground = homePressFromBackground,
                         externalOpenPanel = externalOpenPanel,
                         onExternalOpenPanelConsumed = { externalOpenPanel = null },
                         onOpenOppositePanel = { panel ->
@@ -1317,6 +1320,7 @@ open class MainActivity : ComponentActivity() {
         } else if (intent.getBooleanExtra("pocket_hub_focus_only", false)) {
             // Focus transfer from Pocket Hub Y-swap; do not trigger homePressTick
         } else if (!intent.getBooleanExtra(EXTRA_RESTORE_FOCUS, false)) {
+            homePressFromBackground = !isActivityResumed
             homePressTick++
         }
         dualDisplayManager.refresh()
@@ -1353,6 +1357,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         ensureSecondaryWhenDefault()
         excludeTaskFromRecents()
         com.pocketlauncher.data.games.GameLibraryRepository.onLauncherResumed(applicationContext)
@@ -1362,6 +1367,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        isActivityResumed = false
         super.onPause()
         AppRepository.cancelPendingLaunchRetry(display?.displayId)
     }

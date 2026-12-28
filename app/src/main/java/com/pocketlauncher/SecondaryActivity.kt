@@ -65,6 +65,9 @@ class SecondaryActivity : ComponentActivity() {
     private var pendingWidgetCell: Pair<Int, Int> = 0 to 0
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var homePressTick by mutableIntStateOf(0)
+    private var homePressFromBackground by mutableStateOf(false)
+    private var isActivityResumed = false
+    private var lastBottomTouchMs by mutableStateOf(0L)
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
     private val gamepadInputHandler = GamepadInputHandler()
@@ -208,6 +211,7 @@ class SecondaryActivity : ComponentActivity() {
                         forceWallpaperBlur = tourOnBothScreens,
                         modifier = Modifier.graphicsLayer { alpha = if (tourOnBothScreens) 0f else 1f },
                         homePressTick = homePressTick,
+                        homePressFromBackground = homePressFromBackground,
                         externalOpenPanel = externalOpenPanel,
                         onExternalOpenPanelConsumed = { externalOpenPanel = null },
                         onOpenOppositePanel = { panel ->
@@ -517,7 +521,6 @@ class SecondaryActivity : ComponentActivity() {
                     val bottomAutoDimmed by com.pocketlauncher.data.games.GameLibraryRepository.isBottomScreenAutoDimmed.collectAsState()
                     val isGameRunningOnTop by com.pocketlauncher.data.games.GameLibraryRepository.isGameRunningOnTop.collectAsState()
                     val isSecondaryOnHubPage by com.pocketlauncher.data.games.GameLibraryRepository.isSecondaryOnPocketHubPage.collectAsState()
-                    var lastBottomTouchMs by remember { mutableStateOf(0L) }
                     LaunchedEffect(isGameRunningOnTop, bottomAutoDimmed, lastBottomTouchMs, prefs.gameHubAutoDimBottomOnLaunch, isSecondaryOnHubPage) {
                         val canAutoDim = com.pocketlauncher.data.games.PocketHubDualScreenPolicy.shouldApplyAutoDim(
                             isGameRunningOnTop = isGameRunningOnTop,
@@ -536,42 +539,19 @@ class SecondaryActivity : ComponentActivity() {
                             }
                         }
                     }
-                    if (isGameRunningOnTop && isSecondaryOnHubPage && !bottomAutoDimmed) {
+                    val showAutoDim = bottomAutoDimmed && isSecondaryOnHubPage
+                    val autoDimAlpha by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (showAutoDim) 0.92f else 0f,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = if (showAutoDim) 480 else 220
+                        ),
+                        label = "bottomAutoDimAlpha"
+                    )
+                    if (autoDimAlpha > 0.005f) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                            if (ev.changes.any { it.pressed }) {
-                                                lastBottomTouchMs = android.os.SystemClock.uptimeMillis()
-                                            }
-                                        }
-                                    }
-                                }
-                        )
-                    }
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = bottomAutoDimmed && isSecondaryOnHubPage,
-                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(320)),
-                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.94f))
-                                .pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                            if (ev.changes.any { it.pressed }) {
-                                                lastBottomTouchMs = android.os.SystemClock.uptimeMillis()
-                                                com.pocketlauncher.data.games.GameLibraryRepository.setBottomScreenAutoDimmed(false)
-                                            }
-                                        }
-                                    }
-                                }
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = autoDimAlpha))
                         )
                     }
                 }
@@ -731,7 +711,15 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && !gamepadDispatcher.hintBounds.contains(androidx.compose.ui.geometry.Offset(event.x, event.y))) gamepadDispatcher.usingGamepad = false
+        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            lastBottomTouchMs = android.os.SystemClock.uptimeMillis()
+            if (com.pocketlauncher.data.games.GameLibraryRepository.isBottomScreenAutoDimmed.value) {
+                com.pocketlauncher.data.games.GameLibraryRepository.setBottomScreenAutoDimmed(false)
+            }
+            if (!gamepadDispatcher.hintBounds.contains(androidx.compose.ui.geometry.Offset(event.x, event.y))) {
+                gamepadDispatcher.usingGamepad = false
+            }
+        }
         return super.dispatchTouchEvent(event)
     }
 
@@ -765,6 +753,7 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        isActivityResumed = false
         super.onPause()
         AppRepository.cancelPendingLaunchRetry(display?.displayId)
     }
@@ -780,6 +769,7 @@ class SecondaryActivity : ComponentActivity() {
         } else if (intent.getBooleanExtra("pocket_hub_focus_only", false)) {
             // Focus transfer from Pocket Hub Y-swap; do not trigger homePressTick
         } else {
+            homePressFromBackground = !isActivityResumed
             homePressTick++
         }
         disableTransitionAnimations()
@@ -821,6 +811,7 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         if (!com.pocketlauncher.display.DefaultHome.canShowSecondary(this)) {
             finish()
             return
