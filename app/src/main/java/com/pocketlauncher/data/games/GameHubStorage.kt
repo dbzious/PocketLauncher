@@ -36,6 +36,15 @@ object GameHubStorage {
         return resolveDefaultRootDir(base).also { if (!it.exists()) it.mkdirs() }
     }
 
+    fun deleteDefaultDataDirs(context: Context) {
+        val bases = listOfNotNull(context.getExternalFilesDir(null), context.filesDir).distinct()
+        bases.forEach { base ->
+            listOf(DEFAULT_FOLDER_NAME, LEGACY_FOLDER_NAME).forEach { folder ->
+                runCatching { File(base, folder).deleteRecursively() }
+            }
+        }
+    }
+
     fun defaultDisplayPath(context: Context): String {
         val abs = defaultRootDir(context).absolutePath
         return formatDisplayPath(abs, null)

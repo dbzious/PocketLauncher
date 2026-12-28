@@ -66,6 +66,15 @@ object EsDeThemeLoader {
     private val _importProgress = MutableStateFlow<ThemeImportProgress?>(null)
     val importProgress: StateFlow<ThemeImportProgress?> = _importProgress.asStateFlow()
 
+    fun clearAllThemes(context: Context) {
+        runCatching { File(GameHubStorage.defaultRootDir(context), "themes").deleteRecursively() }
+        _availableThemes.value = emptyList()
+        _importedThemes.value = emptySet()
+        _activeAssets.value = EsDeThemeAssets()
+        _isImporting.value = false
+        _importProgress.value = null
+    }
+
     @Volatile
     private var lastLoadedKey: String? = null
 

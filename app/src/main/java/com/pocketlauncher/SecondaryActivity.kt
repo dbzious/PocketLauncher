@@ -66,7 +66,8 @@ class SecondaryActivity : ComponentActivity() {
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var homePressTick by mutableIntStateOf(0)
     private var homePressFromBackground by mutableStateOf(false)
-    private var isActivityResumed = false
+    private var isActivityStarted = false
+    private var returningFromStop = false
     private var lastBottomTouchMs by mutableStateOf(0L)
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
@@ -753,7 +754,6 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        isActivityResumed = false
         super.onPause()
         AppRepository.cancelPendingLaunchRetry(display?.displayId)
     }
@@ -769,7 +769,8 @@ class SecondaryActivity : ComponentActivity() {
         } else if (intent.getBooleanExtra("pocket_hub_focus_only", false)) {
             // Focus transfer from Pocket Hub Y-swap; do not trigger homePressTick
         } else {
-            homePressFromBackground = !isActivityResumed
+            homePressFromBackground = !isActivityStarted || returningFromStop
+            returningFromStop = false
             homePressTick++
         }
         disableTransitionAnimations()
@@ -785,8 +786,15 @@ class SecondaryActivity : ComponentActivity() {
         }
     }
 
+    override fun onRestart() {
+        super.onRestart()
+        returningFromStop = true
+    }
+
     override fun onStart() {
         super.onStart()
+        isActivityStarted = true
+        com.pocketlauncher.data.games.GameLibraryRepository.setScreenResumed(SCREEN_KEY, true)
         if (isFinishing || !::dualDisplayManager.isInitialized || !::widgetHostManager.isInitialized) return
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         disableTransitionAnimations()
@@ -811,7 +819,7 @@ class SecondaryActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        isActivityResumed = true
+        returningFromStop = false
         if (!com.pocketlauncher.display.DefaultHome.canShowSecondary(this)) {
             finish()
             return
@@ -824,6 +832,9 @@ class SecondaryActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        isActivityStarted = false
+        returningFromStop = false
+        com.pocketlauncher.data.games.GameLibraryRepository.setScreenResumed(SCREEN_KEY, false)
         super.onStop()
         gamepadInputHandler.cancelPending()
         if (::dualDisplayManager.isInitialized) dualDisplayManager.stopListening()

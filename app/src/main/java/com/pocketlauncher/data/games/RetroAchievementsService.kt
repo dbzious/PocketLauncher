@@ -83,6 +83,14 @@ object RetroAchievementsService {
     private val _scanProgress = MutableStateFlow<RaScanProgress?>(null)
     val scanProgress: StateFlow<RaScanProgress?> = _scanProgress.asStateFlow()
 
+    fun clearAllCaches() {
+        _summariesByGameId.value = emptyMap()
+        _loadingGameIds.value = emptySet()
+        _scanProgress.value = null
+        hashCache.clear()
+        consoleListCache.clear()
+    }
+
     @Volatile
     private var scanCancelRequested = false
 

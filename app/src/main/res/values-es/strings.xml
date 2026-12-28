@@ -874,4 +874,11 @@
     <string name="pocket_hub_filter_apply">Aplicar</string>
     <string name="pocket_hub_filter_no_matches">Ningún juego coincide con los filtros activos</string>
     <string name="pocket_hub_bottom_screen_hint">Pantalla inferior</string>
+    <string name="settings_game_hub_maintenance_title">Mantenimiento</string>
+    <string name="settings_game_hub_delete_all_title">Eliminar todos los datos de PocketHub</string>
+    <string name="settings_game_hub_delete_all_desc">Borra la caché de la biblioteca, metadatos y arte scrapeado, colecciones, favoritos, historial de juego, temas importados de ES-DE, credenciales de Scraper/RetroAchievements y ajustes de PocketHub. No toca tus ROMs ni la configuración del escritorio de PocketLauncher.</string>
+    <string name="settings_game_hub_delete_all_confirm_title">¿Eliminar todos los datos de PocketHub?</string>
+    <string name="settings_game_hub_delete_all_confirm_body">¿Estás seguro de que quieres eliminar todos los datos de PocketHub? Se borrarán de forma permanente la caché de biblioteca, metadatos y carátulas scrapeadas, colecciones, favoritos, historial, temas importados de ES-DE, credenciales de Scraper/RetroAchievements y los ajustes de PocketHub. Tus ROMs y el escritorio de PocketLauncher permanecerán intactos.</string>
+    <string name="settings_game_hub_delete_all_confirm_btn">Eliminar todo</string>
+    <string name="settings_game_hub_delete_all_done">Se han eliminado todos los datos de PocketHub</string>
 </resources>

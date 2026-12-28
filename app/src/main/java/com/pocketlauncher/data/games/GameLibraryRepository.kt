@@ -54,22 +54,55 @@ object GameLibraryRepository {
     private val _swapTargetScreen = MutableStateFlow<Pair<String, Long>?>(null)
     val swapTargetScreen: StateFlow<Pair<String, Long>?> = _swapTargetScreen.asStateFlow()
 
+    enum class CompanionSyncAction {
+        OPEN_HUB,
+        CLOSE_HUB_TO_LAST_HOME,
+        GO_FIRST_HOME_PAGE
+    }
+
     data class CompanionSyncEvent(
         val targetScreenKey: String,
-        val open: Boolean,
+        val action: CompanionSyncAction,
         val seq: Long
-    )
+    ) {
+        val open: Boolean get() = action == CompanionSyncAction.OPEN_HUB
+    }
 
     private val companionSyncSeq = java.util.concurrent.atomic.AtomicLong(0L)
     private val _companionSyncEvents = MutableStateFlow<Map<String, CompanionSyncEvent>>(emptyMap())
     val companionSyncEvents: StateFlow<Map<String, CompanionSyncEvent>> = _companionSyncEvents.asStateFlow()
 
     fun requestCompanionSync(targetScreenKey: String, open: Boolean) {
+        val action = if (open) CompanionSyncAction.OPEN_HUB else CompanionSyncAction.CLOSE_HUB_TO_LAST_HOME
         val nextSeq = companionSyncSeq.incrementAndGet()
         _companionSyncEvents.update { prev ->
-            prev + (targetScreenKey to CompanionSyncEvent(targetScreenKey, open, nextSeq))
+            prev + (targetScreenKey to CompanionSyncEvent(targetScreenKey, action, nextSeq))
         }
     }
+
+    fun requestGoFirstHomePage(targetScreenKey: String) {
+        val nextSeq = companionSyncSeq.incrementAndGet()
+        _companionSyncEvents.update { prev ->
+            prev + (targetScreenKey to CompanionSyncEvent(targetScreenKey, CompanionSyncAction.GO_FIRST_HOME_PAGE, nextSeq))
+        }
+    }
+
+    private val screenResumedMap = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val screenOnPocketHubMap = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    fun setScreenResumed(screenKey: String, resumed: Boolean) {
+        screenResumedMap[screenKey] = resumed
+    }
+
+    fun isScreenResumed(screenKey: String): Boolean =
+        screenResumedMap[screenKey] == true
+
+    fun setScreenOnPocketHub(screenKey: String, onHub: Boolean) {
+        screenOnPocketHubMap[screenKey] = onHub
+    }
+
+    fun isScreenOnPocketHub(screenKey: String): Boolean =
+        screenOnPocketHubMap[screenKey] == true
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val scanningFlag = AtomicBoolean(false)
@@ -129,6 +162,30 @@ object GameLibraryRepository {
     }
 
     fun consumeExternalReturnFlag(): Boolean = awaitingExternalReturn.getAndSet(false)
+
+    suspend fun deleteAllPocketHubData(context: Context) {
+        val appContext = context.applicationContext
+        withContext(Dispatchers.IO) {
+            GameHubStorage.deleteDefaultDataDirs(appContext)
+            EsDeThemeLoader.clearAllThemes(appContext)
+            RetroAchievementsService.clearAllCaches()
+            com.pocketlauncher.ui.games.GameArtCache.clear()
+            LauncherSettings.resetPocketHubSettings(appContext)
+            _state.value = GameLibraryState()
+            _customCollections.value = emptyList()
+            _hiddenGameIds.value = emptySet()
+            _selectedGame.value = null
+            _activeSessionGame.value = null
+            _isGameRunningOnTop.value = false
+            _companionBackdropUri.value = null
+            _focusedCollectionKey.value = null
+            _searchOverlayOpen.value = false
+            preservedStepName = null
+            preservedCollectionKey = null
+            preservedGameId = null
+            activePlaySession = null
+        }
+    }
 
     private val _activeHostScreen = MutableStateFlow<String?>(null)
     val activeHostScreen: StateFlow<String?> = _activeHostScreen.asStateFlow()

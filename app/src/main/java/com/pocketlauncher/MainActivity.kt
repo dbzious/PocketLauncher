@@ -94,7 +94,8 @@ open class MainActivity : ComponentActivity() {
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
     private var homePressTick by mutableIntStateOf(0)
     private var homePressFromBackground by mutableStateOf(false)
-    private var isActivityResumed = false
+    private var isActivityStarted = false
+    private var returningFromStop = false
     private var tourRequested by mutableStateOf(false)
     private var showBottomHubUpdatePopup by mutableStateOf(false)
     private var externalOpenPanel by mutableStateOf<String?>(null)
@@ -1320,7 +1321,8 @@ open class MainActivity : ComponentActivity() {
         } else if (intent.getBooleanExtra("pocket_hub_focus_only", false)) {
             // Focus transfer from Pocket Hub Y-swap; do not trigger homePressTick
         } else if (!intent.getBooleanExtra(EXTRA_RESTORE_FOCUS, false)) {
-            homePressFromBackground = !isActivityResumed
+            homePressFromBackground = !isActivityStarted || returningFromStop
+            returningFromStop = false
             homePressTick++
         }
         dualDisplayManager.refresh()
@@ -1332,8 +1334,15 @@ open class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    override fun onRestart() {
+        super.onRestart()
+        returningFromStop = true
+    }
+
     override fun onStart() {
         super.onStart()
+        isActivityStarted = true
+        com.pocketlauncher.data.games.GameLibraryRepository.setScreenResumed(SCREEN_KEY, true)
         com.pocketlauncher.display.LauncherPresence.onPrimaryStarted(this)
         display?.displayId?.let { AppRepository.registerDisplayActivity(it, this) }
         dualDisplayManager.startListening()
@@ -1357,7 +1366,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        isActivityResumed = true
+        returningFromStop = false
         ensureSecondaryWhenDefault()
         excludeTaskFromRecents()
         com.pocketlauncher.data.games.GameLibraryRepository.onLauncherResumed(applicationContext)
@@ -1367,12 +1376,14 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        isActivityResumed = false
         super.onPause()
         AppRepository.cancelPendingLaunchRetry(display?.displayId)
     }
 
     override fun onStop() {
+        isActivityStarted = false
+        returningFromStop = false
+        com.pocketlauncher.data.games.GameLibraryRepository.setScreenResumed(SCREEN_KEY, false)
         super.onStop()
         com.pocketlauncher.display.LauncherPresence.onPrimaryStopped(this)
         SecondaryActivity.closeIfHomeNotSelected(applicationContext)

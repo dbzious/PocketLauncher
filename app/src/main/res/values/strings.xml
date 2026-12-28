@@ -874,4 +874,11 @@
     <string name="pocket_hub_filter_apply">Apply</string>
     <string name="pocket_hub_filter_no_matches">No games match the active filters</string>
     <string name="pocket_hub_bottom_screen_hint">Bottom screen</string>
+    <string name="settings_game_hub_maintenance_title">Maintenance</string>
+    <string name="settings_game_hub_delete_all_title">Delete all PocketHub data</string>
+    <string name="settings_game_hub_delete_all_desc">Clears library cache, scraped metadata and artwork, collections, favorites, play history, imported ES-DE themes, Scraper/RetroAchievements credentials, and PocketHub settings. Your ROMs and PocketLauncher desktop layout will not be touched.</string>
+    <string name="settings_game_hub_delete_all_confirm_title">Delete all PocketHub data?</string>
+    <string name="settings_game_hub_delete_all_confirm_body">Are you sure you want to delete all PocketHub data? This will permanently erase your library cache, scraped artwork and metadata, collections, favorites, play history, imported ES-DE themes, Scraper/RetroAchievements credentials, and PocketHub settings. Your ROM files and PocketLauncher desktop setup will stay intact.</string>
+    <string name="settings_game_hub_delete_all_confirm_btn">Delete all</string>
+    <string name="settings_game_hub_delete_all_done">All PocketHub data deleted</string>
 </resources>

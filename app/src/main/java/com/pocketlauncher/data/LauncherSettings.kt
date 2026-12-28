@@ -1494,6 +1494,24 @@ object LauncherSettings {
             .putString(KEY_GAME_HUB_CUSTOM_FOLDERS, encodeStringMap(updated)).apply()
     }
 
+    /**
+     * Resets all PocketHub-specific preferences (`game_hub_*`) back to defaults while preserving
+     * `game_hub_enabled` and all PocketLauncher desktop, dock, widget, and general settings.
+     */
+    fun resetPocketHubSettings(context: Context) {
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val keysToRemove = pocketHubResettableKeys(sp.all.keys)
+        if (keysToRemove.isNotEmpty()) {
+            val editor = sp.edit()
+            keysToRemove.forEach { editor.remove(it) }
+            editor.commit()
+        }
+        load(context)
+    }
+
+    internal fun pocketHubResettableKeys(allKeys: Set<String>): List<String> =
+        allKeys.filter { it.startsWith("game_hub_") && it != KEY_GAME_HUB_ENABLED }
+
     data class BottomHubNote(val id: String, val content: String)
 
     private const val KEY_BOTTOM_HUB_NOTES_LIST = "bottom_hub_notes_list"

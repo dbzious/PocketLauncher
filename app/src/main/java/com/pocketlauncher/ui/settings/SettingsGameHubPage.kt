@@ -35,10 +35,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -703,6 +705,158 @@ internal fun SettingsGameHubPage(
                         }
                     }
                 }
+            }
+
+            var showDeleteAllDialog by remember { mutableStateOf(false) }
+            var isDeletingAll by remember { mutableStateOf(false) }
+            SettingsCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_game_hub_maintenance_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_game_hub_delete_all_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = { showDeleteAllDialog = true },
+                        enabled = !isDeletingAll,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .settingsFocusable(onActivate = { if (!isDeletingAll) showDeleteAllDialog = true })
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteForever,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_game_hub_delete_all_title),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            if (showDeleteAllDialog) {
+                val dialogFocus = remember { FocusRequester() }
+                var confirmFocused by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    runCatching { dialogFocus.requestFocus() }
+                }
+                CompactDialog(
+                    onDismissRequest = { if (!isDeletingAll) showDeleteAllDialog = false },
+                    modifier = Modifier
+                        .focusRequester(dialogFocus)
+                        .onPreviewKeyEvent { keyEvent ->
+                            val native = keyEvent.nativeKeyEvent
+                            if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                            when (native.keyCode) {
+                                android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    confirmFocused = !confirmFocused
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_BUTTON_A,
+                                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                                android.view.KeyEvent.KEYCODE_ENTER -> {
+                                    if (!isDeletingAll) {
+                                        if (confirmFocused) {
+                                            scope.launch {
+                                                isDeletingAll = true
+                                                GameLibraryRepository.deleteAllPocketHubData(context)
+                                                isDeletingAll = false
+                                                showDeleteAllDialog = false
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.settings_game_hub_delete_all_done),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        } else {
+                                            showDeleteAllDialog = false
+                                        }
+                                    }
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_BUTTON_B,
+                                android.view.KeyEvent.KEYCODE_BACK -> {
+                                    if (!isDeletingAll) showDeleteAllDialog = false
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        .focusable(),
+                    title = {
+                        Text(
+                            text = stringResource(R.string.settings_game_hub_delete_all_confirm_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    content = {
+                        Text(
+                            text = stringResource(R.string.settings_game_hub_delete_all_confirm_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    footer = {
+                        CompactDialogButton(
+                            onClick = { if (!isDeletingAll) showDeleteAllDialog = false },
+                            modifier = if (!confirmFocused) {
+                                Modifier.border(
+                                    2.dp,
+                                    MaterialTheme.colorScheme.primary,
+                                    RoundedCornerShape(999.dp)
+                                )
+                            } else Modifier
+                        ) {
+                            Text(stringResource(android.R.string.cancel))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                if (!isDeletingAll) {
+                                    scope.launch {
+                                        isDeletingAll = true
+                                        GameLibraryRepository.deleteAllPocketHubData(context)
+                                        isDeletingAll = false
+                                        showDeleteAllDialog = false
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.settings_game_hub_delete_all_done),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            },
+                            enabled = !isDeletingAll,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            border = if (confirmFocused) {
+                                BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface)
+                            } else null
+                        ) {
+                            Text(stringResource(R.string.settings_game_hub_delete_all_confirm_btn))
+                        }
+                    }
+                )
             }
         }
         }

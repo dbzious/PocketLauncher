@@ -83,3 +83,49 @@ object PocketHubDualScreenPolicy {
         }
     }
 }
+
+enum class PocketHubHomeAction {
+    /** Returning from an external app/game: stay on the screen's previous page without touching the opposite screen. */
+    STAY_CURRENT_PAGE,
+    /** Pressing Home while inside PocketHub: close overlays and return both screens (or single screen) to the first Launcher page. */
+    RETURN_BOTH_TO_FIRST_HOME_PAGE,
+    /** Pressing Home while in Launcher with an overlay open: close overlays and return to the first Launcher page. */
+    CLOSE_OVERLAYS_AND_GO_FIRST_HOME_PAGE,
+    /** Pressing Home while already in Launcher (both screens in Launcher if dual, no overlays open): open PocketHub. */
+    OPEN_POCKET_HUB,
+    /** Pressing Home while in Launcher when PocketHub cannot be opened: return this screen only to its first Launcher page. */
+    GO_FIRST_HOME_PAGE_ONLY
+}
+
+object PocketHubHomeButtonPolicy {
+    fun resolve(
+        fromExternal: Boolean,
+        isCurrentScreenOnPocketHub: Boolean,
+        hasOpenOverlays: Boolean,
+        pocketHubEnabled: Boolean,
+        isDualScreenActive: Boolean,
+        isOppositeScreenResumedInLauncher: Boolean,
+        isOppositeScreenOnPocketHub: Boolean
+    ): PocketHubHomeAction {
+        if (fromExternal) {
+            return PocketHubHomeAction.STAY_CURRENT_PAGE
+        }
+        if (isCurrentScreenOnPocketHub) {
+            return PocketHubHomeAction.RETURN_BOTH_TO_FIRST_HOME_PAGE
+        }
+        if (hasOpenOverlays) {
+            return PocketHubHomeAction.CLOSE_OVERLAYS_AND_GO_FIRST_HOME_PAGE
+        }
+        if (pocketHubEnabled) {
+            val canOpenHub = if (isDualScreenActive) {
+                isOppositeScreenResumedInLauncher && !isOppositeScreenOnPocketHub
+            } else {
+                true
+            }
+            if (canOpenHub) {
+                return PocketHubHomeAction.OPEN_POCKET_HUB
+            }
+        }
+        return PocketHubHomeAction.GO_FIRST_HOME_PAGE_ONLY
+    }
+}

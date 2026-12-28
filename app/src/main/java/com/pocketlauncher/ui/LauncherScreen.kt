@@ -247,9 +247,11 @@ fun LauncherScreen(
         onClearOverlays = {
             showDrawer = false
             showSettings = false
+            com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(false)
         },
         onOpenPocketHubLocal = { openPocketHubPage(animate = true, syncOpposite = false) },
-        onClosePocketHubLocal = { closePocketHubPage(animate = true, syncOpposite = false) }
+        onClosePocketHubLocal = { closePocketHubPage(animate = true, syncOpposite = false) },
+        onGoFirstHomePageLocal = { scrollPagerCleanly(toolsPageOffset, animate = true) }
     )
     val activeGameHubHost by com.pocketlauncher.data.games.GameLibraryRepository.activeHostScreen.collectAsState()
     val isGameRunningOnTop by com.pocketlauncher.data.games.GameLibraryRepository.isGameRunningOnTop.collectAsState()
@@ -284,21 +286,24 @@ fun LauncherScreen(
         }
     }
 
-    LaunchedEffect(homePressTick) {
-        if (homePressTick > 0) {
-            val fromExternal = homePressFromBackground || com.pocketlauncher.data.games.GameLibraryRepository.consumeExternalReturnFlag()
-            if (fromExternal && showGameHub) {
-                return@LaunchedEffect
-            }
+    LauncherHomeButtonEffect(
+        homePressTick = homePressTick,
+        homePressFromBackground = homePressFromBackground,
+        showGameHub = showGameHub,
+        hasOpenOverlays = showDrawer || showSettings || showWidgetPicker || isFolderOpen || isHomeContextMenuOpen,
+        pocketHubEnabled = prefs.gameHubEnabled,
+        dualForHubSwap = dualForHubSwap,
+        oppositeScreenKey = oppositeScreenKey,
+        onClearOverlays = {
             showSettings = false
             showDrawer = false
             showWidgetPicker = false
             drawerMenuTarget = null
-            if (horizontalPagerState.currentPage != toolsPageOffset) {
-                horizontalPagerState.animateScrollToPage(toolsPageOffset)
-            }
-        }
-    }
+            com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(false)
+        },
+        onGoFirstHomePage = { scrollPagerCleanly(toolsPageOffset, animate = true) },
+        onOpenPocketHub = { openPocketHubPage(animate = true, syncOpposite = dualForHubSwap) }
+    )
 
     LaunchedEffect(externalOpenPanel) {
         when (externalOpenPanel) {
@@ -1256,9 +1261,18 @@ private fun PocketHubDualScreenSyncEffects(
     horizontalPagerState: androidx.compose.foundation.pager.PagerState,
     onClearOverlays: () -> Unit,
     onOpenPocketHubLocal: () -> Unit,
-    onClosePocketHubLocal: () -> Unit
+    onClosePocketHubLocal: () -> Unit,
+    onGoFirstHomePageLocal: () -> Unit
 ) {
     val context = LocalContext.current
+    LaunchedEffect(homeScreenKey, showGameHub) {
+        com.pocketlauncher.data.games.GameLibraryRepository.setScreenOnPocketHub(homeScreenKey, showGameHub)
+    }
+    androidx.compose.runtime.DisposableEffect(homeScreenKey) {
+        onDispose {
+            com.pocketlauncher.data.games.GameLibraryRepository.setScreenOnPocketHub(homeScreenKey, false)
+        }
+    }
     LaunchedEffect(showGameHub, isSecondaryScreen) {
         if (isSecondaryScreen && !showGameHub) {
             com.pocketlauncher.data.games.GameLibraryRepository.setSecondaryOnPocketHubPage(false)
@@ -1309,17 +1323,28 @@ private fun PocketHubDualScreenSyncEffects(
         if (!dualForHubSwap || ev.seq == lastHandledCompanionSeq) return@LaunchedEffect
         lastHandledCompanionSeq = ev.seq
         val hubIdx = pagerLayout.pocketHubPageIndex
-        if (ev.open) {
-            wasSettledOnHub = true
-            wasSettledAsHost = isHostScreenForHub
-            if (hubIdx != null && (horizontalPagerState.targetPage != hubIdx || !showGameHub) && !showSettings && !showDrawer) {
-                onOpenPocketHubLocal()
+        when (ev.action) {
+            com.pocketlauncher.data.games.GameLibraryRepository.CompanionSyncAction.OPEN_HUB -> {
+                wasSettledOnHub = true
+                wasSettledAsHost = isHostScreenForHub
+                if (hubIdx != null && (horizontalPagerState.targetPage != hubIdx || !showGameHub) && !showSettings && !showDrawer) {
+                    onOpenPocketHubLocal()
+                }
             }
-        } else if (!com.pocketlauncher.data.games.GameLibraryRepository.isRecentSwap()) {
-            wasSettledOnHub = false
-            wasSettledAsHost = false
-            if (showGameHub || (hubIdx != null && horizontalPagerState.targetPage == hubIdx)) {
-                onClosePocketHubLocal()
+            com.pocketlauncher.data.games.GameLibraryRepository.CompanionSyncAction.CLOSE_HUB_TO_LAST_HOME -> {
+                if (!com.pocketlauncher.data.games.GameLibraryRepository.isRecentSwap()) {
+                    wasSettledOnHub = false
+                    wasSettledAsHost = false
+                    if (showGameHub || (hubIdx != null && horizontalPagerState.targetPage == hubIdx)) {
+                        onClosePocketHubLocal()
+                    }
+                }
+            }
+            com.pocketlauncher.data.games.GameLibraryRepository.CompanionSyncAction.GO_FIRST_HOME_PAGE -> {
+                wasSettledOnHub = false
+                wasSettledAsHost = false
+                onClearOverlays()
+                onGoFirstHomePageLocal()
             }
         }
     }
@@ -1334,6 +1359,57 @@ private fun PocketHubDualScreenSyncEffects(
             onClearOverlays()
             if (!showGameHub) {
                 onOpenPocketHubLocal()
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherHomeButtonEffect(
+    homePressTick: Int,
+    homePressFromBackground: Boolean,
+    showGameHub: Boolean,
+    hasOpenOverlays: Boolean,
+    pocketHubEnabled: Boolean,
+    dualForHubSwap: Boolean,
+    oppositeScreenKey: String,
+    onClearOverlays: () -> Unit,
+    onGoFirstHomePage: () -> Unit,
+    onOpenPocketHub: () -> Unit
+) {
+    LaunchedEffect(homePressTick) {
+        if (homePressTick <= 0) return@LaunchedEffect
+        val repo = com.pocketlauncher.data.games.GameLibraryRepository
+        val fromExternal = homePressFromBackground || repo.consumeExternalReturnFlag()
+        val action = com.pocketlauncher.data.games.PocketHubHomeButtonPolicy.resolve(
+            fromExternal = fromExternal,
+            isCurrentScreenOnPocketHub = showGameHub,
+            hasOpenOverlays = hasOpenOverlays,
+            pocketHubEnabled = pocketHubEnabled,
+            isDualScreenActive = dualForHubSwap,
+            isOppositeScreenResumedInLauncher = repo.isScreenResumed(oppositeScreenKey),
+            isOppositeScreenOnPocketHub = repo.isScreenOnPocketHub(oppositeScreenKey)
+        )
+        when (action) {
+            com.pocketlauncher.data.games.PocketHubHomeAction.STAY_CURRENT_PAGE -> Unit
+            com.pocketlauncher.data.games.PocketHubHomeAction.RETURN_BOTH_TO_FIRST_HOME_PAGE -> {
+                onClearOverlays()
+                onGoFirstHomePage()
+                if (dualForHubSwap) {
+                    repo.requestGoFirstHomePage(oppositeScreenKey)
+                }
+            }
+            com.pocketlauncher.data.games.PocketHubHomeAction.CLOSE_OVERLAYS_AND_GO_FIRST_HOME_PAGE,
+            com.pocketlauncher.data.games.PocketHubHomeAction.GO_FIRST_HOME_PAGE_ONLY -> {
+                onClearOverlays()
+                onGoFirstHomePage()
+            }
+            com.pocketlauncher.data.games.PocketHubHomeAction.OPEN_POCKET_HUB -> {
+                onClearOverlays()
+                onOpenPocketHub()
+                if (dualForHubSwap) {
+                    repo.requestCompanionSync(oppositeScreenKey, open = true)
+                }
             }
         }
     }
@@ -1511,7 +1587,7 @@ private fun PocketHubPagerPage(
                         },
                         onClose = onClosePocketHub
                     )
-                    if (isSecondaryScreen && isGameHubHostPage && !showDrawer && !showSettings) {
+                    if (isGameHubHostPage && !showDrawer && !showSettings) {
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         val swipeThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
                         Box(
@@ -1540,7 +1616,7 @@ private fun PocketHubPagerPage(
                         game = selectedGameHubEntry,
                         prefs = prefs,
                         primaryDisplayId = primaryDisplayId,
-                        enableSwipeUpDrawer = isSecondaryScreen,
+                        enableSwipeUpDrawer = true,
                         onOpenAppDrawer = onOpenAppDrawer
                     )
                 }

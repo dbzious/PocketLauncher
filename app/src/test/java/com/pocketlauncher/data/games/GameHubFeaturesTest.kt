@@ -865,4 +865,131 @@ class GameHubFeaturesTest {
             ).map { it.id }
         )
     }
+
+    @Test
+    fun homeButtonPolicyCoversAllFourRulesInDualAndSingleScreen() {
+        // 1. Returning from a game launched from PocketHub -> stay on PocketHub on this screen only
+        assertEquals(
+            PocketHubHomeAction.STAY_CURRENT_PAGE,
+            PocketHubHomeButtonPolicy.resolve(
+                fromExternal = true,
+                isCurrentScreenOnPocketHub = true,
+                hasOpenOverlays = false,
+                pocketHubEnabled = true,
+                isDualScreenActive = true,
+                isOppositeScreenResumedInLauncher = true,
+                isOppositeScreenOnPocketHub = true
+            )
+        )
+
+        // 2. Returning from any other external app -> stay on previous Launcher page on this screen only
+        assertEquals(
+            PocketHubHomeAction.STAY_CURRENT_PAGE,
+            PocketHubHomeButtonPolicy.resolve(
+                fromExternal = true,
+                isCurrentScreenOnPocketHub = false,
+                hasOpenOverlays = false,
+                pocketHubEnabled = true,
+                isDualScreenActive = true,
+                isOppositeScreenResumedInLauncher = true,
+                isOppositeScreenOnPocketHub = false
+            )
+        )
+
+        // 3. Pressing Home while inside PocketHub -> return both screens to first Launcher page
+        assertEquals(
+            PocketHubHomeAction.RETURN_BOTH_TO_FIRST_HOME_PAGE,
+            PocketHubHomeButtonPolicy.resolve(
+                fromExternal = false,
+                isCurrentScreenOnPocketHub = true,
+                hasOpenOverlays = false,
+                pocketHubEnabled = true,
+                isDualScreenActive = true,
+                isOppositeScreenResumedInLauncher = true,
+                isOppositeScreenOnPocketHub = true
+            )
+        )
+
+        // 4a. Pressing Home in Launcher with both screens in Launcher and no overlays -> open PocketHub
+        assertEquals(
+            PocketHubHomeAction.OPEN_POCKET_HUB,
+            PocketHubHomeButtonPolicy.resolve(
+                fromExternal = false,
+                isCurrentScreenOnPocketHub = false,
+                hasOpenOverlays = false,
+                pocketHubEnabled = true,
+                isDualScreenActive = true,
+                isOppositeScreenResumedInLauncher = true,
+                isOppositeScreenOnPocketHub = false
+            )
+        )
+
+        // 4b. Pressing Home in Launcher when opposite screen is in an external app -> only go to first page locally
+        assertEquals(
+            PocketHubHomeAction.GO_FIRST_HOME_PAGE_ONLY,
+            PocketHubHomeButtonPolicy.resolve(
+                fromExternal = false,
+                isCurrentScreenOnPocketHub = false,
+                hasOpenOverlays = false,
+                pocketHubEnabled = true,
+                isDualScreenActive = true,
+                isOppositeScreenResumedInLauncher = false,
+                isOppositeScreenOnPocketHub = false
+            )
+        )
+
+        // 4c. Pressing Home in Launcher with an overlay open -> close overlay and go to first page
+        assertEquals(
+            PocketHubHomeAction.CLOSE_OVERLAYS_AND_GO_FIRST_HOME_PAGE,
+            PocketHubHomeButtonPolicy.resolve(
+                fromExternal = false,
+                isCurrentScreenOnPocketHub = false,
+                hasOpenOverlays = true,
+                pocketHubEnabled = true,
+                isDualScreenActive = true,
+                isOppositeScreenResumedInLauncher = true,
+                isOppositeScreenOnPocketHub = false
+            )
+        )
+
+        // 4d. Single-screen / phone mode: Home in Launcher with no overlays -> open PocketHub
+        assertEquals(
+            PocketHubHomeAction.OPEN_POCKET_HUB,
+            PocketHubHomeButtonPolicy.resolve(
+                fromExternal = false,
+                isCurrentScreenOnPocketHub = false,
+                hasOpenOverlays = false,
+                pocketHubEnabled = true,
+                isDualScreenActive = false,
+                isOppositeScreenResumedInLauncher = false,
+                isOppositeScreenOnPocketHub = false
+            )
+        )
+    }
+
+    @Test
+    fun resetPocketHubSettingsTargetsOnlyPocketHubKeysExceptEnabled() {
+        val sampleKeys = setOf(
+            "game_hub_enabled",
+            "game_hub_roms_uri",
+            "game_hub_ra_api_key",
+            "game_hub_system_emulators",
+            "game_hub_custom_system_order",
+            "game_hub_hidden_systems",
+            "desktop_grid_columns",
+            "dock_apps_primary",
+            "theme_color"
+        )
+        val resettable = com.pocketlauncher.data.LauncherSettings.pocketHubResettableKeys(sampleKeys).toSet()
+        assertEquals(
+            setOf(
+                "game_hub_roms_uri",
+                "game_hub_ra_api_key",
+                "game_hub_system_emulators",
+                "game_hub_custom_system_order",
+                "game_hub_hidden_systems"
+            ),
+            resettable
+        )
+    }
 }
