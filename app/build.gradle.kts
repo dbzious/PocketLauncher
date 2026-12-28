@@ -27,6 +27,19 @@ android {
         targetSdk = 36
         versionCode = 8
         versionName = "0.8"
+
+        val ssDevId = signingProp("SCREENSCRAPER_DEV_ID").orEmpty()
+        val ssDevPassword = signingProp("SCREENSCRAPER_DEV_PASSWORD").orEmpty()
+        buildConfigField(
+            "String",
+            "SCREENSCRAPER_DEV_ID",
+            "\"${ssDevId.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        )
+        buildConfigField(
+            "String",
+            "SCREENSCRAPER_DEV_PASSWORD",
+            "\"${ssDevPassword.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        )
     }
 
     val releaseStoreFile = signingProp("RELEASE_STORE_FILE")
@@ -74,6 +87,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {
