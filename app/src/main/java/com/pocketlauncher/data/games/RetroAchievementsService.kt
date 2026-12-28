@@ -59,6 +59,39 @@ data class RetroAchievementsSummary(
         get() = !highestAwardKind.isNullOrBlank() || (numTotal > 0 && completionPercent >= 100)
 }
 
+data class RaRecentAchievement(
+    val id: Int,
+    val gameId: Int,
+    val gameTitle: String,
+    val title: String,
+    val description: String,
+    val points: Int,
+    val badgeUrl: String,
+    val hardcore: Boolean,
+    val dateAwarded: String
+)
+
+data class RaRecentGame(
+    val gameId: Int,
+    val title: String,
+    val consoleName: String,
+    val iconUrl: String?,
+    val boxArtUrl: String?,
+    val numAwarded: Int,
+    val numAwardedHardcore: Int,
+    val numTotal: Int
+)
+
+data class RaUserSummary(
+    val username: String,
+    val userPicUrl: String? = null,
+    val totalPoints: Int,
+    val totalSoftcorePoints: Int,
+    val recentGames: List<RaRecentGame> = emptyList(),
+    val recentAchievements: List<RaRecentAchievement> = emptyList(),
+    val fetchedAtMs: Long = System.currentTimeMillis()
+)
+
 data class RaScanProgress(
     val active: Boolean = false,
     val currentTitle: String = "",
@@ -71,11 +104,16 @@ object RetroAchievementsService {
     const val CONTROL_PANEL_URL = "https://retroachievements.org/settings#keys"
     private const val HASH_CACHE_FILE = "rom_hashes.json"
     private const val RA_CACHE_FILE = "retroachievements.json"
+    private const val RA_USER_SUMMARY_FILE = "ra_user_summary.json"
     private const val MAX_DIRECT_HASH_BYTES = 128L * 1024L * 1024L // 128 MB cap to avoid stalling on giant ISOs
     private const val CACHE_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
+    private const val USER_SUMMARY_TTL_MS = 15L * 60L * 1000L // 15 minutes
 
     private val _summariesByGameId = MutableStateFlow<Map<String, RetroAchievementsSummary>>(emptyMap())
     val summariesByGameId: StateFlow<Map<String, RetroAchievementsSummary>> = _summariesByGameId.asStateFlow()
+
+    private val _userSummary = MutableStateFlow<RaUserSummary?>(null)
+    val userSummary: StateFlow<RaUserSummary?> = _userSummary.asStateFlow()
 
     private val _loadingGameIds = MutableStateFlow<Set<String>>(emptySet())
     val loadingGameIds: StateFlow<Set<String>> = _loadingGameIds.asStateFlow()
@@ -85,6 +123,7 @@ object RetroAchievementsService {
 
     fun clearAllCaches() {
         _summariesByGameId.value = emptyMap()
+        _userSummary.value = null
         _loadingGameIds.value = emptySet()
         _scanProgress.value = null
         hashCache.clear()
@@ -342,6 +381,36 @@ object RetroAchievementsService {
                     _summariesByGameId.value = map
                 }
             }
+            GameHubStorage.readCacheJson(context, customDataUri, RA_USER_SUMMARY_FILE)?.let { raw ->
+                runCatching {
+                    deserializeUserSummary(JSONObject(raw))?.let { _userSummary.value = it }
+                }
+            }
+        }
+    }
+
+    suspend fun loadUserSummary(context: Context, forceRefresh: Boolean = false): RaUserSummary? {
+        val prefs = LauncherSettings.prefs.value
+        val username = prefs.gameHubRaUsername?.takeIf { it.isNotBlank() } ?: return null
+        val apiKey = prefs.gameHubRaApiKey?.takeIf { it.isNotBlank() } ?: return null
+        return withContext(Dispatchers.IO) {
+            loadCachesIfNeeded(context)
+            val cached = _userSummary.value
+            if (!forceRefresh && cached != null &&
+                cached.username.equals(username, ignoreCase = true) &&
+                !cached.userPicUrl.isNullOrBlank() &&
+                (System.currentTimeMillis() - cached.fetchedAtMs) < USER_SUMMARY_TTL_MS
+            ) {
+                return@withContext cached
+            }
+            val u = URLEncoder.encode(username, "UTF-8")
+            val y = URLEncoder.encode(apiKey, "UTF-8")
+            val url = "https://retroachievements.org/API/API_GetUserSummary.php?y=$y&u=$u&g=8&a=12"
+            val body = httpGet(url) ?: return@withContext cached
+            val parsed = parseUserSummaryJson(body, username) ?: return@withContext cached
+            _userSummary.value = parsed
+            saveUserSummaryCache(context, parsed)
+            parsed
         }
     }
 
@@ -354,7 +423,8 @@ object RetroAchievementsService {
         return withContext(Dispatchers.IO) {
             loadCachesIfNeeded(context)
             val cached = _summariesByGameId.value[game.id]
-            if (!forceRefresh && cached != null && (System.currentTimeMillis() - cached.fetchedAtMs) < CACHE_TTL_MS) {
+            val hasCompleteAchievements = cached != null && (cached.numTotal == 0 || cached.achievements.size >= cached.numTotal)
+            if (!forceRefresh && cached != null && hasCompleteAchievements && (System.currentTimeMillis() - cached.fetchedAtMs) < CACHE_TTL_MS) {
                 return@withContext cached
             }
 
@@ -383,7 +453,10 @@ object RetroAchievementsService {
                 }
 
                 if (raGameId == null) return@withContext cached
-                val summary = fetchGameProgress(username, apiKey, raGameId) ?: return@withContext cached
+                val fetched = fetchGameProgress(username, apiKey, raGameId) ?: return@withContext cached
+                val summary = fetched.copy(
+                    highestAwardKind = fetched.highestAwardKind ?: cached?.highestAwardKind
+                )
 
                 if (game.romHash != hash || game.raGameId != raGameId) {
                     GameLibraryRepository.updateGameEntry(
@@ -742,37 +815,46 @@ object RetroAchievementsService {
             var totalProgression = 0
             var earnedProgression = 0
             val achObj = obj.optJSONObject("Achievements")
+            val achArrFallback = if (achObj == null) obj.optJSONArray("Achievements") else null
+            fun parseAchObject(a: JSONObject) {
+                val points = a.optInt("Points", 0)
+                val achType = a.optString("type").lowercase(Locale.ROOT)
+                val dateHardcore = a.optString("DateEarnedHardcore").takeIf { it.isNotBlank() && it != "null" }
+                val dateSoftcore = a.optString("DateEarned").takeIf { it.isNotBlank() && it != "null" }
+                val earnedHardcore = dateHardcore != null
+                val earned = earnedHardcore || dateSoftcore != null
+                if (achType == "win_condition" && earned) earnedWinCondition = true
+                if (achType == "progression") {
+                    totalProgression++
+                    if (earned) earnedProgression++
+                }
+                pointsTotal += points
+                if (earned) pointsEarned += points
+                val rawBadge = a.optString("BadgeName").replace(RA_BADGE_UNSAFE_REGEX, "")
+                val badgeName = rawBadge.ifBlank { "00000" }
+                val badgeSuffix = if (earned) "" else "_lock"
+                achievements += RetroAchievementItem(
+                    id = a.optInt("ID", 0),
+                    title = a.optString("Title"),
+                    description = a.optString("Description"),
+                    points = points,
+                    badgeUrl = "https://media.retroachievements.org/Badge/$badgeName$badgeSuffix.png",
+                    earned = earned,
+                    earnedHardcore = earnedHardcore,
+                    dateEarned = dateHardcore ?: dateSoftcore
+                )
+            }
             if (achObj != null) {
                 val keys = achObj.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
                     val a = achObj.optJSONObject(key) ?: continue
-                    val points = a.optInt("Points", 0)
-                    val achType = a.optString("type").lowercase(Locale.ROOT)
-                    val dateHardcore = a.optString("DateEarnedHardcore").takeIf { it.isNotBlank() && it != "null" }
-                    val dateSoftcore = a.optString("DateEarned").takeIf { it.isNotBlank() && it != "null" }
-                    val earnedHardcore = dateHardcore != null
-                    val earned = earnedHardcore || dateSoftcore != null
-                    if (achType == "win_condition" && earned) earnedWinCondition = true
-                    if (achType == "progression") {
-                        totalProgression++
-                        if (earned) earnedProgression++
-                    }
-                    pointsTotal += points
-                    if (earned) pointsEarned += points
-                    val rawBadge = a.optString("BadgeName").replace(RA_BADGE_UNSAFE_REGEX, "")
-                    val badgeName = rawBadge.ifBlank { "00000" }
-                    val badgeSuffix = if (earned) "" else "_lock"
-                    achievements += RetroAchievementItem(
-                        id = a.optInt("ID", 0),
-                        title = a.optString("Title"),
-                        description = a.optString("Description"),
-                        points = points,
-                        badgeUrl = "https://media.retroachievements.org/Badge/$badgeName$badgeSuffix.png",
-                        earned = earned,
-                        earnedHardcore = earnedHardcore,
-                        dateEarned = dateHardcore ?: dateSoftcore
-                    )
+                    parseAchObject(a)
+                }
+            } else if (achArrFallback != null) {
+                for (i in 0 until achArrFallback.length()) {
+                    val a = achArrFallback.optJSONObject(i) ?: continue
+                    parseAchObject(a)
                 }
             }
 
@@ -810,6 +892,183 @@ object RetroAchievementsService {
             )
         }.getOrNull()
     }
+
+    internal fun parseUserSummaryJson(jsonText: String, username: String): RaUserSummary? = runCatching {
+        val root = JSONObject(jsonText)
+        fun raMediaUrl(raw: String?): String? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) } ?: return null
+            return when {
+                trimmed.startsWith("https://") -> trimmed
+                trimmed.startsWith("/") -> "https://media.retroachievements.org$trimmed"
+                else -> "https://media.retroachievements.org/$trimmed"
+            }
+        }
+        val awardedObj = root.optJSONObject("Awarded")
+        val recentGames = buildList {
+            val arr = root.optJSONArray("RecentlyPlayed") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val g = arr.optJSONObject(i) ?: continue
+                val gId = g.optInt("GameID", 0)
+                val title = g.optString("Title").trim()
+                if (gId <= 0 || title.isBlank()) continue
+                val aw = awardedObj?.optJSONObject(gId.toString())
+                add(
+                    RaRecentGame(
+                        gameId = gId,
+                        title = title,
+                        consoleName = g.optString("ConsoleName").trim(),
+                        iconUrl = raMediaUrl(g.optString("ImageIcon")),
+                        boxArtUrl = raMediaUrl(g.optString("ImageBoxArt"))
+                            ?: raMediaUrl(g.optString("ImageTitle"))
+                            ?: raMediaUrl(g.optString("ImageIngame")),
+                        numAwarded = aw?.optInt("NumAchieved", 0) ?: 0,
+                        numAwardedHardcore = aw?.optInt("NumAchievedHardcore", 0) ?: 0,
+                        numTotal = aw?.optInt("NumPossibleAchievements", g.optInt("NumPossibleAchievements", 0))
+                            ?: g.optInt("NumPossibleAchievements", 0)
+                    )
+                )
+            }
+        }
+        val recentAchievements = buildList {
+            val recentObj = root.optJSONObject("RecentAchievements")
+            if (recentObj != null) {
+                val gameKeys = recentObj.keys()
+                while (gameKeys.hasNext()) {
+                    val gk = gameKeys.next()
+                    val gameAchs = recentObj.optJSONObject(gk) ?: continue
+                    val achKeys = gameAchs.keys()
+                    while (achKeys.hasNext()) {
+                        val ak = achKeys.next()
+                        val a = gameAchs.optJSONObject(ak) ?: continue
+                        val isAwarded = a.optString("IsAwarded") == "1" || a.optInt("IsAwarded", 0) == 1 ||
+                            a.optString("DateAwarded").isNotBlank()
+                        if (!isAwarded) continue
+                        val rawBadge = a.optString("BadgeName").replace(RA_BADGE_UNSAFE_REGEX, "")
+                        val badgeName = rawBadge.ifBlank { "00000" }
+                        val hardcore = a.optString("HardcoreAchieved") == "1" || a.optInt("HardcoreAchieved", 0) == 1
+                        add(
+                            RaRecentAchievement(
+                                id = a.optInt("ID", 0),
+                                gameId = a.optInt("GameID", gk.toIntOrNull() ?: 0),
+                                gameTitle = a.optString("GameTitle").trim(),
+                                title = a.optString("Title").trim(),
+                                description = a.optString("Description").trim(),
+                                points = a.optInt("Points", 0),
+                                badgeUrl = "https://media.retroachievements.org/Badge/$badgeName.png",
+                                hardcore = hardcore,
+                                dateAwarded = a.optString("DateAwarded").trim()
+                            )
+                        )
+                    }
+                }
+            }
+        }.sortedByDescending { it.dateAwarded }
+
+        val resolvedUser = root.optString("User").takeIf { it.isNotBlank() } ?: username
+        val resolvedPic = raMediaUrl(root.optString("UserPic"))
+            ?: "https://media.retroachievements.org/UserPic/${URLEncoder.encode(resolvedUser, "UTF-8")}.png"
+        RaUserSummary(
+            username = resolvedUser,
+            userPicUrl = resolvedPic,
+            totalPoints = root.optInt("TotalPoints", 0),
+            totalSoftcorePoints = root.optInt("TotalSoftcorePoints", 0),
+            recentGames = recentGames,
+            recentAchievements = recentAchievements,
+            fetchedAtMs = System.currentTimeMillis()
+        )
+    }.getOrNull()
+
+    private fun saveUserSummaryCache(context: Context, summary: RaUserSummary) {
+        synchronized(cacheWriteLock) {
+            val customDataUri = LauncherSettings.prefs.value.gameHubDataTreeUri
+            val root = JSONObject().apply {
+                put("username", summary.username)
+                if (summary.userPicUrl != null) put("userPicUrl", summary.userPicUrl)
+                put("totalPoints", summary.totalPoints)
+                put("totalSoftcorePoints", summary.totalSoftcorePoints)
+                put("fetchedAtMs", summary.fetchedAtMs)
+                put("recentGames", JSONArray().apply {
+                    summary.recentGames.forEach { g ->
+                        put(JSONObject().apply {
+                            put("gameId", g.gameId)
+                            put("title", g.title)
+                            put("consoleName", g.consoleName)
+                            if (g.iconUrl != null) put("iconUrl", g.iconUrl)
+                            if (g.boxArtUrl != null) put("boxArtUrl", g.boxArtUrl)
+                            put("numAwarded", g.numAwarded)
+                            put("numAwardedHardcore", g.numAwardedHardcore)
+                            put("numTotal", g.numTotal)
+                        })
+                    }
+                })
+                put("recentAchievements", JSONArray().apply {
+                    summary.recentAchievements.forEach { a ->
+                        put(JSONObject().apply {
+                            put("id", a.id)
+                            put("gameId", a.gameId)
+                            put("gameTitle", a.gameTitle)
+                            put("title", a.title)
+                            put("description", a.description)
+                            put("points", a.points)
+                            put("badgeUrl", a.badgeUrl)
+                            put("hardcore", a.hardcore)
+                            put("dateAwarded", a.dateAwarded)
+                        })
+                    }
+                })
+            }
+            GameHubStorage.writeCacheJson(context, customDataUri, RA_USER_SUMMARY_FILE, root.toString())
+        }
+    }
+
+    private fun deserializeUserSummary(obj: JSONObject): RaUserSummary? = runCatching {
+        val gamesArr = obj.optJSONArray("recentGames") ?: JSONArray()
+        val games = buildList {
+            for (i in 0 until gamesArr.length()) {
+                val g = gamesArr.optJSONObject(i) ?: continue
+                add(
+                    RaRecentGame(
+                        gameId = g.optInt("gameId"),
+                        title = g.optString("title"),
+                        consoleName = g.optString("consoleName"),
+                        iconUrl = g.optString("iconUrl").takeIf { it.isNotBlank() },
+                        boxArtUrl = g.optString("boxArtUrl").takeIf { it.isNotBlank() },
+                        numAwarded = g.optInt("numAwarded"),
+                        numAwardedHardcore = g.optInt("numAwardedHardcore"),
+                        numTotal = g.optInt("numTotal")
+                    )
+                )
+            }
+        }
+        val achArr = obj.optJSONArray("recentAchievements") ?: JSONArray()
+        val achs = buildList {
+            for (i in 0 until achArr.length()) {
+                val a = achArr.optJSONObject(i) ?: continue
+                add(
+                    RaRecentAchievement(
+                        id = a.optInt("id"),
+                        gameId = a.optInt("gameId"),
+                        gameTitle = a.optString("gameTitle"),
+                        title = a.optString("title"),
+                        description = a.optString("description"),
+                        points = a.optInt("points"),
+                        badgeUrl = a.optString("badgeUrl"),
+                        hardcore = a.optBoolean("hardcore"),
+                        dateAwarded = a.optString("dateAwarded")
+                    )
+                )
+            }
+        }
+        RaUserSummary(
+            username = obj.optString("username"),
+            userPicUrl = obj.optString("userPicUrl").takeIf { it.isNotBlank() },
+            totalPoints = obj.optInt("totalPoints"),
+            totalSoftcorePoints = obj.optInt("totalSoftcorePoints"),
+            recentGames = games,
+            recentAchievements = achs,
+            fetchedAtMs = obj.optLong("fetchedAtMs", 0L)
+        )
+    }.getOrNull()
 
     private fun saveHashCache(context: Context) {
         synchronized(cacheWriteLock) {

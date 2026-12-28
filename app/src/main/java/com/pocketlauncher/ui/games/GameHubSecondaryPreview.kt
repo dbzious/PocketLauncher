@@ -968,6 +968,7 @@ internal fun GameHubSecondaryPreview(
 
                     if (showRaDialog && raSummary != null) {
                         RetroAchievementsDetailDialog(
+                            game = target,
                             summary = raSummary,
                             preferHardcore = prefs.gameHubRaPreferHardcore,
                             onDismiss = { showRaDialog = false }
@@ -1193,16 +1194,32 @@ private fun RetroAchievementsCard(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RetroAchievementsDetailDialog(
+    game: GameEntry,
     summary: RetroAchievementsSummary,
     preferHardcore: Boolean,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val focusReq = remember { FocusRequester() }
+    val loadingIds by RetroAchievementsService.loadingGameIds.collectAsState()
+    val isLoadingFull = game.id in loadingIds
+
+    // Auto-fetch full achievement list (unlocked + locked + points) if only a stub summary was cached
+    LaunchedEffect(game.id, summary.numTotal, summary.achievements.size) {
+        if (summary.numTotal > 0 && summary.achievements.size < summary.numTotal) {
+            RetroAchievementsService.loadForGame(context, game, forceRefresh = true)
+        }
+    }
+
     val sortedAchievements = remember(summary.achievements) {
-        summary.achievements.sortedByDescending { it.earned }
+        summary.achievements.sortedWith(
+            compareByDescending<com.pocketlauncher.data.games.RetroAchievementItem> { it.earned || it.earnedHardcore }
+                .thenByDescending { it.dateEarned ?: "" }
+                .thenByDescending { it.points }
+        )
     }
     val unlocked = if (preferHardcore && summary.numAwardedHardcore > 0) summary.numAwardedHardcore else maxOf(summary.numAwarded, summary.numAwardedHardcore)
 
@@ -1301,6 +1318,16 @@ private fun RetroAchievementsDetailDialog(
                     waveSpeed = 5.dp,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (sortedAchievements.isEmpty() && isLoadingFull) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                    }
+                } else {
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1361,6 +1388,7 @@ private fun RetroAchievementsDetailDialog(
                         }
                     }
                 }
+                }
             }
         },
         footer = {
@@ -1377,10 +1405,11 @@ internal fun GamePreviewVideoLayer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val animationsEnabled = LocalAnimationsEnabled.current
     var videoReady by remember(videoUri) { mutableStateOf(false) }
     val videoAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (videoReady) 1f else 0f,
-        animationSpec = tween(durationMillis = 240),
+        animationSpec = if (animationsEnabled) tween(durationMillis = 240) else androidx.compose.animation.core.snap(),
         label = "gamePreviewVideoAlpha"
     )
     val playerRef = remember(videoUri) { arrayOf<android.media.MediaPlayer?>(null) }
