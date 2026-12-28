@@ -111,6 +111,9 @@ object GameLibraryRepository {
         _swapTargetScreen.value = target to now
     }
 
+    fun isRecentSwap(windowMs: Long = 900L): Boolean =
+        System.currentTimeMillis() - lastSwapTimeMs < windowMs
+
     fun requestSwapToScreen(targetScreenKey: String) {
         val now = System.currentTimeMillis()
         if (now - lastSwapTimeMs < 250L) return
@@ -201,6 +204,45 @@ object GameLibraryRepository {
             state.floatValue = clamped
         }
     }
+
+    private val _hubSettingsOpenScreens = MutableStateFlow<Set<String>>(emptySet())
+    val hubSettingsOpenScreens: StateFlow<Set<String>> = _hubSettingsOpenScreens.asStateFlow()
+
+    private val primaryHubSettingsBlurFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val secondaryHubSettingsBlurFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val primaryHubModalDimFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val secondaryHubModalDimFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
+
+    fun hubSettingsBlurFractionState(screenKey: String): androidx.compose.runtime.MutableFloatState =
+        if (screenKey == "secondary") secondaryHubSettingsBlurFrac else primaryHubSettingsBlurFrac
+
+    fun setHubSettingsBlurFraction(screenKey: String, fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        val state = hubSettingsBlurFractionState(screenKey)
+        if (state.floatValue != clamped) state.floatValue = clamped
+    }
+
+    fun hubModalDimFractionState(screenKey: String): androidx.compose.runtime.MutableFloatState =
+        if (screenKey == "secondary") secondaryHubModalDimFrac else primaryHubModalDimFrac
+
+    fun setHubModalDimFraction(screenKey: String, fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        val state = hubModalDimFractionState(screenKey)
+        if (state.floatValue != clamped) state.floatValue = clamped
+    }
+
+    fun setHubSettingsOpen(screenKey: String, open: Boolean) {
+        _hubSettingsOpenScreens.update { prev ->
+            if (open) prev + screenKey else prev - screenKey
+        }
+        if (!open) setHubSettingsBlurFraction(screenKey, 0f)
+    }
+
+    @Volatile
+    var activeHostScreenKey: String? = null
+
+    @Volatile
+    var activeHostGamepadDispatcher: com.pocketlauncher.input.GamepadDispatcher? = null
 
     @Volatile
     private var activePlaySession: Pair<String, Long>? = null

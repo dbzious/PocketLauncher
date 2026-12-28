@@ -2,6 +2,17 @@ package com.pocketlauncher.data.games
 
 import java.util.Locale
 
+enum class ConsoleFamily(val sortOrder: Int) {
+    NINTENDO(0),
+    SONY(1),
+    SEGA(2),
+    MICROSOFT(3),
+    ATARI(4),
+    NEC(5),
+    SNK(6),
+    OTHER(7)
+}
+
 enum class GameSystem(
     val id: String,
     val shortCode: String,
@@ -12,7 +23,8 @@ enum class GameSystem(
     val screenScraperSystemId: Int? = null,
     val libretroSystemName: String? = null,
     val raConsoleId: Int? = null,
-    val tgdbPlatformId: Int? = null
+    val tgdbPlatformId: Int? = null,
+    val family: ConsoleFamily = ConsoleFamily.OTHER
 ) {
     NES(
         id = "nes",
@@ -24,7 +36,8 @@ enum class GameSystem(
         screenScraperSystemId = 3,
         libretroSystemName = "Nintendo - Nintendo Entertainment System",
         raConsoleId = 7,
-        tgdbPlatformId = 7
+        tgdbPlatformId = 7,
+        family = ConsoleFamily.NINTENDO
     ),
     SNES(
         id = "snes",
@@ -36,7 +49,8 @@ enum class GameSystem(
         screenScraperSystemId = 4,
         libretroSystemName = "Nintendo - Super Nintendo Entertainment System",
         raConsoleId = 3,
-        tgdbPlatformId = 6
+        tgdbPlatformId = 6,
+        family = ConsoleFamily.NINTENDO
     ),
     N64(
         id = "n64",
@@ -48,7 +62,8 @@ enum class GameSystem(
         screenScraperSystemId = 14,
         libretroSystemName = "Nintendo - Nintendo 64",
         raConsoleId = 2,
-        tgdbPlatformId = 3
+        tgdbPlatformId = 3,
+        family = ConsoleFamily.NINTENDO
     ),
     GAMECUBE(
         id = "gc",
@@ -60,7 +75,8 @@ enum class GameSystem(
         screenScraperSystemId = 13,
         libretroSystemName = "Nintendo - GameCube",
         raConsoleId = 16,
-        tgdbPlatformId = 2
+        tgdbPlatformId = 2,
+        family = ConsoleFamily.NINTENDO
     ),
     WII(
         id = "wii",
@@ -72,7 +88,8 @@ enum class GameSystem(
         screenScraperSystemId = 16,
         libretroSystemName = "Nintendo - Wii",
         raConsoleId = 19,
-        tgdbPlatformId = 9
+        tgdbPlatformId = 9,
+        family = ConsoleFamily.NINTENDO
     ),
     GB(
         id = "gb",
@@ -84,7 +101,8 @@ enum class GameSystem(
         screenScraperSystemId = 9,
         libretroSystemName = "Nintendo - Game Boy",
         raConsoleId = 4,
-        tgdbPlatformId = 4
+        tgdbPlatformId = 4,
+        family = ConsoleFamily.NINTENDO
     ),
     GBC(
         id = "gbc",
@@ -96,7 +114,8 @@ enum class GameSystem(
         screenScraperSystemId = 10,
         libretroSystemName = "Nintendo - Game Boy Color",
         raConsoleId = 6,
-        tgdbPlatformId = 41
+        tgdbPlatformId = 41,
+        family = ConsoleFamily.NINTENDO
     ),
     GBA(
         id = "gba",
@@ -108,7 +127,8 @@ enum class GameSystem(
         screenScraperSystemId = 12,
         libretroSystemName = "Nintendo - Game Boy Advance",
         raConsoleId = 5,
-        tgdbPlatformId = 5
+        tgdbPlatformId = 5,
+        family = ConsoleFamily.NINTENDO
     ),
     NDS(
         id = "nds",
@@ -120,7 +140,8 @@ enum class GameSystem(
         screenScraperSystemId = 15,
         libretroSystemName = "Nintendo - Nintendo DS",
         raConsoleId = 18,
-        tgdbPlatformId = 8
+        tgdbPlatformId = 8,
+        family = ConsoleFamily.NINTENDO
     ),
     N3DS(
         id = "n3ds",
@@ -132,7 +153,8 @@ enum class GameSystem(
         screenScraperSystemId = 17,
         libretroSystemName = "Nintendo - Nintendo 3DS",
         raConsoleId = 62,
-        tgdbPlatformId = 4912
+        tgdbPlatformId = 4912,
+        family = ConsoleFamily.NINTENDO
     ),
     SWITCH(
         id = "switch",
@@ -144,7 +166,8 @@ enum class GameSystem(
         screenScraperSystemId = 225,
         libretroSystemName = "Nintendo - Switch",
         raConsoleId = null,
-        tgdbPlatformId = 4971
+        tgdbPlatformId = 4971,
+        family = ConsoleFamily.NINTENDO
     ),
     PSX(
         id = "psx",
@@ -156,7 +179,8 @@ enum class GameSystem(
         screenScraperSystemId = 57,
         libretroSystemName = "Sony - PlayStation",
         raConsoleId = 12,
-        tgdbPlatformId = 10
+        tgdbPlatformId = 10,
+        family = ConsoleFamily.SONY
     ),
     PS2(
         id = "ps2",
@@ -168,7 +192,8 @@ enum class GameSystem(
         screenScraperSystemId = 58,
         libretroSystemName = "Sony - PlayStation 2",
         raConsoleId = 21,
-        tgdbPlatformId = 11
+        tgdbPlatformId = 11,
+        family = ConsoleFamily.SONY
     ),
     PSP(
         id = "psp",
@@ -180,7 +205,8 @@ enum class GameSystem(
         screenScraperSystemId = 61,
         libretroSystemName = "Sony - PlayStation Portable",
         raConsoleId = 41,
-        tgdbPlatformId = 13
+        tgdbPlatformId = 13,
+        family = ConsoleFamily.SONY
     ),
     MEGADRIVE(
         id = "megadrive",
@@ -192,7 +218,8 @@ enum class GameSystem(
         screenScraperSystemId = 1,
         libretroSystemName = "Sega - Mega Drive - Genesis",
         raConsoleId = 1,
-        tgdbPlatformId = 18
+        tgdbPlatformId = 18,
+        family = ConsoleFamily.SEGA
     ),
     DREAMCAST(
         id = "dreamcast",
@@ -204,7 +231,8 @@ enum class GameSystem(
         screenScraperSystemId = 23,
         libretroSystemName = "Sega - Dreamcast",
         raConsoleId = 40,
-        tgdbPlatformId = 16
+        tgdbPlatformId = 16,
+        family = ConsoleFamily.SEGA
     ),
     ARCADE(
         id = "arcade",
@@ -231,6 +259,10 @@ enum class GameSystem(
     );
 
     companion object {
+        val FAMILY_ALPHA_COMPARATOR: Comparator<GameSystem> =
+            compareBy<GameSystem> { it.family.sortOrder }
+                .thenBy { it.displayName.lowercase(Locale.ROOT) }
+
         fun fromId(id: String): GameSystem? = entries.firstOrNull { it.id == id }
     }
 }
@@ -418,8 +450,21 @@ object GameLibraryUtils {
         }
     }
 
-    fun collectSlideshowUris(games: List<GameEntry>, maxItems: Int = 24): List<String> {
+    fun collectSlideshowUris(
+        games: List<GameEntry>,
+        maxItems: Int = 24,
+        featuredGameId: String? = null
+    ): List<String> {
         val shotsAndFanart = linkedSetOf<String>()
+        if (!featuredGameId.isNullOrBlank()) {
+            val featured = games.firstOrNull { it.id == featuredGameId }
+            val featuredPrimary = featured?.fanartUri?.takeIf { it.isNotBlank() }
+                ?: featured?.screenshotUri?.takeIf { it.isNotBlank() }
+                ?: featured?.coverUri?.takeIf { it.isNotBlank() }
+            if (featuredPrimary != null) {
+                shotsAndFanart += featuredPrimary
+            }
+        }
         for (g in games) {
             g.screenshotUri?.takeIf { it.isNotBlank() }?.let { shotsAndFanart += it }
             g.fanartUri?.takeIf { it.isNotBlank() }?.let { shotsAndFanart += it }

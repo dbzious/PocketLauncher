@@ -226,6 +226,10 @@ data class LauncherPrefs(
     val gameHubTgdbApiKey: String? = null,
     val gameHubEnabled: Boolean = true,
     val gameHubUseLauncherWallpaper: Boolean = false,
+    val gameHubUseGameArtBackdrop: Boolean = false,
+    val gameHubSystemFeaturedGames: Map<String, String> = emptyMap(),
+    val gameHubCustomSystemOrder: List<String> = emptyList(),
+    val gameHubHiddenSystems: Set<String> = emptySet(),
     val gameHubSystemEmulators: Map<String, String> = emptyMap(),
     val gameHubRetroArchCores: Map<String, String> = emptyMap(),
     val gameHubCustomFolders: Map<String, String> = emptyMap(),
@@ -336,6 +340,10 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_TGDB_API_KEY = "game_hub_tgdb_api_key"
     private const val KEY_GAME_HUB_ENABLED = "game_hub_enabled"
     private const val KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER = "game_hub_use_launcher_wallpaper"
+    private const val KEY_GAME_HUB_USE_GAME_ART_BACKDROP = "game_hub_use_game_art_backdrop"
+    private const val KEY_GAME_HUB_SYSTEM_FEATURED_GAMES = "game_hub_system_featured_games"
+    private const val KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER = "game_hub_custom_system_order"
+    private const val KEY_GAME_HUB_HIDDEN_SYSTEMS = "game_hub_hidden_systems"
     private const val KEY_GAME_HUB_SYSTEM_EMULATORS = "game_hub_system_emulators"
     private const val KEY_GAME_HUB_RETROARCH_CORES = "game_hub_retroarch_cores"
     private const val KEY_GAME_HUB_CUSTOM_FOLDERS = "game_hub_custom_folders"
@@ -536,6 +544,10 @@ object LauncherSettings {
             gameHubTgdbApiKey = sp.getString(KEY_GAME_HUB_TGDB_API_KEY, null),
             gameHubEnabled = sp.getBoolean(KEY_GAME_HUB_ENABLED, true),
             gameHubUseLauncherWallpaper = sp.getBoolean(KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER, false),
+            gameHubUseGameArtBackdrop = sp.getBoolean(KEY_GAME_HUB_USE_GAME_ART_BACKDROP, false),
+            gameHubSystemFeaturedGames = parseStringMap(sp.getString(KEY_GAME_HUB_SYSTEM_FEATURED_GAMES, null)),
+            gameHubCustomSystemOrder = parseStringList(sp.getString(KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER, null)),
+            gameHubHiddenSystems = sp.getStringSet(KEY_GAME_HUB_HIDDEN_SYSTEMS, emptySet())?.toSet() ?: emptySet(),
             gameHubSystemEmulators = parseStringMap(sp.getString(KEY_GAME_HUB_SYSTEM_EMULATORS, null)),
             gameHubRetroArchCores = parseStringMap(sp.getString(KEY_GAME_HUB_RETROARCH_CORES, null)),
             gameHubCustomFolders = parseStringMap(sp.getString(KEY_GAME_HUB_CUSTOM_FOLDERS, null)),
@@ -552,6 +564,22 @@ object LauncherSettings {
             secondary = secondary
         )
     }
+
+    private fun parseStringList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i)
+                    if (v.isNotBlank()) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStringList(list: List<String>): String =
+        org.json.JSONArray().apply { list.forEach { put(it) } }.toString()
 
     private fun parseStringMap(raw: String?): Map<String, String> {
         if (raw.isNullOrBlank()) return emptyMap()
@@ -1405,6 +1433,41 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubUseLauncherWallpaper = enabled)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER, enabled).apply()
+    }
+
+    fun setGameHubUseGameArtBackdrop(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubUseGameArtBackdrop = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_USE_GAME_ART_BACKDROP, enabled).apply()
+    }
+
+    fun setGameHubSystemFeaturedGame(context: Context, systemId: String, gameId: String?) {
+        val updated = _prefs.value.gameHubSystemFeaturedGames.toMutableMap()
+        if (gameId.isNullOrBlank()) updated.remove(systemId) else updated[systemId] = gameId
+        _prefs.value = _prefs.value.copy(gameHubSystemFeaturedGames = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_SYSTEM_FEATURED_GAMES, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubCustomSystemOrder(context: Context, order: List<String>) {
+        val clean = order.distinct()
+        _prefs.value = _prefs.value.copy(gameHubCustomSystemOrder = clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER, encodeStringList(clean)).apply()
+    }
+
+    fun setGameHubSystemHidden(context: Context, collectionKey: String, hidden: Boolean) {
+        val updated = _prefs.value.gameHubHiddenSystems.toMutableSet()
+        if (hidden) updated.add(collectionKey) else updated.remove(collectionKey)
+        _prefs.value = _prefs.value.copy(gameHubHiddenSystems = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putStringSet(KEY_GAME_HUB_HIDDEN_SYSTEMS, updated).apply()
+    }
+
+    fun restoreAllHiddenSystems(context: Context) {
+        _prefs.value = _prefs.value.copy(gameHubHiddenSystems = emptySet())
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putStringSet(KEY_GAME_HUB_HIDDEN_SYSTEMS, emptySet()).apply()
     }
 
     fun setGameHubSystemEmulator(context: Context, systemId: String, packageName: String?) {

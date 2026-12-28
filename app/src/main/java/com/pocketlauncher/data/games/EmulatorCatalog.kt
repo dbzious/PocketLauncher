@@ -33,7 +33,7 @@ object EmulatorCatalog {
         EmulatorDefinition(
             id = "armsx2",
             displayName = "ARMSX2",
-            packageNames = listOf("com.armsx2"),
+            packageNames = listOf("com.armsx2", "come.nanodata.armsx2"),
             supportedSystems = setOf("ps2")
         ),
         EmulatorDefinition(
@@ -222,7 +222,27 @@ object EmulatorCatalog {
                     putExtra("bootPath", pathOrUri)
                 }
             }
-            emulatorPkg == "com.armsx2" || emulatorPkg == "xyz.aethersx2.android" -> {
+            emulatorPkg == "com.armsx2" -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    component = ComponentName(emulatorPkg, "com.armsx2.MainActivity")
+                    setDataAndType(uri, "application/octet-stream")
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("path", pathOrUri)
+                    putExtra("bootPath", pathOrUri)
+                }
+            }
+            emulatorPkg == "come.nanodata.armsx2" -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    setPackage(emulatorPkg)
+                    setDataAndType(uri, "application/octet-stream")
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("path", pathOrUri)
+                    putExtra("bootPath", pathOrUri)
+                }
+            }
+            emulatorPkg == "xyz.aethersx2.android" -> {
                 addComponentIntent("$emulatorPkg.MainActivity") {
                     putExtra("bootPath", pathOrUri)
                 }
@@ -294,8 +314,12 @@ object EmulatorCatalog {
         if (game.androidComponentName != null) {
             val parts = game.androidComponentName.split('/')
             if (parts.size == 2) {
-                GameLibraryRepository.recordPlayed(context, game.id)
-                return AppRepository.launchComponent(context, ComponentName(parts[0], parts[1]), targetDisplayId)
+                val intent = Intent.makeMainActivity(ComponentName(parts[0], parts[1])).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
+                return AppRepository.launchIntentOnDisplay(context, intent, targetDisplayId).also {
+                    if (it.isSuccess) GameLibraryRepository.recordPlayed(context, game.id)
+                }
             }
         }
         val romUriStr = game.romUri ?: return Result.failure(IllegalStateException("Missing ROM URI"))
@@ -306,10 +330,7 @@ object EmulatorCatalog {
 
         val uri = Uri.parse(romUriStr)
         val filePath = resolveSafFilePath(uri)
-        val options = ActivityOptions.makeBasic()
         val resolvedDisplay = targetDisplayId ?: (context as? Activity)?.display?.displayId ?: Display.DEFAULT_DISPLAY
-        options.setLaunchDisplayId(resolvedDisplay)
-        val bundle = options.toBundle()
 
         val candidates = buildCandidateIntents(
             context = context,
@@ -323,18 +344,22 @@ object EmulatorCatalog {
         var lastError: Throwable? = null
         for (intent in candidates) {
             val resolved = context.packageManager.resolveActivity(intent, 0) ?: continue
-            val attempt = runCatching {
-                if (intent.data != null) {
-                    runCatching {
-                        context.grantUriPermission(
-                            resolved.activityInfo.packageName,
-                            intent.data,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        )
-                    }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            if (intent.data != null) {
+                runCatching {
+                    context.grantUriPermission(
+                        resolved.activityInfo.packageName,
+                        intent.data,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
                 }
-                context.startActivity(intent, bundle)
             }
+            val attempt = AppRepository.launchIntentOnDisplay(
+                context = context,
+                intent = intent,
+                targetDisplayId = resolvedDisplay,
+                packageName = resolved.activityInfo.packageName
+            )
             if (attempt.isSuccess) {
                 GameLibraryRepository.recordPlayed(context, game.id)
                 return Result.success(Unit)
