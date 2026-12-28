@@ -282,6 +282,31 @@ internal fun RemoteOrLocalImage(
     }
 }
 
+@Composable
+internal fun rememberLoadedArtBitmap(
+    game: GameEntry,
+    preferredUri: String? = game.coverUri,
+    maxDimension: Int = 420
+): ImageBitmap? {
+    val context = LocalContext.current
+    val cacheKey = when {
+        !preferredUri.isNullOrBlank() -> "$preferredUri@$maxDimension"
+        !game.androidComponentName.isNullOrBlank() -> "android:${game.androidComponentName}"
+        else -> null
+    }
+    var image by remember(cacheKey) { mutableStateOf(cacheKey?.let { GameArtCache.get(it) }) }
+
+    LaunchedEffect(cacheKey) {
+        if (image != null || cacheKey == null) return@LaunchedEffect
+        image = if (!preferredUri.isNullOrBlank()) {
+            loadUriImageBitmap(context, preferredUri, maxDimension)
+        } else if (!game.androidComponentName.isNullOrBlank()) {
+            loadAndroidAppArt(context, game.androidComponentName)
+        } else null
+    }
+    return image
+}
+
 /**
  * Displays game artwork or a clean, minimalist Material 3 tonal placeholder
  * without repeating the game title or duplicating system badges.

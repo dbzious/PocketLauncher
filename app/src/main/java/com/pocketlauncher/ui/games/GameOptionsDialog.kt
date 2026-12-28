@@ -5,16 +5,22 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -23,15 +29,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -97,6 +108,7 @@ import kotlinx.coroutines.launch
 private sealed class GameOptionItem(val key: String) {
     data object Play : GameOptionItem("play")
     data object PlayOpposite : GameOptionItem("play_opposite")
+    data object GameInfo : GameOptionItem("game_info")
     data object ToggleFavorite : GameOptionItem("favorite")
     data object SetAsSystemImage : GameOptionItem("set_sys_img")
     data object Scrape : GameOptionItem("scrape")
@@ -131,11 +143,13 @@ internal fun GameOptionsDialog(
     var showEmulatorPicker by remember { mutableStateOf(false) }
     var showCreateCollection by remember { mutableStateOf(false) }
     var showEditMetadata by remember { mutableStateOf(false) }
+    var showGameInfo by remember { mutableStateOf(false) }
 
     val items = remember(game.id, isDualScreenActive, installedEmulators.size, collections, hasGameArt) {
         buildList {
             add(GameOptionItem.Play)
             if (isDualScreenActive) add(GameOptionItem.PlayOpposite)
+            add(GameOptionItem.GameInfo)
             add(GameOptionItem.ToggleFavorite)
             if (hasGameArt && system != null) add(GameOptionItem.SetAsSystemImage)
             if (game.androidComponentName == null) {
@@ -171,6 +185,7 @@ internal fun GameOptionsDialog(
                 onDismiss()
                 onPlayOpposite()
             }
+            GameOptionItem.GameInfo -> showGameInfo = true
             GameOptionItem.ToggleFavorite -> GameLibraryRepository.toggleFavorite(context, game.id)
             GameOptionItem.SetAsSystemImage -> {
                 val nextId = if (isFeaturedForSystem) null else game.id
@@ -236,8 +251,8 @@ internal fun GameOptionsDialog(
         }
     }
 
-    LaunchedEffect(showEmulatorPicker, showCreateCollection) {
-        if (!showEmulatorPicker && !showCreateCollection) {
+    LaunchedEffect(showEmulatorPicker, showCreateCollection, showEditMetadata, showGameInfo) {
+        if (!showEmulatorPicker && !showCreateCollection && !showEditMetadata && !showGameInfo) {
             runCatching { focusRequester.requestFocus() }
         }
     }
@@ -255,7 +270,7 @@ internal fun GameOptionsDialog(
         modifier = Modifier
             .focusRequester(focusRequester)
             .onPreviewKeyEvent { keyEvent ->
-                if (showEmulatorPicker || showCreateCollection || showEditMetadata) return@onPreviewKeyEvent false
+                if (showEmulatorPicker || showCreateCollection || showEditMetadata || showGameInfo) return@onPreviewKeyEvent false
                 val native = keyEvent.nativeKeyEvent
                 when (native.keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> {
@@ -349,6 +364,12 @@ internal fun GameOptionsDialog(
                             GameOptionItem.PlayOpposite -> OptionActionRow(
                                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                                 label = stringResource(R.string.gamepad_hint_opposite),
+                                focused = isFocused,
+                                onClick = { focusedIdx = idx; executeItem(item) }
+                            )
+                            GameOptionItem.GameInfo -> OptionActionRow(
+                                icon = Icons.Rounded.Info,
+                                label = stringResource(R.string.pocket_hub_game_info_title),
                                 focused = isFocused,
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
@@ -478,6 +499,266 @@ internal fun GameOptionsDialog(
             game = game,
             onDismiss = { showEditMetadata = false }
         )
+    }
+
+    if (showGameInfo) {
+        GameInfoDialog(
+            game = game,
+            showPhysicalArt = prefs.gameHubShowPhysicalArt,
+            onDismiss = { showGameInfo = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GameInfoDialog(
+    game: GameEntry,
+    showPhysicalArt: Boolean,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    val system = remember(game.systemId) { GameSystem.fromId(game.systemId) }
+    val raSummaries by com.pocketlauncher.data.games.RetroAchievementsService.summariesByGameId.collectAsState()
+    val raSummary = raSummaries[game.id]
+    val secondaryArtUri = if (showPhysicalArt) {
+        game.physicalMediaUri ?: game.box3dUri ?: game.miximageUri ?: game.screenshotUri
+    } else {
+        game.screenshotUri
+    }
+    val ratingText = remember(game.rating) {
+        val norm = GameLibraryUtils.normalizeRating(game.rating)
+        if (norm != null && norm > 0f) String.format(java.util.Locale.US, "★ %.1f", norm * 10f) else null
+    }
+    val raText = remember(raSummary) {
+        if (raSummary != null && raSummary.numTotal > 0) {
+            val earned = maxOf(raSummary.numAwarded, raSummary.numAwardedHardcore)
+            "$earned/${raSummary.numTotal}"
+        } else "N/A"
+    }
+
+    RegisterHubModalGamepad(
+        hints = remember {
+            listOf(
+                GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
+                GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
+            )
+        }
+    ) { action ->
+        when (action) {
+            GamepadAction.DPAD_UP -> {
+                scope.launch { scrollState.animateScrollTo((scrollState.value - 140).coerceAtLeast(0)) }
+                true
+            }
+            GamepadAction.DPAD_DOWN -> {
+                scope.launch { scrollState.animateScrollTo((scrollState.value + 140).coerceAtMost(scrollState.maxValue)) }
+                true
+            }
+            GamepadAction.BACK,
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                onDismiss()
+                true
+            }
+            else -> true
+        }
+    }
+
+    CompactDialog(
+        onDismissRequest = onDismiss,
+        inlineOverlay = true,
+        maxWidth = 440.dp,
+        widthFraction = 0.90f,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (system != null) {
+                    GameSystemBadgeMini(system = system, size = 30.dp, highlighted = true)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = game.cleanTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val devPub = listOfNotNull(game.developer, game.publisher).distinct().joinToString(" · ")
+                    if (devPub.isNotBlank()) {
+                        Text(
+                            text = devPub,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        },
+        content = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 330.dp)
+                    .verticalScroll(scrollState)
+            ) {
+                // Uncropped box art + screenshot / physical media showcase
+                val hasCover = !game.coverUri.isNullOrBlank() || game.androidComponentName != null
+                val hasSecondary = !secondaryArtUri.isNullOrBlank()
+                if (hasCover || hasSecondary) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(144.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.surfaceContainerHigh.copy(alpha = 0.7f))
+                            .padding(8.dp)
+                    ) {
+                        val stageW = maxWidth
+                        val stageH = maxHeight
+                        val coverBitmap = rememberLoadedArtBitmap(game, game.coverUri, 480)
+                        val coverAspect = remember(coverBitmap, game.systemId) {
+                            if (coverBitmap != null && coverBitmap.height > 0) {
+                                (coverBitmap.width.toFloat() / coverBitmap.height.toFloat()).coerceIn(0.54f, 1.85f)
+                            } else {
+                                systemDefaultBoxAspect(game.systemId)
+                            }
+                        }
+                        val maxCoverW = stageW * (if (hasSecondary) 0.56f else 1f)
+                        val rawCoverW = stageH * coverAspect
+                        val coverW = minOf(rawCoverW, maxCoverW)
+                        val coverH = (coverW / coverAspect).coerceAtMost(stageH)
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (hasCover) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = colors.surfaceContainerHighest,
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier
+                                        .width(coverW)
+                                        .height(coverH)
+                                ) {
+                                    if (coverBitmap != null) {
+                                        Image(
+                                            bitmap = coverBitmap,
+                                            contentDescription = game.cleanTitle,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        GameArtImage(
+                                            game = game,
+                                            preferredUri = game.coverUri,
+                                            maxDimension = 480,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            }
+                            if (hasSecondary) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) {
+                                    GameArtImage(
+                                        game = game,
+                                        preferredUri = secondaryArtUri,
+                                        maxDimension = 480,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Metadata pills
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    game.releaseYear?.takeIf { it.isNotBlank() }?.let { GameInfoPill(it) }
+                    game.genre?.takeIf { it.isNotBlank() }?.let { GameInfoPill(it) }
+                    ratingText?.let { GameInfoPill(it) }
+                    if (game.playTimeSeconds > 0L) {
+                        GameInfoPill(GameLibraryUtils.formatPlayTime(game.playTimeSeconds), icon = Icons.Rounded.Schedule)
+                    }
+                    GameInfoPill(
+                        text = raText,
+                        icon = Icons.Rounded.EmojiEvents,
+                        accentIcon = raSummary != null && raSummary.numTotal > 0
+                    )
+                }
+
+                // Full description
+                val desc = game.description?.trim()?.takeIf { it.isNotBlank() }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.surfaceContainerHigh.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = desc ?: stringResource(R.string.pocket_hub_game_info_no_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (desc != null) colors.onSurface else colors.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        },
+        footer = {}
+    )
+}
+
+@Composable
+private fun GameInfoPill(
+    text: String,
+    icon: ImageVector? = null,
+    accentIcon: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(9.dp),
+        color = colors.surfaceContainerHighest
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (accentIcon) colors.primary else colors.onSurfaceVariant,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurface,
+                maxLines = 1
+            )
+        }
     }
 }
 

@@ -139,6 +139,7 @@ fun GameHubScreen(
         mutableStateOf(restored ?: GameHubStep.SYSTEMS)
     }
     var systemGridColumns by remember { mutableIntStateOf(3) }
+    var gameGridColumns by remember { mutableIntStateOf(3) }
     var gameFilter by remember { mutableStateOf(GameHubFilterState()) }
     var showFilterDialog by remember { mutableStateOf(false) }
     var alphaJumpLetter by remember { mutableStateOf<Char?>(null) }
@@ -155,6 +156,7 @@ fun GameHubScreen(
     }
 
     val systemViewMode = GameHubViewMode.fromName(prefs.gameHubSystemViewMode)
+    val gamesViewMode = GameHubViewMode.fromName(prefs.gameHubGamesViewMode)
 
     val visibleGames = remember(libraryState.games, hiddenGameIds, prefs.gameHubShowAndroidGames) {
         libraryState.games.filter { g ->
@@ -225,6 +227,11 @@ fun GameHubScreen(
     val activeCollection = collections.getOrElse(safeCollectionIndex) { GameHubCollection.All }
 
     val raSummaries by com.pocketlauncher.data.games.RetroAchievementsService.summariesByGameId.collectAsState()
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.pocketlauncher.data.games.RetroAchievementsService.loadCachesIfNeeded(context)
+        }
+    }
     val completedGameIds = remember(raSummaries, visibleGames) {
         visibleGames.asSequence()
             .filter { it.isBeaten(raSummaries[it.id]) }
@@ -757,37 +764,97 @@ fun GameHubScreen(
                             }
                             GamepadAction.DPAD_UP -> {
                                 if (filteredGames.isNotEmpty()) {
-                                    focusedGameIndex = (focusedGameIndex - 1).coerceAtLeast(0)
+                                    when (gamesViewMode) {
+                                        GameHubViewMode.LIST -> {
+                                            focusedGameIndex = (focusedGameIndex - 1).coerceAtLeast(0)
+                                        }
+                                        GameHubViewMode.GRID -> {
+                                            focusedGameIndex = GameHubNavigation.moveGridIndex(
+                                                safeGameIndex, filteredGames.size, gameGridColumns, -1, 0
+                                            )
+                                        }
+                                        GameHubViewMode.CAROUSEL -> {
+                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = false)
+                                            if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
+                                            focusedGameIndex = nextIdx
+                                            alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                            alphaJumpTick++
+                                        }
+                                    }
                                 }
                                 true
                             }
                             GamepadAction.DPAD_DOWN -> {
                                 if (filteredGames.isNotEmpty()) {
-                                    focusedGameIndex = (focusedGameIndex + 1).coerceAtMost(filteredGames.lastIndex)
+                                    when (gamesViewMode) {
+                                        GameHubViewMode.LIST -> {
+                                            focusedGameIndex = (focusedGameIndex + 1).coerceAtMost(filteredGames.lastIndex)
+                                        }
+                                        GameHubViewMode.GRID -> {
+                                            focusedGameIndex = GameHubNavigation.moveGridIndex(
+                                                safeGameIndex, filteredGames.size, gameGridColumns, 1, 0
+                                            )
+                                        }
+                                        GameHubViewMode.CAROUSEL -> {
+                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = true)
+                                            if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
+                                            focusedGameIndex = nextIdx
+                                            alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                            alphaJumpTick++
+                                        }
+                                    }
                                 }
                                 true
                             }
                             GamepadAction.DPAD_LEFT -> {
                                 if (filteredGames.isNotEmpty()) {
-                                    val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = false)
-                                    if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    when (gamesViewMode) {
+                                        GameHubViewMode.LIST -> {
+                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = false)
+                                            if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
+                                            focusedGameIndex = nextIdx
+                                            alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                            alphaJumpTick++
+                                        }
+                                        GameHubViewMode.GRID -> {
+                                            focusedGameIndex = GameHubNavigation.moveGridIndex(
+                                                safeGameIndex, filteredGames.size, gameGridColumns, 0, -1
+                                            )
+                                        }
+                                        GameHubViewMode.CAROUSEL -> {
+                                            focusedGameIndex = (safeGameIndex - 1).coerceAtLeast(0)
+                                        }
                                     }
-                                    focusedGameIndex = nextIdx
-                                    alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
-                                    alphaJumpTick++
                                 }
                                 true
                             }
                             GamepadAction.DPAD_RIGHT -> {
                                 if (filteredGames.isNotEmpty()) {
-                                    val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = true)
-                                    if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    when (gamesViewMode) {
+                                        GameHubViewMode.LIST -> {
+                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = true)
+                                            if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
+                                            focusedGameIndex = nextIdx
+                                            alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                            alphaJumpTick++
+                                        }
+                                        GameHubViewMode.GRID -> {
+                                            focusedGameIndex = GameHubNavigation.moveGridIndex(
+                                                safeGameIndex, filteredGames.size, gameGridColumns, 0, 1
+                                            )
+                                        }
+                                        GameHubViewMode.CAROUSEL -> {
+                                            focusedGameIndex = (safeGameIndex + 1).coerceAtMost(filteredGames.lastIndex)
+                                        }
                                     }
-                                    focusedGameIndex = nextIdx
-                                    alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
-                                    alphaJumpTick++
                                 }
                                 true
                             }
@@ -1008,6 +1075,7 @@ fun GameHubScreen(
                         onSwitchNextCollection = { switchCollectionDelta(1) },
                         onFocusGame = { focusedGameIndex = it },
                         onPlayGame = { launchGame(it, false) },
+                        onGridColumnsChange = { gameGridColumns = it },
                         onOpenGameOptions = { optionsGameId = it.id },
                         onToggleFavorite = { GameLibraryRepository.toggleFavorite(context, it.id) },
                         onScrapeGame = { target ->

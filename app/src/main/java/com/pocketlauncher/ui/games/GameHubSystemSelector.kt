@@ -1378,7 +1378,7 @@ private fun SystemSelectorListRow(
 }
 
 @Composable
-private fun GridSizeIconButton(
+internal fun GridSizeIconButton(
     cellsPerSide: Int,
     enabled: Boolean,
     contentDescription: String,

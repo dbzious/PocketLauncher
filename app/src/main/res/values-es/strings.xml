@@ -677,6 +677,9 @@
     <string name="game_hub_settings_tab_services">Servicios</string>
     <string name="game_hub_settings_interface_section">Apariencia y navegación</string>
     <string name="game_hub_settings_view_mode">Vista de sistemas</string>
+    <string name="game_hub_settings_games_view_mode">Vista de juegos</string>
+    <string name="pocket_hub_game_info_title">Información del juego</string>
+    <string name="pocket_hub_game_info_no_description">Sin descripción disponible.</string>
     <string name="game_hub_settings_favorites_first">Mostrar favoritos primero</string>
     <string name="game_hub_settings_favorites_first_sub">Siempre en orden alfabético, fijando los favoritos arriba</string>
     <string name="game_hub_settings_slideshow">Diapositivas en pantalla inferior</string>

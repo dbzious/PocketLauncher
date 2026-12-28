@@ -58,12 +58,15 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
@@ -96,8 +99,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.pocketlauncher.R
 import com.pocketlauncher.data.LauncherPrefs
+import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.data.games.EmulatorCatalog
 import com.pocketlauncher.data.games.GameEntry
+import com.pocketlauncher.data.games.GameHubViewMode
 import com.pocketlauncher.data.games.GameLibraryUtils
 import com.pocketlauncher.data.games.GameSystem
 import com.pocketlauncher.ui.theme.LocalAnimationsEnabled
@@ -133,9 +138,14 @@ internal fun GameHubGameExplorer(
     onScrapeGame: (GameEntry) -> Unit,
     onBackToSystems: () -> Unit,
     onOpenSettings: () -> Unit,
+    onGridColumnsChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val gamesViewMode = remember(prefs.gameHubGamesViewMode) {
+        GameHubViewMode.fromName(prefs.gameHubGamesViewMode)
+    }
     val raSummaries by com.pocketlauncher.data.games.RetroAchievementsService.summariesByGameId.collectAsState()
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = (focusedIndex - 3).coerceAtLeast(0)
@@ -144,8 +154,9 @@ internal fun GameHubGameExplorer(
 
     // Ultra-smooth critically damped spring scroll (preserves momentum during continuous D-Pad hold)
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 220f) }
-    var didInitialSnap by remember(activeCollection.key) { mutableStateOf(false) }
-    LaunchedEffect(activeCollection.key, focusedIndex) {
+    var didInitialSnap by remember(activeCollection.key, gamesViewMode) { mutableStateOf(false) }
+    LaunchedEffect(activeCollection.key, focusedIndex, gamesViewMode) {
+        if (gamesViewMode != GameHubViewMode.LIST) return@LaunchedEffect
         if (games.isEmpty() || focusedIndex !in games.indices) return@LaunchedEffect
         if (!didInitialSnap) {
             if (listState.layoutInfo.visibleItemsInfo.isEmpty()) {
@@ -325,6 +336,65 @@ internal fun GameHubGameExplorer(
             Spacer(modifier = Modifier.weight(1f))
 
             val squircleShape = RoundedCornerShape(12.dp)
+            // Compact 3DS-style grid size stepper when in Grid mode
+            if (gamesViewMode == GameHubViewMode.GRID) {
+                val densityLevels = listOf("COMPACT", "COMFORTABLE", "LARGE")
+                val currentDensityIdx = densityLevels.indexOf(prefs.gameHubDensity).let { if (it >= 0) it else 1 }
+                Surface(
+                    shape = RoundedCornerShape(13.dp),
+                    color = colors.surfaceContainerHigh.copy(alpha = if (hasBackdrop) 0.84f else 1f)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.then(com.pocketlauncher.ui.components.etchedGlass()).padding(2.dp)
+                    ) {
+                        GridSizeIconButton(
+                            cellsPerSide = 3,
+                            enabled = currentDensityIdx > 0,
+                            contentDescription = stringResource(R.string.pocket_hub_density_compact),
+                            onClick = {
+                                val next = densityLevels[(currentDensityIdx - 1).coerceAtLeast(0)]
+                                LauncherSettings.setGameHubDensity(context, next)
+                            }
+                        )
+                        GridSizeIconButton(
+                            cellsPerSide = 2,
+                            enabled = currentDensityIdx < densityLevels.lastIndex,
+                            contentDescription = stringResource(R.string.pocket_hub_density_large),
+                            onClick = {
+                                val next = densityLevels[(currentDensityIdx + 1).coerceAtMost(densityLevels.lastIndex)]
+                                LauncherSettings.setGameHubDensity(context, next)
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Quick view mode switcher (LIST -> GRID -> CAROUSEL)
+            FilledTonalIconButton(
+                onClick = {
+                    val nextMode = when (gamesViewMode) {
+                        GameHubViewMode.LIST -> GameHubViewMode.GRID
+                        GameHubViewMode.GRID -> GameHubViewMode.CAROUSEL
+                        GameHubViewMode.CAROUSEL -> GameHubViewMode.LIST
+                    }
+                    LauncherSettings.setGameHubGamesViewMode(context, nextMode.name)
+                },
+                shape = squircleShape,
+                modifier = Modifier.size(36.dp)
+            ) {
+                Icon(
+                    imageVector = when (gamesViewMode) {
+                        GameHubViewMode.LIST -> Icons.Rounded.ViewAgenda
+                        GameHubViewMode.GRID -> Icons.Rounded.GridView
+                        GameHubViewMode.CAROUSEL -> Icons.Rounded.ViewCarousel
+                    },
+                    contentDescription = stringResource(R.string.game_hub_settings_games_view_mode),
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+
             // Filters button (replaces inline search bar)
             Surface(
                 shape = squircleShape,
@@ -439,6 +509,46 @@ internal fun GameHubGameExplorer(
                     }
                 }
             }
+        } else if (gamesViewMode == GameHubViewMode.GRID) {
+            GameHubGamesGridView(
+                collectionKey = activeCollection.key,
+                games = games,
+                recentGameIds = recentGameIds,
+                raSummaries = raSummaries,
+                focusedIndex = focusedIndex,
+                showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
+                prefs = prefs,
+                usingGamepad = usingGamepad,
+                hasBackdrop = hasBackdrop,
+                bottomContentPadding = bottomContentPadding,
+                onGridColumnsChange = onGridColumnsChange,
+                onFocusGame = onFocusGame,
+                onPlayGame = onPlayGame,
+                onOpenGameOptions = onOpenGameOptions,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+            )
+        } else if (gamesViewMode == GameHubViewMode.CAROUSEL) {
+            GameHubGamesCarouselView(
+                collectionKey = activeCollection.key,
+                games = games,
+                recentGameIds = recentGameIds,
+                raSummaries = raSummaries,
+                focusedIndex = focusedIndex,
+                showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
+                prefs = prefs,
+                usingGamepad = usingGamepad,
+                hasBackdrop = hasBackdrop,
+                bottomContentPadding = bottomContentPadding,
+                onFocusGame = onFocusGame,
+                onPlayGame = onPlayGame,
+                onOpenGameOptions = onOpenGameOptions,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
         } else {
             BoxWithConstraints(
                 modifier = Modifier
@@ -872,79 +982,121 @@ private fun GameInspectorPane(
                         )
                     }
 
-                    Row(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(10.dp)
                     ) {
-                        // Cover box (respects natural aspect ratio when FIT, or crisp rounded card when CROP)
-                        val coverShape = RoundedCornerShape(14.dp)
-                        Surface(
-                            shape = coverShape,
-                            color = colors.surfaceContainerHigh.copy(alpha = 0.65f),
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .weight(if (!secondaryArtUri.isNullOrBlank()) 0.44f else 0.48f)
-                        ) {
-                            GameArtImage(
-                                game = target,
-                                preferredUri = target.coverUri,
-                                maxDimension = 540,
-                                contentScale = if (prefs.gameHubCoverFit == "CROP") ContentScale.Crop else ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                        val stageW = maxWidth
+                        val stageH = maxHeight
+                        val hasSecondary = !secondaryArtUri.isNullOrBlank()
+                        val coverBitmap = rememberLoadedArtBitmap(
+                            game = target,
+                            preferredUri = target.coverUri,
+                            maxDimension = 540
+                        )
+                        val coverAspect = remember(coverBitmap, target.systemId) {
+                            if (coverBitmap != null && coverBitmap.height > 0) {
+                                (coverBitmap.width.toFloat() / coverBitmap.height.toFloat()).coerceIn(0.54f, 1.85f)
+                            } else {
+                                systemDefaultBoxAspect(target.systemId)
+                            }
+                        }
+                        // Give the uncropped box art priority (up to 64% width when physical media/screenshot is shown)
+                        val maxCoverW = stageW * (if (hasSecondary) 0.64f else 0.52f)
+                        val rawCoverW = stageH * coverAspect
+                        val coverW: androidx.compose.ui.unit.Dp
+                        val coverH: androidx.compose.ui.unit.Dp
+                        if (rawCoverW > maxCoverW) {
+                            coverW = maxCoverW
+                            coverH = (maxCoverW / coverAspect).coerceAtMost(stageH)
+                        } else {
+                            coverW = rawCoverW
+                            coverH = stageH
                         }
 
-                        if (!secondaryArtUri.isNullOrBlank()) {
-                            val artShape = RoundedCornerShape(14.dp)
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Uncropped box art at its exact natural aspect ratio
+                            val coverShape = RoundedCornerShape(12.dp)
                             Surface(
-                                shape = artShape,
-                                color = if (isSecondaryScreenshot) colors.surfaceContainerHigh.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent,
-                                shadowElevation = if (isSecondaryScreenshot) 4.dp else 0.dp,
+                                shape = coverShape,
+                                color = colors.surfaceContainerHigh.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)),
+                                shadowElevation = 6.dp,
                                 modifier = Modifier
-                                    .weight(0.56f)
-                                    .fillMaxHeight()
+                                    .width(coverW)
+                                    .height(coverH)
                             ) {
-                                GameArtImage(
-                                    game = target,
-                                    preferredUri = secondaryArtUri,
-                                    maxDimension = 540,
-                                    contentScale = if (isSecondaryScreenshot) ContentScale.Crop else ContentScale.Fit,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(if (isSecondaryScreenshot) 0.dp else 4.dp)
-                                )
+                                if (coverBitmap != null) {
+                                    androidx.compose.foundation.Image(
+                                        bitmap = coverBitmap,
+                                        contentDescription = target.title,
+                                        contentScale = ContentScale.FillBounds,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    GameArtImage(
+                                        game = target,
+                                        preferredUri = target.coverUri,
+                                        maxDimension = 540,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
                             }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .weight(0.52f)
-                                    .fillMaxHeight(),
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = target.cleanTitle,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.onSurface,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val devPub = listOfNotNull(target.developer, target.publisher)
-                                    .distinct()
-                                    .joinToString(" · ")
-                                if (devPub.isNotBlank()) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+
+                            if (hasSecondary) {
+                                val artShape = RoundedCornerShape(14.dp)
+                                Surface(
+                                    shape = artShape,
+                                    color = if (isSecondaryScreenshot) colors.surfaceContainerHigh.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent,
+                                    shadowElevation = if (isSecondaryScreenshot) 4.dp else 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(if (isSecondaryScreenshot) 1f else 0.84f)
+                                ) {
+                                    GameArtImage(
+                                        game = target,
+                                        preferredUri = secondaryArtUri,
+                                        maxDimension = 540,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(if (isSecondaryScreenshot) 2.dp else 4.dp)
+                                    )
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    verticalArrangement = Arrangement.Center
+                                ) {
                                     Text(
-                                        text = devPub,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 2,
+                                        text = target.cleanTitle,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = colors.onSurface,
+                                        maxLines = 3,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val devPub = listOfNotNull(target.developer, target.publisher)
+                                        .distinct()
+                                        .joinToString(" · ")
+                                    if (devPub.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = devPub,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }

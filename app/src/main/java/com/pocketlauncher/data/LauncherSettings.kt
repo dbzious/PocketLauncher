@@ -192,6 +192,7 @@ data class LauncherPrefs(
     val gameHubRaApiKey: String? = null,
     val gameHubTourCompleted: Boolean = false,
     val gameHubSystemViewMode: String = "CAROUSEL",
+    val gameHubGamesViewMode: String = "LIST",
     val gameHubFavoritesFirst: Boolean = true,
     val gameHubSlideshowEnabled: Boolean = true,
     val gameHubShowAndroidGames: Boolean = true,
@@ -314,6 +315,7 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_RA_API_KEY = "game_hub_ra_api_key"
     private const val KEY_GAME_HUB_TOUR_COMPLETED = "game_hub_tour_completed"
     private const val KEY_GAME_HUB_SYSTEM_VIEW_MODE = "game_hub_system_view_mode"
+    private const val KEY_GAME_HUB_GAMES_VIEW_MODE = "game_hub_games_view_mode"
     private const val KEY_GAME_HUB_FAVORITES_FIRST = "game_hub_favorites_first"
     private const val KEY_GAME_HUB_SLIDESHOW_ENABLED = "game_hub_slideshow_enabled"
     private const val KEY_GAME_HUB_SHOW_ANDROID_GAMES = "game_hub_show_android_games"
@@ -525,6 +527,7 @@ object LauncherSettings {
             gameHubRaApiKey = sp.getString(KEY_GAME_HUB_RA_API_KEY, null)?.takeIf { it.isNotBlank() },
             gameHubTourCompleted = sp.getBoolean(KEY_GAME_HUB_TOUR_COMPLETED, false),
             gameHubSystemViewMode = sp.getString(KEY_GAME_HUB_SYSTEM_VIEW_MODE, "CAROUSEL") ?: "CAROUSEL",
+            gameHubGamesViewMode = sp.getString(KEY_GAME_HUB_GAMES_VIEW_MODE, "LIST") ?: "LIST",
             gameHubFavoritesFirst = sp.getBoolean(KEY_GAME_HUB_FAVORITES_FIRST, true),
             gameHubSlideshowEnabled = sp.getBoolean(KEY_GAME_HUB_SLIDESHOW_ENABLED, true),
             gameHubShowAndroidGames = sp.getBoolean(KEY_GAME_HUB_SHOW_ANDROID_GAMES, true),
@@ -1243,6 +1246,12 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubSystemViewMode = mode)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_GAME_HUB_SYSTEM_VIEW_MODE, mode).apply()
+    }
+
+    fun setGameHubGamesViewMode(context: Context, mode: String) {
+        _prefs.value = _prefs.value.copy(gameHubGamesViewMode = mode)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_GAMES_VIEW_MODE, mode).apply()
     }
 
     fun setGameHubFavoritesFirst(context: Context, enabled: Boolean) {

@@ -1101,4 +1101,40 @@ class GameHubFeaturesTest {
         )
         assertEquals("mGBA (RetroArch)", EmulatorCatalog.formatRetroArchCoreLabel("mGBA"))
     }
+
+    @Test
+    fun gamesViewModeDefaultsResetAndGridColumnsScaleByWidthAndDensity() {
+        // Default games view mode is LIST and its pref key is included in PocketHub reset
+        assertEquals("LIST", com.pocketlauncher.data.LauncherPrefs().gameHubGamesViewMode)
+        val resettable = com.pocketlauncher.data.LauncherSettings.pocketHubResettableKeys(
+            setOf("game_hub_enabled", "game_hub_games_view_mode", "game_hub_system_view_mode", "theme_color")
+        ).toSet()
+        assertTrue("game_hub_games_view_mode" in resettable)
+
+        // Handheld / secondary screen (~500-640dp): strictly distinct 4 / 3 / 2 columns
+        assertEquals(4, com.pocketlauncher.ui.games.gameGridColumnsFor(500f, "COMPACT"))
+        assertEquals(3, com.pocketlauncher.ui.games.gameGridColumnsFor(500f, "COMFORTABLE"))
+        assertEquals(2, com.pocketlauncher.ui.games.gameGridColumnsFor(500f, "LARGE"))
+        assertEquals(4, com.pocketlauncher.ui.games.gameGridColumnsFor(630f, "COMPACT"))
+        assertEquals(3, com.pocketlauncher.ui.games.gameGridColumnsFor(630f, "COMFORTABLE"))
+        assertEquals(2, com.pocketlauncher.ui.games.gameGridColumnsFor(630f, "LARGE"))
+
+        // Wide primary screen (~800dp): 5 / 4 / 3 columns; tablet (~1000dp): 6 / 5 / 4
+        assertEquals(5, com.pocketlauncher.ui.games.gameGridColumnsFor(800f, "COMPACT"))
+        assertEquals(4, com.pocketlauncher.ui.games.gameGridColumnsFor(800f, "COMFORTABLE"))
+        assertEquals(3, com.pocketlauncher.ui.games.gameGridColumnsFor(800f, "LARGE"))
+        assertEquals(6, com.pocketlauncher.ui.games.gameGridColumnsFor(1000f, "COMPACT"))
+        assertEquals(5, com.pocketlauncher.ui.games.gameGridColumnsFor(1000f, "COMFORTABLE"))
+        assertEquals(4, com.pocketlauncher.ui.games.gameGridColumnsFor(1000f, "LARGE"))
+
+        // 2D grid navigation on a 3-column game grid of 8 items
+        assertEquals(3, com.pocketlauncher.ui.games.GameHubNavigation.moveGridIndex(0, 8, 3, 1, 0))
+        assertEquals(6, com.pocketlauncher.ui.games.GameHubNavigation.moveGridIndex(3, 8, 3, 1, 0))
+        assertEquals(7, com.pocketlauncher.ui.games.GameHubNavigation.moveGridIndex(6, 8, 3, 0, 1))
+        assertEquals(4, com.pocketlauncher.ui.games.GameHubNavigation.moveGridIndex(7, 8, 3, -1, 0))
+
+        // Android Games always sorts last by default
+        val sortedSystems = GameSystem.entries.sortedWith(GameSystem.FAMILY_ALPHA_COMPARATOR)
+        assertEquals(GameSystem.ANDROID, sortedSystems.last())
+    }
 }

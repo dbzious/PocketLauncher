@@ -260,7 +260,7 @@ enum class GameSystem(
 
     companion object {
         val FAMILY_ALPHA_COMPARATOR: Comparator<GameSystem> =
-            compareBy<GameSystem> { it.family.sortOrder }
+            compareBy<GameSystem> { if (it == ANDROID) Int.MAX_VALUE else it.family.sortOrder }
                 .thenBy { it.displayName.lowercase(Locale.ROOT) }
 
         fun fromId(id: String): GameSystem? = entries.firstOrNull { it.id == id }

@@ -168,6 +168,7 @@ private sealed class HubSettingRow(val key: String) {
     data object ThemeLogos : HubSettingRow("theme_logos")
     data object ThemeColor : HubSettingRow("theme_color")
     data object ViewMode : HubSettingRow("view_mode")
+    data object GamesViewMode : HubSettingRow("games_view_mode")
     data object Density : HubSettingRow("density")
     data object CornerRadius : HubSettingRow("corner_radius")
     data object CoverFit : HubSettingRow("cover_fit")
@@ -397,6 +398,7 @@ internal fun GameHubSettingsScreen(
                         titleRes = R.string.pocket_hub_group_layout_shape,
                         rows = listOf(
                             HubSettingRow.ViewMode,
+                            HubSettingRow.GamesViewMode,
                             HubSettingRow.Density,
                             HubSettingRow.CornerRadius
                         )
@@ -649,6 +651,13 @@ internal fun GameHubSettingsScreen(
         LauncherSettings.setGameHubSystemViewMode(context, modes[next].name)
     }
 
+    fun cycleGamesViewMode(delta: Int) {
+        val modes = GameHubViewMode.entries
+        val cur = GameHubViewMode.fromName(prefs.gameHubGamesViewMode).ordinal
+        val next = (cur + delta + modes.size) % modes.size
+        LauncherSettings.setGameHubGamesViewMode(context, modes[next].name)
+    }
+
     fun activateRow(row: HubSettingRow, useSecondary: Boolean) {
         when (row) {
             HubSettingRow.ImportEsDeThemeZip -> if (!isImportingTheme) {
@@ -660,6 +669,7 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.ThemeLogos -> LauncherSettings.setGameHubThemeUseLogos(context, !prefs.gameHubThemeUseLogos)
             HubSettingRow.ThemeColor -> cycleThemeColor(1)
             HubSettingRow.ViewMode -> cycleViewMode(1)
+            HubSettingRow.GamesViewMode -> cycleGamesViewMode(1)
             HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, 1))
             HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, 1))
             HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, 1))
@@ -821,6 +831,7 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.BackgroundSource -> applyBgSource(cycleList(bgSources, currentBgSource(), 1))
                         HubSettingRow.ThemeColor -> cycleThemeColor(1)
                         HubSettingRow.ViewMode -> cycleViewMode(1)
+                        HubSettingRow.GamesViewMode -> cycleGamesViewMode(1)
                         HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, 1))
                         HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, 1))
                         HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, 1))
@@ -872,6 +883,7 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.BackgroundSource -> applyBgSource(cycleList(bgSources, currentBgSource(), -1))
                         HubSettingRow.ThemeColor -> cycleThemeColor(-1)
                         HubSettingRow.ViewMode -> cycleViewMode(-1)
+                        HubSettingRow.GamesViewMode -> cycleGamesViewMode(-1)
                         HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, -1))
                         HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, -1))
                         HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, -1))
@@ -1499,6 +1511,16 @@ private fun SettingsRowsList(
                         selectedIdx = mode.ordinal,
                         focused = focused,
                         onSelect = { i -> onFocusRow(idx); onSelectViewMode(GameHubViewMode.entries[i]) }
+                    )
+                }
+                HubSettingRow.GamesViewMode -> {
+                    val mode = GameHubViewMode.fromName(prefs.gameHubGamesViewMode)
+                    HubSegmentedCard(
+                        title = stringResource(R.string.game_hub_settings_games_view_mode),
+                        options = listOf(stringResource(R.string.game_hub_view_carousel), stringResource(R.string.game_hub_view_grid), stringResource(R.string.game_hub_view_list)),
+                        selectedIdx = mode.ordinal,
+                        focused = focused,
+                        onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubGamesViewMode(context, GameHubViewMode.entries[i].name) }
                     )
                 }
                 HubSettingRow.Density -> {
