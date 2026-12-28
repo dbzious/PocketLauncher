@@ -198,6 +198,13 @@ fun LauncherScreen(
     val isHostScreenForHub = !dualForHubSwap || prefs.gameHubPreferredHostScreen == homeScreenKey
     val oppositeScreenKey = if (homeScreenKey == "secondary") "primary" else "secondary"
     var openGameHubSettingsFromHub by remember { mutableStateOf(false) }
+    var preHubGridPage by remember(homeScreenKey) { mutableStateOf(toolsPageOffset) }
+    LaunchedEffect(horizontalPagerState.settledPage, pagerLayout) {
+        val settled = horizontalPagerState.settledPage
+        if (!pagerLayout.isPocketHubPage(settled) && settled in toolsPageOffset..pagerLayout.lastGridPageIndex) {
+            preHubGridPage = settled
+        }
+    }
     val pagerScrollJob = remember { arrayOf<kotlinx.coroutines.Job?>(null) }
     fun scrollPagerCleanly(targetIdx: Int, animate: Boolean) {
         pagerScrollJob[0]?.cancel()
@@ -218,6 +225,10 @@ fun LauncherScreen(
     fun openPocketHubPage(animate: Boolean = true, syncOpposite: Boolean = true) {
         if (!com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubEnabled) return
         val targetIdx = pagerLayout.pocketHubPageIndex ?: return
+        val settled = horizontalPagerState.settledPage
+        if (!pagerLayout.isPocketHubPage(settled) && settled in toolsPageOffset..pagerLayout.lastGridPageIndex) {
+            preHubGridPage = settled
+        }
         showDrawer = false
         showSettings = false
         if (syncOpposite && dualForHubSwap && com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubAutoSyncCompanion) {
@@ -226,7 +237,7 @@ fun LauncherScreen(
         scrollPagerCleanly(targetIdx, animate)
     }
     fun closePocketHubPage(animate: Boolean = true, syncOpposite: Boolean = true) {
-        val targetIdx = pagerLayout.lastGridPageIndex
+        val targetIdx = preHubGridPage.coerceIn(toolsPageOffset, pagerLayout.lastGridPageIndex)
         if (syncOpposite && dualForHubSwap && !com.pocketlauncher.data.games.GameLibraryRepository.isRecentSwap()) {
             com.pocketlauncher.data.games.GameLibraryRepository.requestCompanionSync(oppositeScreenKey, open = false)
         }
@@ -275,7 +286,10 @@ fun LauncherScreen(
         val requestedPage = request.first
         val targetPage = requestedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)) + toolsPageOffset
         if (horizontalPagerState.currentPage != targetPage) {
-            horizontalPagerState.animateScrollToPage(targetPage)
+            if (showGameHub && dualForHubSwap) {
+                com.pocketlauncher.data.games.GameLibraryRepository.requestCompanionSync(oppositeScreenKey, open = false)
+            }
+            scrollPagerCleanly(targetPage, animate = com.pocketlauncher.data.LauncherSettings.prefs.value.animationsEnabled)
         }
         lastHandledHomeScrollRequest = request.second
     }
@@ -998,6 +1012,16 @@ fun LauncherScreen(
                 gridConfig = GridConfig(screenSettings.gridColumns, screenSettings.gridRows),
                 hapticEnabled = prefs.hapticEnabled,
                 isDraggingWidgetOut = externalDraggedWidget != null || widgetPickerClosedByDrag,
+                gameHubEnabled = prefs.gameHubEnabled,
+                onSelectHubWidget = { hubType ->
+                    showWidgetPicker = false
+                    HomeGridRepository.addHubWidget(
+                        context = context,
+                        screenKey = homeScreenKey,
+                        type = hubType,
+                        config = GridConfig(screenSettings.gridColumns, screenSettings.gridRows)
+                    )
+                },
                 onSelectWidgetAuto = { option ->
                     showWidgetPicker = false
                     onSelectWidgetAuto(option, (horizontalPagerState.currentPage - toolsPageOffset).coerceAtLeast(0))

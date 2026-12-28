@@ -143,6 +143,7 @@ internal fun GameHubGameExplorer(
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val explorerAnimationsEnabled = LocalAnimationsEnabled.current
     val gamesViewMode = remember(prefs.gameHubGamesViewMode) {
         GameHubViewMode.fromName(prefs.gameHubGamesViewMode)
     }
@@ -184,7 +185,7 @@ internal fun GameHubGameExplorer(
             val delta = itemCenter - viewportCenter
             val deadzone = (item.size * 0.25f).toInt().coerceAtLeast(6)
             if (kotlin.math.abs(delta) > deadzone) {
-                if (kotlin.math.abs(delta) > viewportHeight * 0.9f) {
+                if (!explorerAnimationsEnabled || kotlin.math.abs(delta) > viewportHeight * 0.9f) {
                     listState.scrollBy(delta.toFloat())
                 } else {
                     listState.animateScrollBy(
@@ -369,30 +370,6 @@ internal fun GameHubGameExplorer(
                         )
                     }
                 }
-            }
-
-            // Quick view mode switcher (LIST -> GRID -> CAROUSEL)
-            FilledTonalIconButton(
-                onClick = {
-                    val nextMode = when (gamesViewMode) {
-                        GameHubViewMode.LIST -> GameHubViewMode.GRID
-                        GameHubViewMode.GRID -> GameHubViewMode.CAROUSEL
-                        GameHubViewMode.CAROUSEL -> GameHubViewMode.LIST
-                    }
-                    LauncherSettings.setGameHubGamesViewMode(context, nextMode.name)
-                },
-                shape = squircleShape,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = when (gamesViewMode) {
-                        GameHubViewMode.LIST -> Icons.Rounded.ViewAgenda
-                        GameHubViewMode.GRID -> Icons.Rounded.GridView
-                        GameHubViewMode.CAROUSEL -> Icons.Rounded.ViewCarousel
-                    },
-                    contentDescription = stringResource(R.string.game_hub_settings_games_view_mode),
-                    modifier = Modifier.size(19.dp)
-                )
             }
 
             // Filters button (replaces inline search bar)
@@ -896,6 +873,7 @@ private fun GameInspectorPane(
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val explorerAnimationsEnabled = LocalAnimationsEnabled.current
     val animationsEnabled = LocalAnimationsEnabled.current
 
     AnimatedContent(

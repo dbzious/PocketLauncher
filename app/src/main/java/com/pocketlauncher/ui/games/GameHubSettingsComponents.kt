@@ -120,12 +120,13 @@ internal fun HubThemeColorRow(
                     )
                 }
             }
+            val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
             paletteOrder.forEach { colorId ->
                 val swatch = com.pocketlauncher.ui.theme.pocketHubAccentColor(colorId)
                 val sel = selectedColorIdx == colorId
                 val swatchScale by animateFloatAsState(
                     targetValue = if (sel) 1.12f else 1f,
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
                     label = "hubSwatchScale_$colorId"
                 )
                 Box(

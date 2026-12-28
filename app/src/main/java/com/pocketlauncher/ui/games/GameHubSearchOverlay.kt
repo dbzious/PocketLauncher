@@ -128,6 +128,7 @@ internal fun GameHubSearchOverlay(
         onFocusedGameChange(results.getOrNull(safeFocus))
     }
 
+    val searchAnimationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 220f) }
     LaunchedEffect(safeFocus, results.size) {
         if (results.isNotEmpty() && safeFocus in results.indices) {
@@ -143,7 +144,7 @@ internal fun GameHubSearchOverlay(
                 val itemCenter = target.offset + target.size / 2
                 val delta = itemCenter - viewportCenter
                 if (kotlin.math.abs(delta) > target.size / 3) {
-                    if (kotlin.math.abs(delta) > viewportHeight * 0.9f) {
+                    if (!searchAnimationsEnabled || kotlin.math.abs(delta) > viewportHeight * 0.9f) {
                         listState.scrollBy(delta.toFloat())
                     } else {
                         listState.animateScrollBy(delta.toFloat(), animationSpec = smoothSpring)
@@ -305,27 +306,28 @@ internal fun GameHubSearchOverlay(
         if (query.isNotEmpty()) query = "" else onDismiss()
     }
 
-    var entered by remember { mutableStateOf(false) }
+    val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+    var entered by remember { mutableStateOf(!animationsEnabled) }
     LaunchedEffect(Unit) { entered = true }
     val cardScale by animateFloatAsState(
         targetValue = if (entered) 1f else 0.91f,
-        animationSpec = spring(
+        animationSpec = if (animationsEnabled) spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
-        ),
+        ) else androidx.compose.animation.core.snap(),
         label = "searchCardScale"
     )
     val cardOffsetY by animateFloatAsState(
         targetValue = if (entered) 0f else -28f,
-        animationSpec = spring(
+        animationSpec = if (animationsEnabled) spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
-        ),
+        ) else androidx.compose.animation.core.snap(),
         label = "searchCardOffsetY"
     )
     val cardAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultEffectsSpec() else androidx.compose.animation.core.snap(),
         label = "searchCardAlpha"
     )
 
@@ -519,14 +521,16 @@ internal fun GameHubSearchOverlay(
                                 isSelected = idx == safeFocus,
                                 showFocusRing = usingGamepad && idx == safeFocus,
                                 isCompleted = game.isBeaten(raSummaries[game.id]),
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                    fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                    placementSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
+                                modifier = if (animationsEnabled) {
+                                    Modifier.animateItem(
+                                        fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
                                     )
-                                ),
+                                } else Modifier,
                                 onClick = {
                                     focusedIdx = idx
                                     keyboardController?.hide()
@@ -559,13 +563,14 @@ private fun SearchGameRow(
     onLongClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
     val system = remember(game.systemId) { GameSystem.fromId(game.systemId) }
     val focusProgress by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(
+        animationSpec = if (animationsEnabled) androidx.compose.animation.core.tween(
             durationMillis = 120,
             easing = androidx.compose.animation.core.FastOutSlowInEasing
-        ),
+        ) else androidx.compose.animation.core.snap(),
         label = "searchRowFocus"
     )
     val bg = androidx.compose.ui.graphics.lerp(

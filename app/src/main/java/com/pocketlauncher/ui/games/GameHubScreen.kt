@@ -1194,6 +1194,7 @@ fun GameHubScreen(
             collection = targetCol,
             anchorBounds = targetBounds,
             hasCustomOrder = prefs.gameHubCustomSystemOrder.isNotEmpty(),
+            targetScreenKey = screenKey,
             onOpen = {
                 val idx = collections.indexOfFirst { it.key == targetCol.key }
                 if (idx >= 0) {
@@ -1231,6 +1232,7 @@ fun GameHubScreen(
         GameOptionsDialog(
             game = optionsGame,
             isDualScreenActive = isDualScreenActive,
+            targetScreenKey = screenKey,
             onPlay = { launchGame(optionsGame, false) },
             onPlayOpposite = { launchGame(optionsGame, true) },
             onDismiss = { optionsGameId = null }

@@ -147,6 +147,7 @@ internal fun GameHubGamesGridView(
     onOpenGameOptions: (GameEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val animationsEnabled = LocalAnimationsEnabled.current
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = (focusedIndex - 3).coerceAtLeast(0)
     )
@@ -212,7 +213,7 @@ internal fun GameHubGamesGridView(
                 val delta = itemCenter - viewportCenter
                 val deadzone = (item.size.height * 0.25f).toInt().coerceAtLeast(10)
                 if (kotlin.math.abs(delta) > deadzone) {
-                    if (kotlin.math.abs(delta) > viewportH * 0.95f) {
+                    if (!animationsEnabled || kotlin.math.abs(delta) > viewportH * 0.95f) {
                         gridState.scrollBy(delta.toFloat())
                     } else {
                         gridState.animateScrollBy(delta.toFloat(), animationSpec = smoothSpring)
@@ -547,6 +548,7 @@ internal fun GameHubGamesCarouselView(
     onOpenGameOptions: (GameEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val animationsEnabled = LocalAnimationsEnabled.current
     val rowState = rememberLazyListState(
         initialFirstVisibleItemIndex = focusedIndex.coerceAtLeast(0)
     )
@@ -602,7 +604,7 @@ internal fun GameHubGamesCarouselView(
                 val itemCenter = item.offset + item.size / 2
                 val delta = itemCenter - viewportCenter
                 if (kotlin.math.abs(delta) > 4) {
-                    if (kotlin.math.abs(delta) > viewportW * 1.15f) {
+                    if (!animationsEnabled || kotlin.math.abs(delta) > viewportW * 1.15f) {
                         rowState.scrollBy(delta.toFloat())
                     } else {
                         rowState.animateScrollBy(delta.toFloat(), animationSpec = smoothSpring)

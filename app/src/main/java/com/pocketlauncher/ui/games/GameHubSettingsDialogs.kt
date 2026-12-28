@@ -855,13 +855,16 @@ internal fun ScrapeMediaOptionsDialog(
             R.string.pocket_hub_scrape_opt_physical,
             R.string.pocket_hub_scrape_opt_physical_sub,
             prefs.gameHubScrapePhysicalMedia
-        ) { LauncherSettings.setGameHubScrapePhysicalMedia(context, it) },
-        ScrapeToggleItem(
-            R.string.pocket_hub_scrape_opt_videos,
-            R.string.pocket_hub_scrape_opt_videos_sub,
-            prefs.gameHubScrapeVideos
-        ) { LauncherSettings.setGameHubScrapeVideos(context, it) }
-    )
+        ) { LauncherSettings.setGameHubScrapePhysicalMedia(context, it) }
+    ) + if (prefs.isDualScreenActive()) {
+        listOf(
+            ScrapeToggleItem(
+                R.string.pocket_hub_scrape_opt_videos,
+                R.string.pocket_hub_scrape_opt_videos_sub,
+                prefs.gameHubScrapeVideos
+            ) { LauncherSettings.setGameHubScrapeVideos(context, it) }
+        )
+    } else emptyList()
 
     var focusedIdx by remember { mutableIntStateOf(0) }
     val listState = rememberLazyListState()
