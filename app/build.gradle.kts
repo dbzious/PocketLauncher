@@ -25,8 +25,8 @@ android {
         applicationId = "com.pocketlauncher"
         minSdk = 31
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.8"
+        versionCode = 10
+        versionName = "1.0"
 
         val ssDevId = signingProp("SCREENSCRAPER_DEV_ID").orEmpty()
         val ssDevPassword = signingProp("SCREENSCRAPER_DEV_PASSWORD").orEmpty()
