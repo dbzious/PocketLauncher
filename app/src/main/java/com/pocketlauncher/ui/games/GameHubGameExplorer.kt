@@ -53,6 +53,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -138,6 +140,8 @@ internal fun GameHubGameExplorer(
     canSwitchPrev: Boolean,
     canSwitchNext: Boolean,
     onOpenFilters: () -> Unit,
+    onOpenActivityLog: () -> Unit = {},
+    onOpenSurpriseMe: () -> Unit = {},
     onClearFilters: () -> Unit = {},
     onFavoritesFirstChange: (Boolean) -> Unit,
     onSwitchPrevCollection: () -> Unit,
@@ -292,6 +296,8 @@ internal fun GameHubGameExplorer(
         val nextFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.NEXT_COLLECTION
         val shrinkFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SHRINK_GRID
         val enlargeFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.ENLARGE_GRID
+        val surpriseFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SURPRISE_ME
+        val activityFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.ACTIVITY_LOG
         val filtersFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.FILTERS
         val favFirstFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.FAVORITES_FIRST
         val settingsFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SETTINGS
@@ -435,6 +441,34 @@ internal fun GameHubGameExplorer(
                         )
                     }
                 }
+            }
+
+            // Surprise Me & Activity Log quick actions
+            FilledTonalIconButton(
+                onClick = onOpenSurpriseMe,
+                shape = squircleShape,
+                modifier = Modifier
+                    .size(36.dp)
+                    .then(if (surpriseFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Casino,
+                    contentDescription = stringResource(R.string.surprise_me_title),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            FilledTonalIconButton(
+                onClick = onOpenActivityLog,
+                shape = squircleShape,
+                modifier = Modifier
+                    .size(36.dp)
+                    .then(if (activityFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BarChart,
+                    contentDescription = stringResource(R.string.activity_log_title),
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
             // Filters button (replaces inline search bar)

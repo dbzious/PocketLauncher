@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -297,6 +298,7 @@ internal fun PocketHubSystemHeroWordmark(
             GameHubCollection.Favorites -> Icons.Rounded.Star
             GameHubCollection.Recents -> Icons.Rounded.History
             is GameHubCollection.Custom -> Icons.Rounded.CollectionsBookmark
+            is GameHubCollection.Smart -> Icons.Rounded.AutoAwesome
             is GameHubCollection.System -> Icons.Rounded.SportsEsports
         }
         Surface(

@@ -34,7 +34,10 @@ enum class GamepadAction {
     QUICK_LAUNCH_L3,
     QUICK_LAUNCH_R3,
     SWAP_SCREENS,
-    OPEN_POCKET_HUB
+    OPEN_POCKET_HUB,
+    UNIVERSAL_SEARCH,
+    SURPRISE_ME,
+    OPEN_ACTIVITY_LOG
 }
 
 enum class GamepadButton(
@@ -89,6 +92,9 @@ enum class GamepadCommand(
     CONTEXT_MENU(GamepadAction.CONTEXT_MENU, R.string.gamepad_cmd_context_menu),
     TOGGLE_EDIT_MODE(GamepadAction.TOGGLE_EDIT_MODE, R.string.gamepad_cmd_toggle_edit),
     OPEN_POCKET_HUB(GamepadAction.OPEN_POCKET_HUB, R.string.gamepad_cmd_open_pocket_hub),
+    UNIVERSAL_SEARCH(GamepadAction.UNIVERSAL_SEARCH, R.string.gamepad_cmd_universal_search),
+    SURPRISE_ME(GamepadAction.SURPRISE_ME, R.string.gamepad_cmd_surprise_me),
+    OPEN_ACTIVITY_LOG(GamepadAction.OPEN_ACTIVITY_LOG, R.string.gamepad_cmd_open_activity_log),
     QUICK_LAUNCH_L3(GamepadAction.QUICK_LAUNCH_L3, R.string.gamepad_cmd_quick_l3, isUserAssignable = false),
     QUICK_LAUNCH_R3(GamepadAction.QUICK_LAUNCH_R3, R.string.gamepad_cmd_quick_r3, isUserAssignable = false),
     SWAP_SCREENS(GamepadAction.SWAP_SCREENS, R.string.gamepad_cmd_swap_screens, dualScreenOnly = true, isUserAssignable = false)

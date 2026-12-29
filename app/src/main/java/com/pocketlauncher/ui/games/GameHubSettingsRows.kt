@@ -130,7 +130,9 @@ internal sealed class HubSettingRow(val key: String) {
 
     // Collections
     data object CreateCollection : HubSettingRow("create_col")
+    data object CreateSmartCollection : HubSettingRow("create_smart_col")
     data class CustomCol(val col: GameCollection) : HubSettingRow("col_${col.id}")
+    data class SmartCol(val col: com.pocketlauncher.data.games.SmartGameCollection) : HubSettingRow("smart_col_${col.id}")
 
     // Emulators
     data class SystemEmu(val system: GameSystem) : HubSettingRow("emu_${system.id}")
@@ -594,7 +596,29 @@ internal fun SettingsRowsList(
                                 HubSettingRow.UnhideAllSystems -> HubActionItemCard(Icons.Rounded.Visibility, stringResource(R.string.pocket_hub_unhide_systems, prefs.gameHubHiddenSystems.size), stringResource(R.string.settings_game_hub_library_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
 
                                 HubSettingRow.CreateCollection -> HubActionItemCard(Icons.Rounded.Add, stringResource(R.string.game_hub_collection_create), stringResource(R.string.game_hub_collections_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
+                                HubSettingRow.CreateSmartCollection -> HubActionItemCard(Icons.Rounded.AutoAwesome, stringResource(R.string.smart_col_create_title), stringResource(R.string.smart_col_create_subtitle), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                                 is HubSettingRow.CustomCol -> HubActionItemCard(Icons.Rounded.Edit, row.col.name, stringResource(R.string.game_hub_system_game_count, row.col.gameIds.size), focused, Icons.Rounded.Delete, secFocused, { onFocusRow(idx); onActivate(row, false) }, { onFocusRow(idx); onActivate(row, true) })
+                                is HubSettingRow.SmartCol -> {
+                                    val matchCount = remember(libraryState.games, row.col) {
+                                        com.pocketlauncher.data.games.SmartCollectionEvaluator.evaluate(
+                                            games = libraryState.games,
+                                            rule = row.col.rule,
+                                            raSummaries = RetroAchievementsService.summariesByGameId.value,
+                                            backlogMap = com.pocketlauncher.data.games.ActivityLogRepository.backlogStatusByGameId.value,
+                                            firstSeenMap = com.pocketlauncher.data.games.ActivityLogRepository.firstSeenMsByGameId.value
+                                        ).size
+                                    }
+                                    HubActionItemCard(
+                                        icon = Icons.Rounded.AutoAwesome,
+                                        title = row.col.name,
+                                        subtitle = stringResource(R.string.smart_col_row_subtitle, matchCount),
+                                        focused = focused,
+                                        secondaryIcon = Icons.Rounded.Delete,
+                                        secondaryFocused = secFocused,
+                                        onPrimaryClick = { onFocusRow(idx); onActivate(row, false) },
+                                        onSecondaryClick = { onFocusRow(idx); onActivate(row, true) }
+                                    )
+                                }
 
                                 is HubSettingRow.SystemEmu -> {
                                     val system = row.system

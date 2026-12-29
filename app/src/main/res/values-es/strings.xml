@@ -1051,4 +1051,94 @@
     <string name="widget_rebind_placeholder_title">Restaurar widget</string>
     <string name="widget_rebind_placeholder_sub">Pulsa para vincular %1$s</string>
     <string name="widget_rebind_missing_app">App del widget no instalada</string>
+
+    <!-- Búsqueda universal -->
+    <string name="gesture_action_universal_search">Búsqueda universal</string>
+    <string name="gamepad_cmd_universal_search">Búsqueda universal</string>
+    <string name="gamepad_cmd_surprise_me">¿Qué juego hoy?</string>
+    <string name="gamepad_cmd_open_activity_log">Diario de actividad</string>
+    <string name="universal_search_placeholder">Buscar juegos, apps o en internet…</string>
+    <string name="universal_search_placeholder_apps_only">Buscar apps o en internet…</string>
+    <string name="universal_search_section_games_count">Juegos (%1$d)</string>
+    <string name="universal_search_section_apps_count">Apps (%1$d)</string>
+    <string name="universal_search_recent_games">Juegos recientes</string>
+    <string name="universal_search_recent_apps">Apps recientes</string>
+    <string name="universal_search_section_more">Buscar fuera</string>
+    <string name="universal_search_web">Buscar en internet</string>
+    <string name="universal_search_play_store">Buscar en Play Store</string>
+    <string name="universal_search_hint_section">Sección</string>
+    <string name="universal_search_no_results">No se encontraron juegos ni apps</string>
+    <string name="pocket_hub_widget_search_bar_title">Búsqueda universal</string>
+
+    <!-- Diario de actividad (estilo 3DS) y backlog -->
+    <string name="activity_log_title">Diario de actividad</string>
+    <string name="activity_log_subtitle_total">%1$s en total · %2$d títulos jugados</string>
+    <string name="activity_log_tab_daily">Registros diarios</string>
+    <string name="activity_log_tab_library">Biblioteca</string>
+    <string name="activity_log_tab_calendar">Calendario</string>
+    <string name="activity_log_period_day">Día</string>
+    <string name="activity_log_period_week">Semana</string>
+    <string name="activity_log_period_month">Mes</string>
+    <string name="activity_log_period_year">Año</string>
+    <string name="activity_log_sessions_count">%1$d sesiones</string>
+    <string name="activity_log_empty_period">Sin actividad registrada en este periodo</string>
+    <string name="activity_log_empty_library">Juega algún título para llenar tu biblioteca</string>
+    <string name="activity_log_sort_playtime">Tiempo jugado</string>
+    <string name="activity_log_sort_times">Veces jugado</string>
+    <string name="activity_log_sort_avg">Media / sesión</string>
+    <string name="activity_log_sort_recent">Última vez</string>
+    <string name="activity_log_times_fmt">%1$dx</string>
+    <string name="activity_log_row_meta">%1$d veces · media %2$s</string>
+    <string name="activity_log_backlog_title">Progreso del backlog</string>
+    <string name="activity_log_top_systems">Top sistemas:</string>
+    <string name="activity_log_calendar_day_header">%1$s · %2$s</string>
+    <string name="activity_log_calendar_no_play">Sin sesiones registradas este día</string>
+    <string name="activity_log_hint_period">Periodo</string>
+    <string name="activity_log_hint_backlog_cycle">Backlog</string>
+    <string name="game_options_backlog_fmt">Backlog: %1$s</string>
+    <string name="backlog_status_none">Sin estado</string>
+    <string name="backlog_status_backlog">Pendiente</string>
+    <string name="backlog_status_playing">Jugando</string>
+    <string name="backlog_status_completed">Completado</string>
+    <string name="backlog_status_dropped">Abandonado</string>
+    <string name="pocket_hub_widget_activity_log_title">Diario de actividad</string>
+    <string name="activity_log_widget_today_week">Hoy %1$s · Semana %2$s</string>
+    <string name="activity_log_widget_recent_fmt">Último jugado: %1$s</string>
+
+    <!-- ¿Qué juego hoy? (Selector aleatorio) -->
+    <string name="surprise_me_title">¿Qué juego hoy?</string>
+    <string name="surprise_me_scope_all">Toda la biblioteca</string>
+    <string name="surprise_me_filter_unplayed">Sin empezar</string>
+    <string name="surprise_me_filter_unbeaten">Sin completar</string>
+    <string name="surprise_me_filter_multiplayer">Multijugador</string>
+    <string name="surprise_me_filter_genre_any">Cualquier género</string>
+    <string name="surprise_me_reroll">Volver a tirar</string>
+    <string name="surprise_me_details">Detalles</string>
+    <string name="surprise_me_no_match">Ningún juego cumple estos filtros</string>
+    <string name="surprise_me_candidates_count">%1$d juegos candidatos</string>
+    <string name="pocket_hub_widget_surprise_me_title">¿Qué juego hoy?</string>
+    <string name="surprise_me_widget_empty">Añade juegos para lanzar el dado</string>
+
+    <!-- Colecciones dinámicas -->
+    <string name="smart_col_create_title">Nueva colección dinámica</string>
+    <string name="smart_col_create_subtitle">Colección automática por reglas</string>
+    <string name="smart_col_edit_title">Editar colección dinámica</string>
+    <string name="smart_col_presets_label">Presets rápidos</string>
+    <string name="smart_col_preset_playing_now">Jugando ahora</string>
+    <string name="smart_col_preset_unplayed">Sin empezar</string>
+    <string name="smart_col_preset_multiplayer">Multijugador 2+</string>
+    <string name="smart_col_preset_with_ra">Con logros de RA</string>
+    <string name="smart_col_preset_recently_added">Añadidos recientemente</string>
+    <string name="smart_col_name_label">Nombre de la colección</string>
+    <string name="smart_col_name_placeholder">ej. Pokémon</string>
+    <string name="smart_col_keywords_label">Palabras en el título (separadas por coma)</string>
+    <string name="smart_col_keywords_placeholder">ej. pokemon, zelda</string>
+    <string name="smart_col_keywords_helper">Insensible a tildes («pokemon» incluye «Pokémon»)</string>
+    <string name="smart_col_rules_label">Reglas (combinadas con Y)</string>
+    <string name="smart_col_systems_label">Sistemas (opcional)</string>
+    <string name="smart_col_rating_any">Cualquier nota</string>
+    <string name="smart_col_rating_3">3★ o más</string>
+    <string name="smart_col_rating_4">4★ o más</string>
+    <string name="smart_col_live_preview_count">%1$d juegos coinciden con estas reglas</string>
+    <string name="smart_col_row_subtitle">Dinámica · %1$d juegos</string>
 </resources>

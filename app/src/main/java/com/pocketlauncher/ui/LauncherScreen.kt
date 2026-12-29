@@ -419,7 +419,7 @@ fun LauncherScreen(
         externalDraggedApp = externalDraggedApp,
         showWidgetPicker = showWidgetPicker,
         externalDraggedWidget = externalDraggedWidget,
-        forceWallpaperBlur = forceWallpaperBlur,
+        forceWallpaperBlur = forceWallpaperBlur || com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.collectAsState().value,
         homeEditPageEnabled = homeEditPageEnabled,
         isFolderOpen = isFolderOpen,
         isHomeContextMenuOpen = isHomeContextMenuOpen,
@@ -446,6 +446,16 @@ fun LauncherScreen(
     val drawerGamepadDispatcher = remember { GamepadDispatcher() }
     val gameHubGamepadDispatcher = remember { GamepadDispatcher() }
     val settingsGamepadDispatcher = remember { GamepadDispatcher() }
+    val searchGamepadDispatcher = remember { GamepadDispatcher() }
+    val searchOverlayOpen by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.collectAsState()
+    val searchOverlayScreenKey by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayScreenKey.collectAsState()
+    val hostSearchDefaultHere = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM") {
+        isSecondaryScreen
+    } else {
+        !isSecondaryScreen
+    }
+    val isSearchOpenOnThisScreen = searchOverlayOpen &&
+        (searchOverlayScreenKey == homeScreenKey || (searchOverlayScreenKey == null && hostSearchDefaultHere))
     val homeRightStickX = gamepadDispatcher?.rightStickX ?: 0f
     val homeRightStickY = gamepadDispatcher?.rightStickY ?: 0f
     val reserveRightStickForHome = homeGamepadDispatcher.rightStickReservedForHome
@@ -455,9 +465,10 @@ fun LauncherScreen(
         drawerGamepadDispatcher.usingGamepad = homeUsingGamepad
         gameHubGamepadDispatcher.usingGamepad = homeUsingGamepad
         settingsGamepadDispatcher.usingGamepad = homeUsingGamepad
+        searchGamepadDispatcher.usingGamepad = homeUsingGamepad
         homeGamepadDispatcher.rightStickX = homeRightStickX
         gameHubGamepadDispatcher.rightStickY = homeRightStickY
-        gamepadDispatcher?.rightStickReservedForHome = !showSettings && !showDrawer && !showGameHub && !showWidgetPicker && reserveRightStickForHome
+        gamepadDispatcher?.rightStickReservedForHome = !showSettings && !showDrawer && !showGameHub && !showWidgetPicker && !searchOverlayOpen && reserveRightStickForHome
     }
     val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     var lastStickShortcutMs by remember { mutableStateOf(0L) }
@@ -476,15 +487,16 @@ fun LauncherScreen(
     }
 
     gamepadDispatcher?.rawKeyHandler = when {
-        showSettings -> { event -> settingsGamepadDispatcher.rawKeyHandler?.invoke(event) == true }
-        showGameHub -> { event ->
-            val searchDisp = if (com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.value) {
-                com.pocketlauncher.data.games.GameLibraryRepository.activeSearchGamepadDispatcher
-            } else null
+        com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.value -> { event ->
+            val searchDisp = com.pocketlauncher.data.games.GameLibraryRepository.activeSearchGamepadDispatcher
             if (searchDisp != null) {
                 searchDisp.usingGamepad = true
                 searchDisp.rawKeyHandler?.invoke(event) == true
-            } else if (isHostScreenForHub) {
+            } else false
+        }
+        showSettings -> { event -> settingsGamepadDispatcher.rawKeyHandler?.invoke(event) == true }
+        showGameHub -> { event ->
+            if (isHostScreenForHub) {
                 gameHubGamepadDispatcher.rawKeyHandler?.invoke(event) == true
             } else if (!showDrawer) {
                 val host = com.pocketlauncher.data.games.GameLibraryRepository.activeHostGamepadDispatcher
@@ -568,6 +580,42 @@ fun LauncherScreen(
                 if (com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubEnabled) {
                     showWidgetPicker = false
                     openPocketHubPage()
+                }
+                true
+            }
+            action == GamepadAction.UNIVERSAL_SEARCH -> {
+                val currentlyOpen = com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.value
+                com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(
+                    open = !currentlyOpen,
+                    targetScreenKey = if (!currentlyOpen) homeScreenKey else null
+                )
+                true
+            }
+            action == GamepadAction.SURPRISE_ME -> {
+                if (com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubEnabled) {
+                    showWidgetPicker = false
+                    showSettings = false
+                    showDrawer = false
+                    if (!showGameHub) openPocketHubPage()
+                    val hostTarget = if (dualForHubSwap) prefs.gameHubPreferredHostScreen else homeScreenKey
+                    com.pocketlauncher.data.games.GameLibraryRepository.requestOpenOverlay(
+                        hostTarget,
+                        com.pocketlauncher.data.games.GameLibraryRepository.HubQuickOverlay.SURPRISE_ME
+                    )
+                }
+                true
+            }
+            action == GamepadAction.OPEN_ACTIVITY_LOG -> {
+                if (com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubEnabled) {
+                    showWidgetPicker = false
+                    showSettings = false
+                    showDrawer = false
+                    if (!showGameHub) openPocketHubPage()
+                    val hostTarget = if (dualForHubSwap) prefs.gameHubPreferredHostScreen else homeScreenKey
+                    com.pocketlauncher.data.games.GameLibraryRepository.requestOpenOverlay(
+                        hostTarget,
+                        com.pocketlauncher.data.games.GameLibraryRepository.HubQuickOverlay.ACTIVITY_LOG
+                    )
                 }
                 true
             }
@@ -696,6 +744,7 @@ fun LauncherScreen(
         com.pocketlauncher.input.GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back)
     )
     val contextualHints = when {
+        isSearchOpenOnThisScreen -> searchGamepadDispatcher.hints
         (!isSecondaryScreen && pendingUpdate != null) || showWidgetPicker || drawerMenuTarget != null -> dialogHints
         showSettings -> settingsGamepadDispatcher.hints
         showGameHub -> gameHubGamepadDispatcher.hints
@@ -1257,25 +1306,25 @@ fun LauncherScreen(
             )
         }
     }
-        val hostSearchOnThisScreen = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM") {
-            isSecondaryScreen
-        } else {
-            !isSecondaryScreen
-        }
-        if (hostSearchOnThisScreen) {
-            PocketHubTopScreenSearchHost(
-                prefs = prefs,
-                isDualScreenActive = isHubDualScreen,
-                primaryDisplayId = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM" && displayState.secondaryDisplayId != null) {
-                    displayState.secondaryDisplayId
-                } else {
-                    displayState.primaryDisplayId
-                },
-                secondaryDisplayId = displayState.secondaryDisplayId,
-                usingGamepad = gamepadDispatcher?.usingGamepad == true,
-                legendBottomInset = legendBottomInset
-            )
-        }
+        UniversalSearchHost(
+            visible = isSearchOpenOnThisScreen,
+            prefs = prefs,
+            screenSettings = screenSettings,
+            apps = drawerApps,
+            isDualScreenActive = isDualScreenActive,
+            defaultAppDisplayId = defaultTargetDisplayId,
+            oppositeAppDisplayId = oppositeDisplayId,
+            primaryGameDisplayId = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM" && displayState.secondaryDisplayId != null) {
+                displayState.secondaryDisplayId
+            } else {
+                displayState.primaryDisplayId
+            },
+            secondaryGameDisplayId = displayState.secondaryDisplayId,
+            usingGamepad = gamepadDispatcher?.usingGamepad == true,
+            legendBottomInset = legendBottomInset,
+            searchGamepadDispatcher = searchGamepadDispatcher,
+            onLaunchAppOnDisplay = onLaunchOnDisplay
+        )
         AnimatedVisibility(visible = showGamepadHints, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom)),
             enter = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) fadeIn() else androidx.compose.animation.EnterTransition.None,
             exit = if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) fadeOut() else ExitTransition.None) {
@@ -1454,34 +1503,44 @@ private fun LauncherHomeButtonEffect(
 }
 
 @Composable
-private fun PocketHubTopScreenSearchHost(
+private fun UniversalSearchHost(
+    visible: Boolean,
     prefs: LauncherPrefs,
+    screenSettings: ScreenSettings,
+    apps: List<AppInfo>,
     isDualScreenActive: Boolean,
-    primaryDisplayId: Int,
-    secondaryDisplayId: Int?,
+    defaultAppDisplayId: Int,
+    oppositeAppDisplayId: Int?,
+    primaryGameDisplayId: Int,
+    secondaryGameDisplayId: Int?,
     usingGamepad: Boolean,
-    legendBottomInset: androidx.compose.ui.unit.Dp
+    legendBottomInset: androidx.compose.ui.unit.Dp,
+    searchGamepadDispatcher: GamepadDispatcher,
+    onLaunchAppOnDisplay: (AppInfo, Int?) -> Unit
 ) {
-    val searchOverlayOpen by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.collectAsState()
-    val searchGamepadDispatcher = remember { GamepadDispatcher() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var searchOptionsGame by remember { mutableStateOf<com.pocketlauncher.data.games.GameEntry?>(null) }
     val hubLibraryState by com.pocketlauncher.data.games.GameLibraryRepository.state.collectAsState()
     val hubHiddenIds by com.pocketlauncher.data.games.GameLibraryRepository.hiddenGameIds.collectAsState()
+
+    LaunchedEffect(visible) {
+        if (visible && prefs.gameHubEnabled) {
+            com.pocketlauncher.data.games.GameLibraryRepository.loadCacheIfNeeded(context)
+        }
+    }
+
     val searchVisibleGames = remember(hubLibraryState.games, hubHiddenIds, prefs.gameHubShowAndroidGames) {
         hubLibraryState.games.filter { g ->
             g.id !in hubHiddenIds && (prefs.gameHubShowAndroidGames || g.systemId != com.pocketlauncher.data.games.GameSystem.ANDROID.id)
         }
     }
-    val searchRecentIds = remember(searchVisibleGames) {
-        com.pocketlauncher.ui.games.GameHubNavigation.recentGameIds(searchVisibleGames)
-    }
+
     val launchFromSearch: (com.pocketlauncher.data.games.GameEntry, Boolean) -> Unit = { game, onBottom ->
-        val targetDisplayId = if (isDualScreenActive && secondaryDisplayId != null && onBottom) {
-            secondaryDisplayId
+        val targetDisplayId = if (isDualScreenActive && secondaryGameDisplayId != null && onBottom) {
+            secondaryGameDisplayId
         } else {
-            primaryDisplayId
+            primaryGameDisplayId
         }
         val preferredPkg = prefs.gameHubSystemEmulators[game.systemId]
         val raCore = prefs.gameHubRetroArchCores[game.systemId]
@@ -1503,43 +1562,59 @@ private fun PocketHubTopScreenSearchHost(
                     ),
                     Toast.LENGTH_SHORT
                 ).show()
-            } else if (isDualScreenActive && targetDisplayId == primaryDisplayId) {
+            } else if (isDualScreenActive && targetDisplayId == primaryGameDisplayId) {
                 com.pocketlauncher.data.games.GameLibraryRepository.onGameLaunchedOnTop(game, prefs.gameHubAutoDimBottomOnLaunch)
             }
         }
     }
-    androidx.compose.material3.MaterialTheme(
-        colorScheme = com.pocketlauncher.ui.theme.pocketHubColorScheme(prefs)
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(androidx.compose.animation.core.tween(180)),
+        exit = fadeOut(androidx.compose.animation.core.tween(140))
     ) {
-        AnimatedVisibility(
-            visible = searchOverlayOpen,
-            enter = fadeIn(androidx.compose.animation.core.tween(180)),
-            exit = fadeOut(androidx.compose.animation.core.tween(140))
-        ) {
-            com.pocketlauncher.ui.games.GameHubSearchOverlay(
-                visibleGames = searchVisibleGames,
-                recentGameIds = searchRecentIds,
-                isDualScreenActive = isDualScreenActive,
-                usingGamepad = usingGamepad,
-                bottomInset = legendBottomInset,
-                standaloneGamepadDispatcher = searchGamepadDispatcher,
-                onLaunchGame = launchFromSearch,
-                onOpenGameOptions = { game ->
-                    com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(false)
-                    searchOptionsGame = game
-                },
-                onDismiss = { com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(false) }
-            )
-        }
-        searchOptionsGame?.let { optGame ->
-            com.pocketlauncher.ui.games.GameOptionsDialog(
-                game = optGame,
-                isDualScreenActive = isDualScreenActive,
-                onPlay = { launchFromSearch(optGame, false) },
-                onPlayOpposite = { launchFromSearch(optGame, true) },
-                onDismiss = { searchOptionsGame = null }
-            )
-        }
+        com.pocketlauncher.ui.search.UniversalSearchOverlay(
+            visibleGames = searchVisibleGames,
+            includeGames = prefs.gameHubEnabled,
+            apps = apps,
+            favoriteAppComponents = prefs.favoriteComponents,
+            recentAppComponents = prefs.recentComponents,
+            iconPackPackage = screenSettings.iconPackPackage,
+            iconShape = screenSettings.iconShape,
+            isDualScreenActive = isDualScreenActive,
+            usingGamepad = usingGamepad,
+            bottomInset = legendBottomInset,
+            standaloneGamepadDispatcher = searchGamepadDispatcher,
+            onFocusedGameChange = { focusedGame ->
+                if (focusedGame != null) {
+                    com.pocketlauncher.data.games.GameLibraryRepository.setSelectedGame(focusedGame)
+                }
+            },
+            onLaunchGame = launchFromSearch,
+            onOpenGameOptions = { game ->
+                com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(false)
+                searchOptionsGame = game
+            },
+            onLaunchApp = { app, opposite ->
+                com.pocketlauncher.audio.SoundEffectManager.playConfirm()
+                val targetId = if (opposite && isDualScreenActive && oppositeAppDisplayId != null) {
+                    oppositeAppDisplayId
+                } else {
+                    defaultAppDisplayId
+                }
+                onLaunchAppOnDisplay(app, targetId)
+            },
+            onDismiss = { com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(false) }
+        )
+    }
+    searchOptionsGame?.let { optGame ->
+        com.pocketlauncher.ui.games.GameOptionsDialog(
+            game = optGame,
+            isDualScreenActive = isDualScreenActive,
+            onPlay = { launchFromSearch(optGame, false) },
+            onPlayOpposite = { launchFromSearch(optGame, true) },
+            onDismiss = { searchOptionsGame = null }
+        )
     }
 }
 

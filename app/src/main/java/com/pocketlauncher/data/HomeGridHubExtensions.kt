@@ -9,7 +9,10 @@ enum class HubWidgetType(
     LAST_PLAYED(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 1),
     RECENTS(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 2),
     ACHIEVEMENTS(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 1),
-    FAVORITES(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 2);
+    FAVORITES(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 2),
+    ACTIVITY_LOG(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 1),
+    SURPRISE_ME(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 1),
+    SEARCH_BAR(defaultColSpan = 4, defaultRowSpan = 1, minColSpan = 2, minRowSpan = 1);
 
     companion object {
         fun fromName(raw: String?): HubWidgetType? =

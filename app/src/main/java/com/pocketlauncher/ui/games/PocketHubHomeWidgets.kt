@@ -172,6 +172,36 @@ fun PocketHubHomeWidgetCard(
                 onOpenHub = onOpenPocketHub,
                 onLongClick = onLongClick
             )
+            HubWidgetType.ACTIVITY_LOG -> ActivityLogWidgetContent(
+                recentGames = recentGames,
+                colSpan = item.colSpan,
+                rowSpan = item.rowSpan,
+                onOpenActivityLog = {
+                    val hostTarget = if (prefs.isPocketHubDualScreen()) prefs.gameHubPreferredHostScreen else screenKey
+                    onOpenPocketHub()
+                    GameLibraryRepository.requestOpenOverlay(hostTarget, GameLibraryRepository.HubQuickOverlay.ACTIVITY_LOG)
+                },
+                onLongClick = onLongClick
+            )
+            HubWidgetType.SURPRISE_ME -> SurpriseMeWidgetContent(
+                games = visibleGames,
+                colSpan = item.colSpan,
+                rowSpan = item.rowSpan,
+                onLaunchGame = { game -> launchPocketHubGameFromHome(context, game, screenKey, scope) },
+                onOpenSurpriseMe = {
+                    val hostTarget = if (prefs.isPocketHubDualScreen()) prefs.gameHubPreferredHostScreen else screenKey
+                    onOpenPocketHub()
+                    GameLibraryRepository.requestOpenOverlay(hostTarget, GameLibraryRepository.HubQuickOverlay.SURPRISE_ME)
+                },
+                onLongClick = onLongClick
+            )
+            HubWidgetType.SEARCH_BAR -> SearchBarWidgetContent(
+                gameHubEnabled = prefs.gameHubEnabled,
+                onOpenUniversalSearch = {
+                    GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = screenKey)
+                },
+                onLongClick = onLongClick
+            )
         }
     }
 }

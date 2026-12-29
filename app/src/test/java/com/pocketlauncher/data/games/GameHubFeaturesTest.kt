@@ -1566,6 +1566,8 @@ class GameHubFeaturesTest {
             listOf(
                 com.pocketlauncher.ui.games.SystemHeaderAction.SHRINK_GRID,
                 com.pocketlauncher.ui.games.SystemHeaderAction.ENLARGE_GRID,
+                com.pocketlauncher.ui.games.SystemHeaderAction.ACTIVITY_LOG,
+                com.pocketlauncher.ui.games.SystemHeaderAction.SURPRISE_ME,
                 com.pocketlauncher.ui.games.SystemHeaderAction.SEARCH,
                 com.pocketlauncher.ui.games.SystemHeaderAction.SETTINGS
             ),

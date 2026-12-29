@@ -1051,4 +1051,94 @@
     <string name="widget_rebind_placeholder_title">Restore widget</string>
     <string name="widget_rebind_placeholder_sub">Tap to re-link %1$s</string>
     <string name="widget_rebind_missing_app">Widget app not installed</string>
+
+    <!-- Universal Search -->
+    <string name="gesture_action_universal_search">Universal search</string>
+    <string name="gamepad_cmd_universal_search">Universal search</string>
+    <string name="gamepad_cmd_surprise_me">What to play today?</string>
+    <string name="gamepad_cmd_open_activity_log">Activity log</string>
+    <string name="universal_search_placeholder">Search games, apps, or the web…</string>
+    <string name="universal_search_placeholder_apps_only">Search apps or the web…</string>
+    <string name="universal_search_section_games_count">Games (%1$d)</string>
+    <string name="universal_search_section_apps_count">Apps (%1$d)</string>
+    <string name="universal_search_recent_games">Recent games</string>
+    <string name="universal_search_recent_apps">Recent apps</string>
+    <string name="universal_search_section_more">Search elsewhere</string>
+    <string name="universal_search_web">Search the web</string>
+    <string name="universal_search_play_store">Search Play Store</string>
+    <string name="universal_search_hint_section">Section</string>
+    <string name="universal_search_no_results">No local games or apps found</string>
+    <string name="pocket_hub_widget_search_bar_title">Universal Search</string>
+
+    <!-- Activity Log (3DS-style) & Backlog -->
+    <string name="activity_log_title">Activity Log</string>
+    <string name="activity_log_subtitle_total">%1$s total · %2$d titles played</string>
+    <string name="activity_log_tab_daily">Daily Records</string>
+    <string name="activity_log_tab_library">Software Library</string>
+    <string name="activity_log_tab_calendar">Calendar</string>
+    <string name="activity_log_period_day">Day</string>
+    <string name="activity_log_period_week">Week</string>
+    <string name="activity_log_period_month">Month</string>
+    <string name="activity_log_period_year">Year</string>
+    <string name="activity_log_sessions_count">%1$d sessions</string>
+    <string name="activity_log_empty_period">No play activity recorded for this period</string>
+    <string name="activity_log_empty_library">Play a game to populate your software library</string>
+    <string name="activity_log_sort_playtime">Playtime</string>
+    <string name="activity_log_sort_times">Times played</string>
+    <string name="activity_log_sort_avg">Avg. session</string>
+    <string name="activity_log_sort_recent">Last played</string>
+    <string name="activity_log_times_fmt">%1$dx</string>
+    <string name="activity_log_row_meta">%1$d plays · avg %2$s</string>
+    <string name="activity_log_backlog_title">Backlog progress</string>
+    <string name="activity_log_top_systems">Top systems:</string>
+    <string name="activity_log_calendar_day_header">%1$s · %2$s</string>
+    <string name="activity_log_calendar_no_play">No sessions recorded on this day</string>
+    <string name="activity_log_hint_period">Period</string>
+    <string name="activity_log_hint_backlog_cycle">Backlog</string>
+    <string name="game_options_backlog_fmt">Backlog: %1$s</string>
+    <string name="backlog_status_none">None</string>
+    <string name="backlog_status_backlog">Backlog</string>
+    <string name="backlog_status_playing">Playing</string>
+    <string name="backlog_status_completed">Completed</string>
+    <string name="backlog_status_dropped">Dropped</string>
+    <string name="pocket_hub_widget_activity_log_title">Activity Log</string>
+    <string name="activity_log_widget_today_week">Today %1$s · Week %2$s</string>
+    <string name="activity_log_widget_recent_fmt">Last played: %1$s</string>
+
+    <!-- What to Play Today (Surprise Me) -->
+    <string name="surprise_me_title">What to play today?</string>
+    <string name="surprise_me_scope_all">All library</string>
+    <string name="surprise_me_filter_unplayed">Unplayed</string>
+    <string name="surprise_me_filter_unbeaten">Unbeaten</string>
+    <string name="surprise_me_filter_multiplayer">Multiplayer</string>
+    <string name="surprise_me_filter_genre_any">Any genre</string>
+    <string name="surprise_me_reroll">Roll again</string>
+    <string name="surprise_me_details">Details</string>
+    <string name="surprise_me_no_match">No games match these filters</string>
+    <string name="surprise_me_candidates_count">%1$d matching games</string>
+    <string name="pocket_hub_widget_surprise_me_title">What to play?</string>
+    <string name="surprise_me_widget_empty">Add games to roll a pick</string>
+
+    <!-- Smart Collections -->
+    <string name="smart_col_create_title">New smart collection</string>
+    <string name="smart_col_create_subtitle">Automatic rule-based collection</string>
+    <string name="smart_col_edit_title">Edit smart collection</string>
+    <string name="smart_col_presets_label">Quick presets</string>
+    <string name="smart_col_preset_playing_now">Playing now</string>
+    <string name="smart_col_preset_unplayed">Unplayed</string>
+    <string name="smart_col_preset_multiplayer">Multiplayer 2+</string>
+    <string name="smart_col_preset_with_ra">With RetroAchievements</string>
+    <string name="smart_col_preset_recently_added">Recently added</string>
+    <string name="smart_col_name_label">Collection name</string>
+    <string name="smart_col_name_placeholder">e.g. Pokémon</string>
+    <string name="smart_col_keywords_label">Title keywords (comma-separated)</string>
+    <string name="smart_col_keywords_placeholder">e.g. pokemon, zelda</string>
+    <string name="smart_col_keywords_helper">Accent-insensitive ("pokemon" matches "Pokémon")</string>
+    <string name="smart_col_rules_label">Rules (combined with AND)</string>
+    <string name="smart_col_systems_label">Systems (optional)</string>
+    <string name="smart_col_rating_any">Any rating</string>
+    <string name="smart_col_rating_3">3★ or higher</string>
+    <string name="smart_col_rating_4">4★ or higher</string>
+    <string name="smart_col_live_preview_count">%1$d games match these rules</string>
+    <string name="smart_col_row_subtitle">Smart · %1$d games</string>
 </resources>

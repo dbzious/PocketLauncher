@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -113,6 +114,7 @@ private sealed class GameOptionItem(val key: String) {
     data object GameInfo : GameOptionItem("game_info")
     data object AddToHome : GameOptionItem("add_to_home")
     data object ToggleFavorite : GameOptionItem("favorite")
+    data object CycleBacklogStatus : GameOptionItem("backlog_status")
     data object SetAsSystemImage : GameOptionItem("set_sys_img")
     data object Scrape : GameOptionItem("scrape")
     data object PickScrapeMatch : GameOptionItem("pick_scrape_match")
@@ -140,6 +142,15 @@ internal fun GameOptionsDialog(
     val isFeaturedForSystem = prefs.gameHubSystemFeaturedGames[game.systemId] == game.id
     val hasGameArt = !game.fanartUri.isNullOrBlank() || !game.screenshotUri.isNullOrBlank() || !game.coverUri.isNullOrBlank()
     val collections by GameLibraryRepository.customCollections.collectAsState()
+    val backlogMap by com.pocketlauncher.data.games.ActivityLogRepository.backlogStatusByGameId.collectAsState()
+    val raSummaries by com.pocketlauncher.data.games.RetroAchievementsService.summariesByGameId.collectAsState()
+    val effectiveBacklogStatus = remember(game, backlogMap, raSummaries) {
+        com.pocketlauncher.data.games.ActivityLogRepository.resolveEffectiveBacklogStatus(
+            game = game,
+            explicitStatus = backlogMap[game.id],
+            raSummary = raSummaries[game.id]
+        )
+    }
     val installedEmulators = remember(game.systemId) {
         if (game.androidComponentName != null) emptyList()
         else EmulatorCatalog.getInstalledEmulatorsForSystem(context, game.systemId)
@@ -158,6 +169,7 @@ internal fun GameOptionsDialog(
             add(GameOptionItem.GameInfo)
             add(GameOptionItem.AddToHome)
             add(GameOptionItem.ToggleFavorite)
+            add(GameOptionItem.CycleBacklogStatus)
             if (hasGameArt && system != null) add(GameOptionItem.SetAsSystemImage)
             add(GameOptionItem.Scrape)
             add(GameOptionItem.PickScrapeMatch)
@@ -218,6 +230,11 @@ internal fun GameOptionsDialog(
                 onDismiss()
             }
             GameOptionItem.ToggleFavorite -> GameLibraryRepository.toggleFavorite(context, game.id)
+            GameOptionItem.CycleBacklogStatus -> {
+                val entries = com.pocketlauncher.data.games.BacklogStatus.entries
+                val next = entries[(entries.indexOf(effectiveBacklogStatus) + 1) % entries.size]
+                com.pocketlauncher.data.games.ActivityLogRepository.setBacklogStatus(context, game.id, next)
+            }
             GameOptionItem.SetAsSystemImage -> {
                 val nextId = if (isFeaturedForSystem) null else game.id
                 LauncherSettings.setGameHubSystemFeaturedGame(context, game.systemId, nextId)
@@ -415,6 +432,16 @@ internal fun GameOptionsDialog(
                             GameOptionItem.ToggleFavorite -> OptionActionRow(
                                 icon = if (game.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
                                 label = stringResource(if (game.isFavorite) R.string.game_hub_remove_favorite else R.string.game_hub_add_favorite),
+                                focused = isFocused,
+                                onClick = { focusedIdx = idx; executeItem(item) }
+                            )
+                            GameOptionItem.CycleBacklogStatus -> OptionActionRow(
+                                icon = Icons.Rounded.Bookmark,
+                                label = stringResource(
+                                    R.string.game_options_backlog_fmt,
+                                    stringResource(effectiveBacklogStatus.labelRes)
+                                ),
+                                accent = effectiveBacklogStatus != com.pocketlauncher.data.games.BacklogStatus.NONE,
                                 focused = isFocused,
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
@@ -930,6 +957,7 @@ internal fun SystemContextMenuDialog(
                     GameHubCollection.Favorites -> context.getString(R.string.game_hub_collection_favorites)
                     GameHubCollection.Recents -> context.getString(R.string.game_hub_collection_recents)
                     is GameHubCollection.Custom -> collection.collection.name
+                    is GameHubCollection.Smart -> collection.smartCollection.name
                 }
                 val cfg = prefs.forScreen(targetScreenKey == "secondary").let {
                     com.pocketlauncher.data.GridConfig(it.gridColumns, it.gridRows)

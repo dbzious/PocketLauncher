@@ -524,6 +524,7 @@ internal fun PocketHubSingleScreenSystemHero(
         GameHubCollection.Favorites -> "favorites"
         GameHubCollection.Recents -> "recents"
         is GameHubCollection.Custom -> null
+        is GameHubCollection.Smart -> null
     }
     val logoUri = remember(themeAssets, logoKey) {
         if (logoKey != null) themeAssets.systemLogos[logoKey] else null

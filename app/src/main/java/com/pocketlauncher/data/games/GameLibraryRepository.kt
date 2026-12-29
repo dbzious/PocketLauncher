@@ -34,6 +34,7 @@ data class GameLibraryState(
 object GameLibraryRepository {
     private const val CACHE_FILE_NAME = "game_hub_library.json"
     private const val COLLECTIONS_FILE_NAME = "game_hub_collections.json"
+    private const val SMART_COLLECTIONS_FILE_NAME = "game_hub_smart_collections.json"
     private const val HIDDEN_FILE_NAME = "game_hub_hidden.json"
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
     private const val MIN_SESSION_SECONDS = 5L
@@ -44,6 +45,35 @@ object GameLibraryRepository {
 
     private val _customCollections = MutableStateFlow<List<GameCollection>>(emptyList())
     val customCollections: StateFlow<List<GameCollection>> = _customCollections.asStateFlow()
+
+    private val _smartCollections = MutableStateFlow<List<SmartGameCollection>>(emptyList())
+    val smartCollections: StateFlow<List<SmartGameCollection>> = _smartCollections.asStateFlow()
+
+    enum class HubQuickOverlay { ACTIVITY_LOG, SURPRISE_ME, UNIVERSAL_SEARCH }
+
+    data class HubOverlayRequest(
+        val screenKey: String,
+        val overlay: HubQuickOverlay,
+        val seq: Long
+    )
+
+    private val overlayReqSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private val _hubOverlayRequest = MutableStateFlow<HubOverlayRequest?>(null)
+    val hubOverlayRequest: StateFlow<HubOverlayRequest?> = _hubOverlayRequest.asStateFlow()
+
+    fun requestOpenOverlay(screenKey: String, overlay: HubQuickOverlay) {
+        _hubOverlayRequest.value = HubOverlayRequest(
+            screenKey = screenKey,
+            overlay = overlay,
+            seq = overlayReqSeq.incrementAndGet()
+        )
+    }
+
+    fun consumeOverlayRequest(seq: Long) {
+        if (_hubOverlayRequest.value?.seq == seq) {
+            _hubOverlayRequest.value = null
+        }
+    }
 
     private val _hiddenGameIds = MutableStateFlow<Set<String>>(emptySet())
     val hiddenGameIds: StateFlow<Set<String>> = _hiddenGameIds.asStateFlow()
@@ -174,6 +204,9 @@ object GameLibraryRepository {
             LauncherSettings.resetPocketHubSettings(appContext)
             _state.value = GameLibraryState()
             _customCollections.value = emptyList()
+            _smartCollections.value = emptyList()
+            runCatching { File(appContext.noBackupFilesDir, SMART_COLLECTIONS_FILE_NAME).delete() }
+            ActivityLogRepository.clearAll(appContext)
             _hiddenGameIds.value = emptySet()
             _selectedGame.value = null
             _activeSessionGame.value = null
@@ -483,8 +516,12 @@ object GameLibraryRepository {
     private val _searchOverlayOpen = MutableStateFlow(false)
     val searchOverlayOpen: StateFlow<Boolean> = _searchOverlayOpen.asStateFlow()
 
-    fun setSearchOverlayOpen(open: Boolean) {
+    private val _searchOverlayScreenKey = MutableStateFlow<String?>(null)
+    val searchOverlayScreenKey: StateFlow<String?> = _searchOverlayScreenKey.asStateFlow()
+
+    fun setSearchOverlayOpen(open: Boolean, targetScreenKey: String? = null) {
         _searchOverlayOpen.value = open
+        _searchOverlayScreenKey.value = if (open) targetScreenKey else null
     }
 
     @Volatile
@@ -512,7 +549,9 @@ object GameLibraryRepository {
         if (cacheLoaded) return
         cacheLoaded = true
         loadCollections(context)
+        loadSmartCollections(context)
         loadHiddenGames(context)
+        ActivityLogRepository.loadIfNeeded(context)
         val file = File(context.noBackupFilesDir, CACHE_FILE_NAME)
         if (!file.isFile) return
         runCatching {
@@ -568,6 +607,7 @@ object GameLibraryRepository {
                     (customCats[entry.fileName] != null || AppRepository.isKnownEmulator(entry.fileName, entry.title))
             }
             _state.value = GameLibraryState(games = sanitizedList, isScanning = false, lastScanMs = lastScan)
+            ActivityLogRepository.recordDiscoveredGames(context, sanitizedList.map { it.id })
         }
     }
 
@@ -720,6 +760,8 @@ object GameLibraryRepository {
         _selectedGame.value?.let { currentSel ->
             _selectedGame.value = scanned.firstOrNull { it.id == currentSel.id }
         }
+        ActivityLogRepository.loadIfNeeded(context)
+        ActivityLogRepository.recordDiscoveredGames(context, scanned.map { it.id }, now)
         scheduleSaveCache(context)
         } finally {
             scanningFlag.set(false)
@@ -872,6 +914,8 @@ object GameLibraryRepository {
         if (_selectedGame.value?.id == gameId && updatedEntry != null) {
             _selectedGame.value = updatedEntry
         }
+        val sysId = updatedEntry?.systemId ?: _state.value.games.firstOrNull { it.id == gameId }?.systemId ?: "unknown"
+        ActivityLogRepository.recordSession(context, gameId, sysId, clampedSec)
         scheduleSaveCache(context)
     }
 
@@ -914,6 +958,44 @@ object GameLibraryRepository {
         val updated = _customCollections.value.filterNot { it.id == collectionId }
         _customCollections.value = updated
         saveCollections(context, updated)
+    }
+
+    fun upsertSmartCollection(context: Context, collection: SmartGameCollection): SmartGameCollection {
+        val cleanName = collection.name.trim()
+        val normalized = collection.copy(
+            id = collection.id.ifBlank { "smart_${System.currentTimeMillis()}_${cleanName.hashCode().toString(16)}" },
+            name = cleanName
+        )
+        val current = _smartCollections.value
+        val updated = if (current.any { it.id == normalized.id }) {
+            current.map { if (it.id == normalized.id) normalized else it }
+        } else {
+            current + normalized
+        }
+        _smartCollections.value = updated
+        saveSmartCollections(context, updated)
+        return normalized
+    }
+
+    fun deleteSmartCollection(context: Context, smartCollectionId: String) {
+        val updated = _smartCollections.value.filterNot { it.id == smartCollectionId }
+        _smartCollections.value = updated
+        saveSmartCollections(context, updated)
+    }
+
+    private fun loadSmartCollections(context: Context) {
+        val file = File(context.noBackupFilesDir, SMART_COLLECTIONS_FILE_NAME)
+        if (!file.isFile) return
+        runCatching { _smartCollections.value = SmartCollectionEvaluator.parseList(file.readText()) }
+    }
+
+    private fun saveSmartCollections(context: Context, list: List<SmartGameCollection>) {
+        runCatching {
+            writeAtomicText(
+                File(context.noBackupFilesDir, SMART_COLLECTIONS_FILE_NAME),
+                SmartCollectionEvaluator.serializeList(list)
+            )
+        }
     }
 
     fun toggleGameInCollection(context: Context, collectionId: String, gameId: String) {
@@ -1024,9 +1106,13 @@ object GameLibraryRepository {
     fun exportBackupPayload(context: Context): JSONObject {
         val appContext = context.applicationContext
         if (_customCollections.value.isEmpty()) loadCollections(appContext)
+        if (_smartCollections.value.isEmpty()) loadSmartCollections(appContext)
         if (_hiddenGameIds.value.isEmpty()) loadHiddenGames(appContext)
+        ActivityLogRepository.loadIfNeeded(appContext)
         val root = JSONObject()
         root.put("collections", JSONArray(serializeCollectionsJson(_customCollections.value)))
+        root.put("smartCollections", JSONArray(SmartCollectionEvaluator.serializeList(_smartCollections.value)))
+        root.put("activityLog", ActivityLogRepository.exportBackupJson(appContext))
         root.put("hiddenGameIds", JSONArray(_hiddenGameIds.value.toList()))
         val statsArr = JSONArray()
         _state.value.games.forEach { g ->
@@ -1065,6 +1151,14 @@ object GameLibraryRepository {
             val parsed = parseCollectionsJson(colsArr.toString())
             _customCollections.value = parsed
             saveCollections(appContext, parsed)
+        }
+        payload.optJSONArray("smartCollections")?.let { smartArr ->
+            val parsed = SmartCollectionEvaluator.parseList(smartArr.toString())
+            _smartCollections.value = parsed
+            saveSmartCollections(appContext, parsed)
+        }
+        payload.optJSONObject("activityLog")?.let { logObj ->
+            ActivityLogRepository.importBackupJson(appContext, logObj)
         }
         payload.optJSONArray("hiddenGameIds")?.let { hidArr ->
             val hidden = buildSet {

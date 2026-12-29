@@ -1038,6 +1038,12 @@ private fun HomeDesktopStage(
                                                 SwipeDownAction.APP_DRAWER -> openDrawerClearingFocus()
                                                 SwipeDownAction.LAUNCHER_SETTINGS -> openSettingsClearingFocus()
                                                 SwipeDownAction.POCKET_HUB -> openPocketHubClearingFocus()
+                                                SwipeDownAction.UNIVERSAL_SEARCH -> {
+                                                    homeAux.focusedCell = null
+                                                    local.focusedDockSlot = null
+                                                    homeAux.focusHintVisible = false
+                                                    com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = homeScreenKey)
+                                                }
                                                 SwipeDownAction.NONE -> Unit
                                             }
                                         }

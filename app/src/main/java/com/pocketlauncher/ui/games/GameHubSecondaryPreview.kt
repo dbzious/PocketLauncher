@@ -136,6 +136,7 @@ internal fun GameHubSecondaryPreview(
 
     val libraryState by GameLibraryRepository.state.collectAsState()
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
+    val smartCollections by GameLibraryRepository.smartCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val focusedCollectionKey by GameLibraryRepository.focusedCollectionKey.collectAsState()
     val activeSessionGame by GameLibraryRepository.activeSessionGame.collectAsState()
@@ -254,7 +255,7 @@ internal fun GameHubSecondaryPreview(
                         g.id !in hiddenGameIds && (prefs.gameHubShowAndroidGames || g.systemId != GameSystem.ANDROID.id)
                     }
                 }
-                val activeCol = remember(focusedCollectionKey, customCollections) {
+                val activeCol = remember(focusedCollectionKey, customCollections, smartCollections) {
                     when {
                         focusedCollectionKey == null || focusedCollectionKey == GameHubCollection.All.key -> GameHubCollection.All
                         focusedCollectionKey == GameHubCollection.Favorites.key -> GameHubCollection.Favorites
@@ -262,6 +263,10 @@ internal fun GameHubSecondaryPreview(
                         focusedCollectionKey?.startsWith("custom:") == true -> {
                             val id = focusedCollectionKey!!.removePrefix("custom:")
                             customCollections.firstOrNull { it.id == id }?.let { GameHubCollection.Custom(it) } ?: GameHubCollection.All
+                        }
+                        focusedCollectionKey?.startsWith("smart:") == true -> {
+                            val id = focusedCollectionKey!!.removePrefix("smart:")
+                            smartCollections.firstOrNull { it.id == id }?.let { GameHubCollection.Smart(it) } ?: GameHubCollection.All
                         }
                         focusedCollectionKey?.startsWith("sys:") == true -> {
                             val sysId = focusedCollectionKey!!.removePrefix("sys:")
@@ -294,6 +299,7 @@ internal fun GameHubSecondaryPreview(
                     GameHubCollection.Favorites -> "favorites"
                     GameHubCollection.Recents -> "recents"
                     is GameHubCollection.Custom -> null
+                    is GameHubCollection.Smart -> null
                 }
                 val themeLogoUri = if (activeThemeKey != null) themeAssets.systemLogos[activeThemeKey] else null
                 val themeBgUri = if (prefs.gameHubThemeUseBackgrounds) themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, activeThemeKey) else null

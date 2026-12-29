@@ -1114,7 +1114,11 @@ private fun EditButtonSlotDialog(
         GamepadCommand.entries.filter {
             it.isUserAssignable &&
                 (!it.dualScreenOnly || isDualScreenActive) &&
-                (hubEnabled || it != GamepadCommand.OPEN_POCKET_HUB)
+                (hubEnabled || it !in setOf(
+                    GamepadCommand.OPEN_POCKET_HUB,
+                    GamepadCommand.SURPRISE_ME,
+                    GamepadCommand.OPEN_ACTIVITY_LOG
+                ))
         }
     }
     var focusedIdx by remember(btn, isLong, availableCommands) {

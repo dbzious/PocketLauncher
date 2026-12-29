@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -290,15 +292,20 @@ fun WidgetPickerSheet(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    if (gameHubEnabled && onSelectHubWidget != null) {
-                        val hubEntries = listOf(
-                            Triple(com.pocketlauncher.data.HubWidgetType.LAST_PLAYED, R.string.pocket_hub_widget_last_played_title, Icons.Rounded.PlayArrow),
-                            Triple(com.pocketlauncher.data.HubWidgetType.RECENTS, R.string.pocket_hub_widget_recents_title, Icons.Rounded.History),
-                            Triple(com.pocketlauncher.data.HubWidgetType.ACHIEVEMENTS, R.string.pocket_hub_widget_achievements_title, Icons.Rounded.EmojiEvents),
-                            Triple(com.pocketlauncher.data.HubWidgetType.FAVORITES, R.string.pocket_hub_widget_favorites_title, Icons.Rounded.Star)
-                        )
+                    if (onSelectHubWidget != null) {
+                        val hubEntries = buildList {
+                            add(Triple(com.pocketlauncher.data.HubWidgetType.SEARCH_BAR, R.string.pocket_hub_widget_search_bar_title, Icons.Rounded.Search))
+                            if (gameHubEnabled) {
+                                add(Triple(com.pocketlauncher.data.HubWidgetType.LAST_PLAYED, R.string.pocket_hub_widget_last_played_title, Icons.Rounded.PlayArrow))
+                                add(Triple(com.pocketlauncher.data.HubWidgetType.RECENTS, R.string.pocket_hub_widget_recents_title, Icons.Rounded.History))
+                                add(Triple(com.pocketlauncher.data.HubWidgetType.ACHIEVEMENTS, R.string.pocket_hub_widget_achievements_title, Icons.Rounded.EmojiEvents))
+                                add(Triple(com.pocketlauncher.data.HubWidgetType.FAVORITES, R.string.pocket_hub_widget_favorites_title, Icons.Rounded.Star))
+                                add(Triple(com.pocketlauncher.data.HubWidgetType.ACTIVITY_LOG, R.string.pocket_hub_widget_activity_log_title, Icons.Rounded.BarChart))
+                                add(Triple(com.pocketlauncher.data.HubWidgetType.SURPRISE_ME, R.string.pocket_hub_widget_surprise_me_title, Icons.Rounded.Casino))
+                            }
+                        }
                         val q = searchQuery.trim()
-                        val matchesHub = q.isBlank() || "pockethub".contains(q, ignoreCase = true)
+                        val matchesHub = q.isBlank() || "pockethub".contains(q, ignoreCase = true) || "pocketlauncher".contains(q, ignoreCase = true)
                         item(key = "__pockethub_widgets__") {
                             val colors = MaterialTheme.colorScheme
                             val visibleHub = hubEntries.filter { (_, titleRes, _) ->

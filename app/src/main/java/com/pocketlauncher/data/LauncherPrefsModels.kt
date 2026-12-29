@@ -149,7 +149,8 @@ enum class SwipeDownAction(@StringRes val labelRes: Int) {
     QUICK_SETTINGS(R.string.gesture_action_quick_settings),
     APP_DRAWER(R.string.gesture_action_drawer),
     LAUNCHER_SETTINGS(R.string.gesture_action_settings),
-    POCKET_HUB(R.string.gesture_action_pocket_hub)
+    POCKET_HUB(R.string.gesture_action_pocket_hub),
+    UNIVERSAL_SEARCH(R.string.gesture_action_universal_search)
 }
 
 enum class AppLanguage(val tag: String, @StringRes val labelRes: Int) {

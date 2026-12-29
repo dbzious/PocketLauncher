@@ -136,6 +136,8 @@ internal enum class PlayersFilter {
 internal enum class SystemHeaderAction {
     SHRINK_GRID,
     ENLARGE_GRID,
+    ACTIVITY_LOG,
+    SURPRISE_ME,
     SEARCH,
     SETTINGS
 }
@@ -146,6 +148,8 @@ internal enum class GamesHeaderAction {
     NEXT_COLLECTION,
     SHRINK_GRID,
     ENLARGE_GRID,
+    SURPRISE_ME,
+    ACTIVITY_LOG,
     FILTERS,
     FAVORITES_FIRST,
     SETTINGS
@@ -187,6 +191,8 @@ internal object GameHubNavigation {
             add(GamesHeaderAction.SHRINK_GRID)
             add(GamesHeaderAction.ENLARGE_GRID)
         }
+        add(GamesHeaderAction.SURPRISE_ME)
+        add(GamesHeaderAction.ACTIVITY_LOG)
         add(GamesHeaderAction.FILTERS)
         add(GamesHeaderAction.FAVORITES_FIRST)
         add(GamesHeaderAction.SETTINGS)

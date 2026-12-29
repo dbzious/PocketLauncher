@@ -167,6 +167,7 @@ internal fun GameHubSettingsScreen(
 
     val libraryState by GameLibraryRepository.state.collectAsState()
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
+    val smartCollections by GameLibraryRepository.smartCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val scrapeProgress by GameScraper.progress.collectAsState()
     val failedScrapeIds by GameScraper.lastFailedGameIds.collectAsState()
@@ -201,6 +202,8 @@ internal fun GameHubSettingsScreen(
 
     var newCollectionDialog by remember { mutableStateOf(false) }
     var renameCollectionTarget by remember { mutableStateOf<GameCollection?>(null) }
+    var showSmartCollectionEditor by remember { mutableStateOf(false) }
+    var editingSmartCollection by remember { mutableStateOf<com.pocketlauncher.data.games.SmartGameCollection?>(null) }
     var emuPickerSystem by remember { mutableStateOf<GameSystem?>(null) }
     var scrapePickerOnlyMissing by remember { mutableStateOf<Boolean?>(null) }
     var showSsCredsDialog by remember { mutableStateOf(false) }
@@ -267,6 +270,7 @@ internal fun GameHubSettingsScreen(
         hiddenGameIds.size,
         prefs.gameHubHiddenSystems.size,
         customCollections,
+        smartCollections,
         detectedSystems,
         scrapeableSystems,
         scrapeProgress?.active,
@@ -419,6 +423,8 @@ internal fun GameHubSettingsScreen(
                 HubSettingsGroup(
                     titleRes = R.string.pocket_hub_group_collections,
                     rows = buildList {
+                        add(HubSettingRow.CreateSmartCollection)
+                        smartCollections.forEach { add(HubSettingRow.SmartCol(it)) }
                         add(HubSettingRow.CreateCollection)
                         customCollections.forEach { add(HubSettingRow.CustomCol(it)) }
                     }
@@ -722,9 +728,20 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.UnhideAll -> showHiddenGamesDialog = true
             HubSettingRow.UnhideAllSystems -> showHiddenSystemsDialog = true
             HubSettingRow.CreateCollection -> newCollectionDialog = true
+            HubSettingRow.CreateSmartCollection -> {
+                editingSmartCollection = null
+                showSmartCollectionEditor = true
+            }
             is HubSettingRow.CustomCol -> {
                 if (useSecondary) GameLibraryRepository.deleteCollection(context, row.col.id)
                 else renameCollectionTarget = row.col
+            }
+            is HubSettingRow.SmartCol -> {
+                if (useSecondary) GameLibraryRepository.deleteSmartCollection(context, row.col.id)
+                else {
+                    editingSmartCollection = row.col
+                    showSmartCollectionEditor = true
+                }
             }
             is HubSettingRow.SystemEmu -> emuPickerSystem = row.system
             HubSettingRow.ScraperProvider -> LauncherSettings.setGameHubScraperProvider(context, cycleList(scraperProviders, prefs.gameHubScraperProvider, 1))
@@ -884,7 +901,8 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.RomsFolder -> if (prefs.gameHubRomsTreeUri != null) secondaryActionSelected = true
                         HubSettingRow.DataFolder -> if (prefs.gameHubDataTreeUri != null) secondaryActionSelected = true
                         HubSettingRow.EsDeFolder -> if (prefs.gameHubMediaTreeUri != null) secondaryActionSelected = true
-                        is HubSettingRow.CustomCol -> secondaryActionSelected = true
+                        is HubSettingRow.CustomCol,
+                        is HubSettingRow.SmartCol -> secondaryActionSelected = true
                         else -> Unit
                     }
                 }
@@ -920,7 +938,8 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.RomsFolder,
                         HubSettingRow.DataFolder,
                         HubSettingRow.EsDeFolder,
-                        is HubSettingRow.CustomCol -> {
+                        is HubSettingRow.CustomCol,
+                        is HubSettingRow.SmartCol -> {
                             if (secondaryActionSelected) secondaryActionSelected = false
                             else focusInDrawer = true
                         }
@@ -1315,4 +1334,16 @@ internal fun GameHubSettingsScreen(
         showHiddenSystemsDialog = showHiddenSystemsDialog,
         onDismissHiddenSystemsDialog = { showHiddenSystemsDialog = false }
     )
+
+    if (showSmartCollectionEditor) {
+        SmartCollectionEditorDialog(
+            existing = editingSmartCollection,
+            allGames = libraryState.games.filterNot { it.id in hiddenGameIds },
+            onSaved = {},
+            onDismiss = {
+                showSmartCollectionEditor = false
+                editingSmartCollection = null
+            }
+        )
+    }
 }

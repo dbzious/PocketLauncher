@@ -181,7 +181,8 @@ internal fun launchPocketHubGameFromHome(
 
 internal fun resolveHomeCollection(
     collectionKey: String,
-    customCollections: List<GameCollection>
+    customCollections: List<GameCollection>,
+    smartCollections: List<com.pocketlauncher.data.games.SmartGameCollection> = emptyList()
 ): GameHubCollection = when {
     collectionKey == GameHubCollection.All.key -> GameHubCollection.All
     collectionKey == GameHubCollection.Favorites.key -> GameHubCollection.Favorites
@@ -189,6 +190,10 @@ internal fun resolveHomeCollection(
     collectionKey.startsWith("custom:") -> {
         val id = collectionKey.removePrefix("custom:")
         customCollections.firstOrNull { it.id == id }?.let { GameHubCollection.Custom(it) } ?: GameHubCollection.All
+    }
+    collectionKey.startsWith("smart:") -> {
+        val id = collectionKey.removePrefix("smart:")
+        smartCollections.firstOrNull { it.id == id }?.let { GameHubCollection.Smart(it) } ?: GameHubCollection.All
     }
     collectionKey.startsWith("sys:") -> {
         val sysId = collectionKey.removePrefix("sys:")
@@ -546,6 +551,7 @@ fun HomeGameSystemFolderTile(
     val prefs by LauncherSettings.prefs.collectAsState()
     val libraryState by GameLibraryRepository.state.collectAsState()
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
+    val smartCollections by GameLibraryRepository.smartCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val themeAssets by EsDeThemeLoader.activeAssets.collectAsState()
 
@@ -556,8 +562,8 @@ fun HomeGameSystemFolderTile(
         }
     }
 
-    val collection = remember(item.collectionKey, customCollections) {
-        resolveHomeCollection(item.collectionKey, customCollections)
+    val collection = remember(item.collectionKey, customCollections, smartCollections) {
+        resolveHomeCollection(item.collectionKey, customCollections, smartCollections)
     }
     val visibleGames = remember(libraryState.games, hiddenGameIds, prefs.gameHubShowAndroidGames) {
         libraryState.games.filter { g ->
@@ -573,6 +579,7 @@ fun HomeGameSystemFolderTile(
         GameHubCollection.Favorites -> "favorites"
         GameHubCollection.Recents -> "recents"
         is GameHubCollection.Custom -> null
+        is GameHubCollection.Smart -> null
     }
     val themeLogoUri = if (themeKey != null) themeAssets.systemLogos[themeKey] else null
     val featuredId = (collection as? GameHubCollection.System)?.let { prefs.gameHubSystemFeaturedGames[it.system.id] }
@@ -691,10 +698,11 @@ fun HomeSystemFolderPopup(
     val isPhoneMode = prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE
     val libraryState by GameLibraryRepository.state.collectAsState()
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
+    val smartCollections by GameLibraryRepository.smartCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
 
-    val collection = remember(item.collectionKey, customCollections) {
-        resolveHomeCollection(item.collectionKey, customCollections)
+    val collection = remember(item.collectionKey, customCollections, smartCollections) {
+        resolveHomeCollection(item.collectionKey, customCollections, smartCollections)
     }
     val visibleGames = remember(libraryState.games, hiddenGameIds, prefs.gameHubShowAndroidGames) {
         libraryState.games.filter { g ->
