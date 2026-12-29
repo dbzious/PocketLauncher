@@ -23,6 +23,7 @@ internal class HomeAuxiliaryState {
     var confirmDeleteFocused by mutableIntStateOf(-1)
 
     var openFolderId by mutableStateOf<String?>(null)
+    var folderClosingId by mutableStateOf<String?>(null)
     var folderDragOut by mutableStateOf<FolderDragOutState?>(null)
     var folderInternalDragApp by mutableStateOf<AppInfo?>(null)
     var folderDragFingerRoot by mutableStateOf<Offset?>(null)

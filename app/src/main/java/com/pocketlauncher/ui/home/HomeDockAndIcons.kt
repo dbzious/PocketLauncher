@@ -1094,10 +1094,23 @@ internal fun ShortcutGridIcon(
     }
 }
 
+internal data class FolderGridMetrics(
+    val columns: Int,
+    val rows: Int = 3,
+    val cellPitchXDp: Float = 78f,
+    val cellPitchYDp: Float = 86f
+) {
+    val pageCapacity: Int get() = (columns * rows).coerceAtLeast(1)
+}
+
 internal object FolderPageUi {
     private val pages = androidx.compose.runtime.mutableStateMapOf<String, Int>()
+    private val metrics = HashMap<String, FolderGridMetrics>()
     fun get(id: String): Int = pages[id] ?: 0
     fun set(id: String, page: Int) { pages[id] = page }
+    fun setMetrics(id: String, value: FolderGridMetrics) { metrics[id] = value }
+    fun metrics(id: String, defaultColumns: Int): FolderGridMetrics =
+        metrics[id] ?: FolderGridMetrics(columns = defaultColumns, rows = (12 / defaultColumns).coerceAtLeast(1))
 }
 
 internal object SmartFolderUi {

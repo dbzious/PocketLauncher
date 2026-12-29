@@ -201,6 +201,9 @@
     <string name="settings_icon_pack_default">Por defecto del sistema</string>
     <string name="settings_icon_pack_none">No se detectaron paquetes de iconos instalados (compatibles con Nova/Smart Launcher/ADW).</string>
     <string name="settings_folder_shape">Forma de carpetas</string>
+    <string name="settings_folder_style">Estilo de carpetas</string>
+    <string name="folder_style_popup">Emergente</string>
+    <string name="folder_style_immersive">Inmersivo</string>
     <string name="settings_icon_shape">Forma de los iconos</string>
     <string name="icon_shape_default">Por defecto</string>
     <string name="shape_teardrop">Lágrima</string>
@@ -654,7 +657,7 @@
     <string name="settings_game_hub_data_folder">Carpeta de datos de PocketHub</string>
     <string name="settings_game_hub_data_folder_default">Por defecto: %1$s</string>
     <string name="settings_game_hub_restore_default">Restaurar por defecto</string>
-    <string name="settings_game_hub_scraper_section">Scraper y ScreenScraper</string>
+    <string name="settings_game_hub_scraper_section">Cuenta de ScreenScraper</string>
     <string name="settings_game_hub_scraper_sub">Descarga solo los metadatos y medios que faltan en los sistemas elegidos</string>
     <string name="settings_game_hub_ss_user">Usuario ScreenScraper</string>
     <string name="settings_game_hub_ss_password">Contraseña</string>
@@ -825,6 +828,7 @@
     <string name="pocket_hub_theme_color_material_you">Material You</string>
     <string name="pocket_hub_group_lists">Listas y contenido</string>
     <string name="pocket_hub_group_bottom_screen">Pantalla de información</string>
+    <string name="pocket_hub_group_hero">Cabecera destacada</string>
     <string name="pocket_hub_group_assistant">Asistente</string>
     <string name="pocket_hub_group_theme">Tema</string>
     <string name="pocket_hub_group_color_surface">Color y superficie</string>
@@ -851,14 +855,14 @@
     <string name="pocket_hub_show_sys_names_sub">Muestra el título de texto junto al logo en las tarjetas de sistemas</string>
     <string name="pocket_hub_show_playtime_list">Mostrar tiempo jugado en lista</string>
     <string name="pocket_hub_show_playtime_list_sub">Muestra el tiempo acumulado junto al título de cada juego</string>
-    <string name="pocket_hub_blur_title">Desenfoque de fondo (dp)</string>
+    <string name="pocket_hub_blur_title">Desenfoque de fondo</string>
     <string name="pocket_hub_bg_source_title">Fondo</string>
     <string name="pocket_hub_bg_source_solid">Sólido</string>
     <string name="pocket_hub_bg_source_amoled">AMOLED</string>
     <string name="pocket_hub_bg_source_theme">Tema</string>
     <string name="pocket_hub_bg_source_launcher">PocketLauncher</string>
     <string name="pocket_hub_companion_dim_title">Oscurecido de imagen</string>
-    <string name="pocket_hub_companion_blur_title">Desenfoque de imagen (dp)</string>
+    <string name="pocket_hub_companion_blur_title">Desenfoque de imagen</string>
     <string name="pocket_hub_auto_dim_bottom">Auto-oscurecer al lanzar juego</string>
     <string name="pocket_hub_auto_dim_bottom_sub">Oscurece la pantalla inferior al abrir un juego arriba (solo en la página compañera)</string>
     <string name="pocket_hub_auto_sync_companion">Sincronizar pantalla compañera automáticamente</string>
@@ -993,4 +997,58 @@
     <string name="pocket_hub_reorder_hint">Reordenar</string>
     <string name="pocket_hub_move_hint">Mover</string>
     <string name="pocket_hub_hero_toggle_hint">Cabecera</string>
+
+    <!-- Emuladores personalizados y cores de RetroArch -->
+    <string name="pocket_hub_custom_core_option">Core de RetroArch personalizado…</string>
+    <string name="pocket_hub_custom_core_title">Core de RetroArch personalizado</string>
+    <string name="pocket_hub_custom_core_hint">Archivo del core (ej. mgba_libretro_android.so)</string>
+    <string name="pocket_hub_custom_emu_option">Configurar emulador personalizado…</string>
+    <string name="pocket_hub_custom_emu_title">Emulador personalizado</string>
+    <string name="pocket_hub_custom_emu_name">Nombre visible</string>
+    <string name="pocket_hub_custom_emu_package">Nombre de paquete</string>
+    <string name="pocket_hub_custom_emu_pick_app">Elegir app instalada</string>
+    <string name="pocket_hub_custom_emu_activity">Clase Activity (opcional)</string>
+    <string name="pocket_hub_custom_emu_extra_key">Clave extra de ROM (opcional, ej. bootPath)</string>
+    <string name="pocket_hub_custom_emu_action">Acción del Intent</string>
+    <string name="pocket_hub_custom_emu_pass_path">Pasar ruta de archivo en vez de URI</string>
+    <string name="pocket_hub_custom_emu_delete">Eliminar</string>
+    <string name="pocket_hub_custom_emu_badge">Personalizado</string>
+
+    <!-- SteamGridDB, selector manual de coincidencias y reintento -->
+    <string name="pocket_hub_scraper_provider_sgdb">SteamGridDB</string>
+    <string name="pocket_hub_sgdb_api_key_title">Clave API de SteamGridDB</string>
+    <string name="pocket_hub_sgdb_api_key_sub_set">Configurada</string>
+    <string name="pocket_hub_sgdb_api_key_sub_unset">Necesaria para usar SteamGridDB (arte para Android, Switch y PC)</string>
+    <string name="pocket_hub_sgdb_api_key_hint">Pega tu clave API de SteamGridDB</string>
+    <string name="pocket_hub_sgdb_get_key">Obtener clave API de SteamGridDB</string>
+    <string name="pocket_hub_scrape_pick_match">Elegir coincidencia…</string>
+    <string name="pocket_hub_scrape_pick_match_title">Elegir coincidencia</string>
+    <string name="pocket_hub_scrape_search_hint">Buscar título…</string>
+    <string name="pocket_hub_scrape_searching">Buscando coincidencias…</string>
+    <string name="pocket_hub_scrape_no_matches">No se encontraron coincidencias</string>
+    <string name="pocket_hub_scrape_retry_failed">Reintentar fallidos (%1$d)</string>
+    <string name="pocket_hub_scrape_batch_summary">%1$d actualizados, %2$d sin coincidencia (%3$s)</string>
+
+    <!-- Tiempo de juego y Usage Stats -->
+    <string name="pocket_hub_playtime_usage_title">Tiempo de juego mejorado</string>
+    <string name="pocket_hub_playtime_usage_sub_granted">Usando estadísticas de uso del sistema para mayor precisión</string>
+    <string name="pocket_hub_playtime_usage_sub_denied">Concede Acceso de uso para medir mejor al cambiar de app</string>
+    <string name="pocket_hub_playtime_usage_grant">Conceder</string>
+
+    <!-- Packs de sonido SoundPool y volumen -->
+    <string name="settings_ui_sound_pack">Tema de sonido</string>
+    <string name="settings_ui_sound_volume">Volumen de sonidos</string>
+    <string name="sound_pack_modern">Moderno</string>
+    <string name="sound_pack_retro">Retro</string>
+    <string name="sound_pack_soft">Suave</string>
+    <string name="sound_pack_crisp">Nítido</string>
+
+    <!-- Extras de la barra de estado de consola -->
+    <string name="settings_console_bar_temp">Mostrar temperatura de batería</string>
+    <string name="settings_console_bar_temp_sub">Muestra la temperatura de la batería en la barra de consola</string>
+
+    <!-- Placeholder de widget tras restaurar backup -->
+    <string name="widget_rebind_placeholder_title">Restaurar widget</string>
+    <string name="widget_rebind_placeholder_sub">Pulsa para vincular %1$s</string>
+    <string name="widget_rebind_missing_app">App del widget no instalada</string>
 </resources>

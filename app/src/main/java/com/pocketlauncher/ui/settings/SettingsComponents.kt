@@ -744,3 +744,39 @@ internal fun SwitchRow(
         )
     }
 }
+
+@Composable
+internal fun <T> SegmentedSettingRow(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .settingsFocusable(
+                onLeft = {
+                    val idx = options.indexOfFirst { it.first == selected }
+                    if (idx > 0) onSelect(options[idx - 1].first)
+                },
+                onRight = {
+                    val idx = options.indexOfFirst { it.first == selected }
+                    if (idx in 0 until options.lastIndex) onSelect(options[idx + 1].first)
+                }
+            )
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        com.pocketlauncher.ui.components.ExpressiveSegmentedControl(
+            options = options,
+            selected = selected,
+            onSelect = onSelect
+        )
+    }
+}

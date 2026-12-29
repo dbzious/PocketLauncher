@@ -201,6 +201,9 @@
     <string name="settings_icon_pack_default">System default</string>
     <string name="settings_icon_pack_none">No installed icon packs detected (compatible with Nova/Smart Launcher/ADW).</string>
     <string name="settings_folder_shape">Folder shape</string>
+    <string name="settings_folder_style">Folder style</string>
+    <string name="folder_style_popup">Popup</string>
+    <string name="folder_style_immersive">Immersive</string>
     <string name="settings_icon_shape">Icon shape</string>
     <string name="icon_shape_default">Default</string>
     <string name="shape_teardrop">Teardrop</string>
@@ -654,7 +657,7 @@
     <string name="settings_game_hub_data_folder">PocketHub data folder</string>
     <string name="settings_game_hub_data_folder_default">Default: %1$s</string>
     <string name="settings_game_hub_restore_default">Restore default</string>
-    <string name="settings_game_hub_scraper_section">Scraper &amp; ScreenScraper</string>
+    <string name="settings_game_hub_scraper_section">ScreenScraper account</string>
     <string name="settings_game_hub_scraper_sub">Download only missing metadata and artwork for selected systems</string>
     <string name="settings_game_hub_ss_user">ScreenScraper user</string>
     <string name="settings_game_hub_ss_password">Password</string>
@@ -814,7 +817,7 @@
     <string name="pocket_hub_bg_tonal">Tonal</string>
     <string name="pocket_hub_bg_art">Artwork</string>
     <string name="pocket_hub_bg_theme">Theme</string>
-    <string name="pocket_hub_dim_title">Backdrop dim</string>
+    <string name="pocket_hub_dim_title">Background dim</string>
     <string name="pocket_hub_slideshow_speed">Slideshow interval</string>
     <string name="pocket_hub_import_theme_zip">Import ES-DE theme (.zip)</string>
     <string name="pocket_hub_import_theme_zip_sub">Import an ES-DE theme ZIP archive for system logos and backgrounds</string>
@@ -825,6 +828,7 @@
     <string name="pocket_hub_theme_color_material_you">Material You</string>
     <string name="pocket_hub_group_lists">Lists &amp; content</string>
     <string name="pocket_hub_group_bottom_screen">Info screen</string>
+    <string name="pocket_hub_group_hero">Hero</string>
     <string name="pocket_hub_group_assistant">Setup assistant</string>
     <string name="pocket_hub_group_theme">Theme</string>
     <string name="pocket_hub_group_color_surface">Color &amp; surface</string>
@@ -851,14 +855,14 @@
     <string name="pocket_hub_show_sys_names_sub">Display the text title below the system logo on system cards</string>
     <string name="pocket_hub_show_playtime_list">Show play time in game list</string>
     <string name="pocket_hub_show_playtime_list_sub">Display accumulated play time next to each game title</string>
-    <string name="pocket_hub_blur_title">Backdrop blur (dp)</string>
+    <string name="pocket_hub_blur_title">Background blur</string>
     <string name="pocket_hub_bg_source_title">Background</string>
     <string name="pocket_hub_bg_source_solid">Solid</string>
     <string name="pocket_hub_bg_source_amoled">AMOLED</string>
     <string name="pocket_hub_bg_source_theme">Theme</string>
     <string name="pocket_hub_bg_source_launcher">PocketLauncher</string>
     <string name="pocket_hub_companion_dim_title">Image dim</string>
-    <string name="pocket_hub_companion_blur_title">Image blur (dp)</string>
+    <string name="pocket_hub_companion_blur_title">Image blur</string>
     <string name="pocket_hub_auto_dim_bottom">Auto-dim when launching game</string>
     <string name="pocket_hub_auto_dim_bottom_sub">Dim the bottom screen when a game launches on the top screen (only on companion page)</string>
     <string name="pocket_hub_auto_sync_companion">Auto-sync companion screen</string>
@@ -993,4 +997,58 @@
     <string name="pocket_hub_reorder_hint">Reorder</string>
     <string name="pocket_hub_move_hint">Move</string>
     <string name="pocket_hub_hero_toggle_hint">Hero</string>
+
+    <!-- Custom emulators & RetroArch cores -->
+    <string name="pocket_hub_custom_core_option">Custom RetroArch core…</string>
+    <string name="pocket_hub_custom_core_title">Custom RetroArch core</string>
+    <string name="pocket_hub_custom_core_hint">Core filename (e.g. mgba_libretro_android.so)</string>
+    <string name="pocket_hub_custom_emu_option">Configure custom emulator…</string>
+    <string name="pocket_hub_custom_emu_title">Custom emulator</string>
+    <string name="pocket_hub_custom_emu_name">Display name</string>
+    <string name="pocket_hub_custom_emu_package">Package name</string>
+    <string name="pocket_hub_custom_emu_pick_app">Pick installed app</string>
+    <string name="pocket_hub_custom_emu_activity">Activity class (optional)</string>
+    <string name="pocket_hub_custom_emu_extra_key">ROM extra key (optional, e.g. bootPath)</string>
+    <string name="pocket_hub_custom_emu_action">Intent action</string>
+    <string name="pocket_hub_custom_emu_pass_path">Pass file path instead of content URI</string>
+    <string name="pocket_hub_custom_emu_delete">Delete</string>
+    <string name="pocket_hub_custom_emu_badge">Custom</string>
+
+    <!-- SteamGridDB, Manual Scrape Match Picker & Retry Failed -->
+    <string name="pocket_hub_scraper_provider_sgdb">SteamGridDB</string>
+    <string name="pocket_hub_sgdb_api_key_title">SteamGridDB API key</string>
+    <string name="pocket_hub_sgdb_api_key_sub_set">Configured</string>
+    <string name="pocket_hub_sgdb_api_key_sub_unset">Required to use SteamGridDB (artwork for Android, Switch &amp; PC)</string>
+    <string name="pocket_hub_sgdb_api_key_hint">Paste your SteamGridDB API key</string>
+    <string name="pocket_hub_sgdb_get_key">Get SteamGridDB API key</string>
+    <string name="pocket_hub_scrape_pick_match">Choose scrape match…</string>
+    <string name="pocket_hub_scrape_pick_match_title">Choose match</string>
+    <string name="pocket_hub_scrape_search_hint">Search title…</string>
+    <string name="pocket_hub_scrape_searching">Searching matches…</string>
+    <string name="pocket_hub_scrape_no_matches">No matches found</string>
+    <string name="pocket_hub_scrape_retry_failed">Retry failed (%1$d)</string>
+    <string name="pocket_hub_scrape_batch_summary">%1$d updated, %2$d without match (%3$s)</string>
+
+    <!-- Playtime & Usage Stats -->
+    <string name="pocket_hub_playtime_usage_title">Enhanced playtime tracking</string>
+    <string name="pocket_hub_playtime_usage_sub_granted">Using system usage stats for more accurate emulator time</string>
+    <string name="pocket_hub_playtime_usage_sub_denied">Grant Usage Access for accurate time when switching apps</string>
+    <string name="pocket_hub_playtime_usage_grant">Grant</string>
+
+    <!-- SoundPool sound packs & volume -->
+    <string name="settings_ui_sound_pack">Sound theme</string>
+    <string name="settings_ui_sound_volume">Sound volume</string>
+    <string name="sound_pack_modern">Modern</string>
+    <string name="sound_pack_retro">Retro</string>
+    <string name="sound_pack_soft">Soft</string>
+    <string name="sound_pack_crisp">Crisp</string>
+
+    <!-- Console status bar extras -->
+    <string name="settings_console_bar_temp">Show battery temperature</string>
+    <string name="settings_console_bar_temp_sub">Display battery temperature in the console status bar</string>
+
+    <!-- Widget placeholder re-bind after backup restore -->
+    <string name="widget_rebind_placeholder_title">Restore widget</string>
+    <string name="widget_rebind_placeholder_sub">Tap to re-link %1$s</string>
+    <string name="widget_rebind_missing_app">Widget app not installed</string>
 </resources>

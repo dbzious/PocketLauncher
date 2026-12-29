@@ -756,9 +756,46 @@ internal fun HomeOpenFolderOverlay(
     onUninstallApp: (AppInfo) -> Unit,
     latestReorderFolderItem: (String, Int, Int) -> Unit
 ) {
-        // Open Folder Overlay (anchored near folder icon with exact measured size; smooth fade/scale in place)
+        // Open Folder Overlay: route between Immersive full-screen mode and anchored Popup mode
         val openFolder = homeItems.firstOrNull { it.id == homeAux.openFolderId } as? HomeItem.Folder
-        if (openFolder != null) {
+        if (openFolder != null && screenSettings.folderStyle == com.pocketlauncher.data.FolderStyle.IMMERSIVE) {
+            ImmersiveFolderOverlay(
+                openFolder = openFolder,
+                context = context,
+                homeScreenKey = homeScreenKey,
+                gridConfig = gridConfig,
+                appsByComponent = appsByComponent,
+                homeItems = homeItems,
+                latestHomeItems = latestHomeItems,
+                screenSettings = screenSettings,
+                isSecondaryScreen = isSecondaryScreen,
+                isDualScreenActive = isDualScreenActive,
+                hapticEnabled = hapticEnabled,
+                materialBgColor = materialBgColor,
+                packVersion = packVersion,
+                pagerState = pagerState,
+                gamepadDispatcher = gamepadDispatcher,
+                homeGeometry = homeGeometry,
+                homeDrag = homeDrag,
+                homeAux = homeAux,
+                isAnyDragging = isAnyDragging,
+                preferredScreenByPackage = preferredScreenByPackage,
+                view = view,
+                density = density,
+                clearContextPopups = clearContextPopups,
+                computeEdgeDirection = computeEdgeDirection,
+                computeOppositeDropDirection = computeOppositeDropDirection,
+                updateHoverFolderDrag = updateHoverFolderDrag,
+                onRenameFolder = onRenameFolder,
+                onExtractFromFolder = onExtractFromFolder,
+                onLaunchApp = onLaunchApp,
+                onLaunchOppositeScreen = onLaunchOppositeScreen,
+                onLaunchPinnedShortcut = onLaunchPinnedShortcut,
+                onChangePreferredScreen = onChangePreferredScreen,
+                onUninstallApp = onUninstallApp,
+                latestReorderFolderItem = latestReorderFolderItem
+            )
+        } else if (openFolder != null) {
             val isDraggingOut = homeAux.folderDragOut != null && homeDrag.hoverOpenedFolderId != openFolder.id
             var folderSize by remember(openFolder.id) { mutableStateOf(IntSize.Zero) }
             var folderPanelBounds by remember(openFolder.id) { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -767,23 +804,23 @@ internal fun HomeOpenFolderOverlay(
             var categoryPickerApp by remember(openFolder.id) { mutableStateOf<AppInfo?>(null) }
             val folderMenuBlur by animateDpAsState(
                 targetValue = if (homeAux.folderItemMenuKey != null && !isAnyDragging) 10.dp else 0.dp,
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 label = "folderMenuBlur"
             )
             val folderMenuDim by animateFloatAsState(
                 targetValue = if (homeAux.folderItemMenuKey != null && !isAnyDragging) 0.26f else 0f,
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 label = "folderMenuDim"
             )
             val isMeasured = folderSize != IntSize.Zero
             val openScale by animateFloatAsState(
                 targetValue = if (isMeasured) 1f else 0.88f,
-                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.fastSpatialSpec()),
                 label = "folder_open_scale"
             )
             val openAlpha by animateFloatAsState(
                 targetValue = if (isMeasured && !isDraggingOut) 1f else 0f,
-                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.fastEffectsSpec()),
                 label = "folder_open_alpha"
             )
 
@@ -891,6 +928,13 @@ internal fun HomeOpenFolderOverlay(
                         val previewInsert = if (homeDrag.hoverOpenedFolderId == openFolder.id) homeDrag.hoverFolderInsertIndex else null
                         val previewCount = openFolder.items.size + if (previewInsert != null) 1 else 0
                         val folderCols = if (LauncherSettings.prefs.value.deviceType == com.pocketlauncher.data.DeviceType.PHONE) 3 else 4
+                        val folderRows = (12 / folderCols).coerceAtLeast(1)
+                        LaunchedEffect(openFolder.id, folderCols, folderRows) {
+                            FolderPageUi.setMetrics(
+                                openFolder.id,
+                                FolderGridMetrics(columns = folderCols, rows = folderRows, cellPitchXDp = 78f, cellPitchYDp = 86f)
+                            )
+                        }
                         val pageCountInFolder = ((previewCount + 11) / 12).coerceAtLeast(1)
                         val folderPage = FolderPageUi.get(openFolder.id).coerceIn(0, pageCountInFolder - 1)
                         val pageItemsCount = (previewCount - folderPage * 12).coerceIn(0, 12)
@@ -902,12 +946,12 @@ internal fun HomeOpenFolderOverlay(
                         val targetGridHeight = 76.dp * rowCount + 10.dp * (rowCount - 1)
                         val folderGridWidth by animateDpAsState(
                             targetValue = targetGridWidth,
-                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultSpatialSpec()),
                             label = "folderGridW_${openFolder.id}"
                         )
                         val folderGridHeight by animateDpAsState(
                             targetValue = targetGridHeight,
-                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultSpatialSpec()),
                             label = "folderGridH_${openFolder.id}"
                         )
                         Box(Modifier.width(folderGridWidth).height(folderGridHeight).pointerInput(openFolder.id, folderPage, pageCountInFolder) {
@@ -934,18 +978,22 @@ internal fun HomeOpenFolderOverlay(
                                         val targetY = cellPitchY * rowIdx
                                         val animatedX by animateDpAsState(
                                             targetValue = targetX,
-                                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                            animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultSpatialSpec()),
                                             label = "folderItemX_${ref.componentKey}"
                                         )
                                         val animatedY by animateDpAsState(
                                             targetValue = targetY,
-                                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                            animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultSpatialSpec()),
                                             label = "folderItemY_${ref.componentKey}"
                                         )
                                         val app = appsByComponent[ref.componentKey]
                                         if (app != null) {
                                             var itemOriginInRoot by remember { mutableStateOf(Offset.Zero) }
-                                            val isFolderItemFocused = homeAux.folderGamepadFocus && homeAux.focusedFolderIndex == itemIndex
+                                            val latestBounds by rememberUpdatedState(folderPanelBounds)
+                                            val latestGridOrigin by rememberUpdatedState(folderGridOrigin)
+                                            val latestItemOrigin by rememberUpdatedState(itemOriginInRoot)
+                                            val isFolderItemFocused = LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
+                                                homeAux.folderGamepadFocus && homeAux.focusedFolderIndex == itemIndex
                                             Box(
                                                 modifier = Modifier
                                                     .offset(x = animatedX, y = animatedY)
@@ -976,196 +1024,39 @@ internal fun HomeOpenFolderOverlay(
                                                             Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
                                                         } else Modifier
                                                     )
-                                                    .pointerInput(openFolder.id, gridConfig) {
-                                                        awaitEachGesture {
-                                                            try {
-                                                                val down = awaitFirstDown(requireUnconsumed = false)
-                                                            val longPressTimeout = viewConfiguration.longPressTimeoutMillis
-                                                            val touchSlop = viewConfiguration.touchSlop
-                                                            val downTime = android.os.SystemClock.uptimeMillis()
-
-                                                            var longPressTriggered = false
-                                                            var draggingOut = false
-                                                            var preDrag = Offset.Zero
-                                                            var postDrag = Offset.Zero
-                                                            var lastSnappedCell: Pair<Int, Int>? = null
-                                                            var currentFolderIndex = itemIndex
-
-                                                            while (true) {
-                                                                val event = if (!longPressTriggered) {
-                                                                    val rem = (longPressTimeout - (android.os.SystemClock.uptimeMillis() - downTime))
-                                                                        .coerceAtLeast(1L)
-                                                                    val timed = withTimeoutOrNull(rem) {
-                                                                        awaitPointerEvent(PointerEventPass.Main)
-                                                                    }
-                                                                    if (timed == null) {
-                                                                        longPressTriggered = true
-                                                                        homeAux.folderItemMenuKey = ref.componentKey
-                                                                        if (hapticEnabled) {
-                                                                            view.performHapticFeedback(
-                                                                                HapticFeedbackConstants.LONG_PRESS
-                                                                            )
-                                                                        }
-                                                                        continue
-                                                                    }
-                                                                    timed
-                                                                } else {
-                                                                    awaitPointerEvent(PointerEventPass.Main)
-                                                                }
-
-                                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                                if (change == null || !change.pressed) {
-                                                                    if (!longPressTriggered) {
-                                                                        homeAux.openFolderId = null
-                                                                        onLaunchApp(app)
-                                                                    } else if (draggingOut && !homeDrag.crossScreenDropCompleted) {
-                                                                        val target = homeAux.hoveredCell
-                                                                        val dropPage = pagerState.currentPage
-                                                                        if (homeDrag.hoverOpenedFolderId == openFolder.id && homeDrag.hoverFolderBounds.contains(homeDrag.hoverFolderFinger)) {
-                                                                            val insertAt = (homeDrag.hoverFolderInsertIndex ?: currentFolderIndex).coerceIn(0, openFolder.items.lastIndex)
-                                                                            homeDrag.hoverOpenedFolderId = null
-                                                                            homeDrag.hoverFolderInsertIndex = null
-                                                                            homeAux.folderDragOut = null
-                                                                            latestReorderFolderItem(openFolder.id, currentFolderIndex, insertAt)
-                                                                        } else if (target != null &&
-                                                                            HomeGridRepository.canPlaceItem(
-                                                                                latestHomeItems,
-                                                                                "",
-                                                                                dropPage,
-                                                                                target.first,
-                                                                                target.second,
-                                                                                gridConfig,
-                                                                                1,
-                                                                                1
-                                                                            )
-                                                                        ) {
-                                                                            onExtractFromFolder(
-                                                                                openFolder.id,
-                                                                            currentFolderIndex,
-                                                                                dropPage,
-                                                                                target.first,
-                                                                                target.second
-                                                                            )
-                                                                        }
-                                                                        if (homeDrag.hoverOpenedFolderId != null || homeAux.folderDragOut != null) homeAux.openFolderId = null
-                                                                    }
-                                                                    if (draggingOut) clearContextPopups()
-                                                                    if (!homeDrag.crossScreenTransferInProgress) {
-                                                                        homeAux.folderDragOut = null
-                                                                        homeAux.hoveredCell = null
-                                                                        homeDrag.edgeDirection = 0
-                                                                        homeDrag.oppositeDropDirection = 0
-                                                                        homeDrag.crossScreenDropCompleted = false
-                                                                    }
-                                                                    break
-                                                                }
-
-                                                                val delta = change.positionChange()
-                                                                if (!longPressTriggered) {
-                                                                    preDrag += delta
-                                                                    if (hypot(preDrag.x, preDrag.y) > touchSlop) {
-                                                                        break
-                                                                    }
-                                                                } else if (delta != Offset.Zero) {
-                                                                    change.consume()
-                                                                    postDrag += delta
-                                                                    if (hypot(postDrag.x, postDrag.y) > touchSlop) homeAux.folderItemMenuKey = null
-                                                                    val fingerInRoot = itemOriginInRoot + change.position
-                                                                    val insideFolder = folderPanelBounds.contains(fingerInRoot)
-                                                                    homeAux.folderDragFingerRoot = fingerInRoot
-                                                                    val targetIndex = if (insideFolder) {
-                                                                        val local = fingerInRoot - folderGridOrigin
-                                                                        val pitchX = with(density) { cellPitchX.toPx() }
-                                                                        val pitchY = with(density) { cellPitchY.toPx() }
-                                                                        val col = (local.x / pitchX).toInt()
-                                                                        val row = (local.y / pitchY).toInt()
-                                                                        val index = folderPage * 12 + row * folderCols + col
-                                                                        index.takeIf { local.x >= 0f && local.y >= 0f && col in 0 until folderCols && row in 0..2 && it in openFolder.items.indices && it != currentFolderIndex }
-                                                                    } else null
-                                                                    folderReorderTargetIndex = targetIndex
-                                                                    if (insideFolder && targetIndex != null && targetIndex != currentFolderIndex) {
-                                                                        latestReorderFolderItem(openFolder.id, currentFolderIndex, targetIndex)
-                                                                        currentFolderIndex = targetIndex
-                                                                        homeAux.folderDragCurrentIndex = targetIndex
-                                                                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                                    }
-                                                                    if (!draggingOut && insideFolder && hypot(postDrag.x, postDrag.y) > touchSlop) {
-                                                                        homeAux.folderInternalDragApp = app
-                                                                        homeAux.folderDragCurrentIndex = currentFolderIndex
-                                                                    }
-                                                                    if (!draggingOut && !insideFolder && hypot(postDrag.x, postDrag.y) > touchSlop) {
-                                                                        draggingOut = true
-                                                                        folderReorderTargetIndex = null
-                                                                        homeAux.folderInternalDragApp = null
-                                                                        homeAux.folderDragFingerRoot = null
-                                                                        homeAux.folderDragCurrentIndex = -1
-                                                                        homeDrag.crossScreenDropCompleted = false
-                                                                        homeDrag.oppositeDropDirection = 0
-                                                                        homeAux.folderDragOut = FolderDragOutState(
-                                                                            folderId = openFolder.id,
-                                                                            itemIndex = currentFolderIndex,
-                                                                            app = app
-                                                                        )
-                                                                        homeDrag.dragFingerOffsetInGrid = fingerInRoot - homeDrag.gridOriginInRoot
-                                                                    } else if (draggingOut) {
-                                                                        homeDrag.dragFingerOffsetInGrid += delta
-                                                                    }
-
-                                                                    if (draggingOut) {
-                                                                        val fx = homeDrag.dragFingerOffsetInGrid.x
-                                                                        val fy = homeDrag.dragFingerOffsetInGrid.y
-                                                                        if (homeDrag.hoverOpenedFolderId != null) {
-                                                                            val finger = homeDrag.gridOriginInRoot + homeDrag.dragFingerOffsetInGrid
-                                                                            updateHoverFolderDrag(finger)
-                                                                        }
-
-                                                                        homeDrag.edgeDirection = computeEdgeDirection(homeDrag.gridOriginInRoot.x + fx)
-                                                                        homeDrag.oppositeDropDirection = computeOppositeDropDirection(homeDrag.gridOriginInRoot.y + fy)
-
-                                                                        val targetCol = (fx / homeGeometry.cellWidthPx)
-                                                                            .toInt()
-                                                                            .coerceIn(0, gridConfig.columns - 1)
-                                                                        val targetRow = (fy / homeGeometry.cellHeightPx)
-                                                                            .toInt()
-                                                                            .coerceIn(0, gridConfig.rows - 1)
-                                                                        val targetCell = targetCol to targetRow
-                                                                        homeAux.hoveredCell = targetCell
-
-                                                                        if (targetCell != lastSnappedCell) {
-                                                                            lastSnappedCell = targetCell
-                                                                            if (hapticEnabled &&
-                                                                                HomeGridRepository.canPlaceItem(
-                                                                                    homeItems,
-                                                                                    "",
-                                                                                    pagerState.currentPage,
-                                                                                    targetCol,
-                                                                                    targetRow,
-                                                                                    gridConfig,
-                                                                                    1,
-                                                                                    1
-                                                                                )
-                                                                            ) {
-                                                                                view.performHapticFeedback(
-                                                                                    HapticFeedbackConstants.CLOCK_TICK
-                                                                                )
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                            } finally {
-                                                                homeAux.folderDragOut = null
-                                                                homeDrag.hoverOpenedFolderId = null
-                                                                homeDrag.hoverFolderInsertIndex = null
-                                                                folderReorderTargetIndex = null
-                                                                homeAux.folderInternalDragApp = null
-                                                                homeAux.folderDragFingerRoot = null
-                                                                homeAux.folderDragCurrentIndex = -1
-                                                                homeAux.hoveredCell = null
-                                                                homeDrag.edgeDirection = 0
-                                                            }
-                                                        }
-                                                    },
+                                                    .folderItemGesture(
+                                                        openFolder = openFolder,
+                                                        itemIndex = itemIndex,
+                                                        ref = ref,
+                                                        app = app,
+                                                        folderCols = folderCols,
+                                                        folderRows = folderRows,
+                                                        pageCapacity = 12,
+                                                        folderPage = folderPage,
+                                                        cellPitchX = cellPitchX,
+                                                        cellPitchY = cellPitchY,
+                                                        gridConfig = gridConfig,
+                                                        homeItems = homeItems,
+                                                        latestHomeItems = latestHomeItems,
+                                                        pagerState = pagerState,
+                                                        homeGeometry = homeGeometry,
+                                                        homeDrag = homeDrag,
+                                                        homeAux = homeAux,
+                                                        hapticEnabled = hapticEnabled,
+                                                        view = view,
+                                                        density = density,
+                                                        getItemOriginInRoot = { latestItemOrigin },
+                                                        getFolderPanelBounds = { latestBounds },
+                                                        getFolderGridOrigin = { latestGridOrigin },
+                                                        onReorderTargetChange = { folderReorderTargetIndex = it },
+                                                        clearContextPopups = clearContextPopups,
+                                                        computeEdgeDirection = computeEdgeDirection,
+                                                        computeOppositeDropDirection = computeOppositeDropDirection,
+                                                        updateHoverFolderDrag = updateHoverFolderDrag,
+                                                        onExtractFromFolder = onExtractFromFolder,
+                                                        onLaunchApp = onLaunchApp,
+                                                        latestReorderFolderItem = latestReorderFolderItem
+                                                    ),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Box(Modifier
@@ -1207,24 +1098,12 @@ internal fun HomeOpenFolderOverlay(
                                 }
                             }
                         }
-                        if (pageCountInFolder > 1) {
-                            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                repeat(pageCountInFolder) { page ->
-                                    val selected = page == folderPage
-                                    val dotWidth by animateDpAsState(
-                                        targetValue = if (selected) 16.dp else 6.dp,
-                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                        label = "fldDotW_$page"
-                                    )
-                                    val dotColor by animateColorAsState(
-                                        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .4f),
-                                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                        label = "fldDotC_$page"
-                                    )
-                                    Box(Modifier.size(width = dotWidth, height = 6.dp).clip(CircleShape).background(dotColor).clickable { FolderPageUi.set(openFolder.id, page) })
-                                }
-                            }
-                        }
+                        FolderPageIndicatorDots(
+                            pageCount = pageCountInFolder,
+                            currentPage = folderPage,
+                            onSelectPage = { FolderPageUi.set(openFolder.id, it) },
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
                     }
                 }
             }
