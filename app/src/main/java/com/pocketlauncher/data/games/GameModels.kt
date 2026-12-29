@@ -91,6 +91,19 @@ enum class GameSystem(
         tgdbPlatformId = 9,
         family = ConsoleFamily.NINTENDO
     ),
+    WIIU(
+        id = "wiiu",
+        shortCode = "WiiU",
+        displayName = "Wii U",
+        esDeFolderName = "wiiu",
+        folderAliases = setOf("wiiu", "nintendowiiu"),
+        validExtensions = setOf("wua", "wud", "wux", "rpx", "wuhb"),
+        screenScraperSystemId = 18,
+        libretroSystemName = "Nintendo - Wii U",
+        raConsoleId = null,
+        tgdbPlatformId = 38,
+        family = ConsoleFamily.NINTENDO
+    ),
     GB(
         id = "gb",
         shortCode = "GB",
@@ -208,6 +221,45 @@ enum class GameSystem(
         tgdbPlatformId = 13,
         family = ConsoleFamily.SONY
     ),
+    PSVITA(
+        id = "psvita",
+        shortCode = "VITA",
+        displayName = "PS Vita",
+        esDeFolderName = "psvita",
+        folderAliases = setOf("psvita", "vita", "playstationvita", "sonypsvita"),
+        validExtensions = setOf("vpk", "zip", "psvita"),
+        screenScraperSystemId = 62,
+        libretroSystemName = "Sony - PlayStation Vita",
+        raConsoleId = null,
+        tgdbPlatformId = 39,
+        family = ConsoleFamily.SONY
+    ),
+    MASTERSYSTEM(
+        id = "mastersystem",
+        shortCode = "SMS",
+        displayName = "Master System",
+        esDeFolderName = "mastersystem",
+        folderAliases = setOf("mastersystem", "sms", "segamastersystem", "markiii"),
+        validExtensions = setOf("sms", "sg", "zip", "7z"),
+        screenScraperSystemId = 2,
+        libretroSystemName = "Sega - Master System - Mark III",
+        raConsoleId = 11,
+        tgdbPlatformId = 35,
+        family = ConsoleFamily.SEGA
+    ),
+    GAMEGEAR(
+        id = "gamegear",
+        shortCode = "GG",
+        displayName = "Game Gear",
+        esDeFolderName = "gamegear",
+        folderAliases = setOf("gamegear", "gg", "segagamegear"),
+        validExtensions = setOf("gg", "zip", "7z"),
+        screenScraperSystemId = 21,
+        libretroSystemName = "Sega - Game Gear",
+        raConsoleId = 15,
+        tgdbPlatformId = 20,
+        family = ConsoleFamily.SEGA
+    ),
     MEGADRIVE(
         id = "megadrive",
         shortCode = "MD",
@@ -219,6 +271,32 @@ enum class GameSystem(
         libretroSystemName = "Sega - Mega Drive - Genesis",
         raConsoleId = 1,
         tgdbPlatformId = 18,
+        family = ConsoleFamily.SEGA
+    ),
+    SEGACD(
+        id = "segacd",
+        shortCode = "SCD",
+        displayName = "Sega CD",
+        esDeFolderName = "segacd",
+        folderAliases = setOf("segacd", "megacd", "scd", "mcd"),
+        validExtensions = setOf("chd", "cue", "iso", "bin", "m3u"),
+        screenScraperSystemId = 20,
+        libretroSystemName = "Sega - Mega-CD - Sega CD",
+        raConsoleId = 9,
+        tgdbPlatformId = 21,
+        family = ConsoleFamily.SEGA
+    ),
+    SATURN(
+        id = "saturn",
+        shortCode = "SAT",
+        displayName = "Sega Saturn",
+        esDeFolderName = "saturn",
+        folderAliases = setOf("saturn", "segasaturn", "ss"),
+        validExtensions = setOf("chd", "cue", "iso", "bin", "mds", "m3u"),
+        screenScraperSystemId = 22,
+        libretroSystemName = "Sega - Saturn",
+        raConsoleId = 39,
+        tgdbPlatformId = 17,
         family = ConsoleFamily.SEGA
     ),
     DREAMCAST(
@@ -234,12 +312,116 @@ enum class GameSystem(
         tgdbPlatformId = 16,
         family = ConsoleFamily.SEGA
     ),
+    PCENGINE(
+        id = "pcengine",
+        shortCode = "PCE",
+        displayName = "PC Engine / TG-16",
+        esDeFolderName = "pcengine",
+        folderAliases = setOf("pcengine", "pce", "tg16", "turbografx16", "turbografx", "pcenginecd", "pcecd"),
+        validExtensions = setOf("pce", "chd", "cue", "ccd", "sgx", "zip", "7z", "m3u"),
+        screenScraperSystemId = 31,
+        libretroSystemName = "NEC - PC Engine - TurboGrafx 16",
+        raConsoleId = 8,
+        tgdbPlatformId = 34,
+        family = ConsoleFamily.NEC
+    ),
+    NEOGEO(
+        id = "neogeo",
+        shortCode = "NEO",
+        displayName = "Neo Geo",
+        esDeFolderName = "neogeo",
+        folderAliases = setOf("neogeo", "neogeoaes", "neogeomvs", "neogeocd"),
+        validExtensions = setOf("zip", "7z", "chd", "cue", "neo"),
+        screenScraperSystemId = 142,
+        libretroSystemName = "SNK - Neo Geo",
+        raConsoleId = 27,
+        tgdbPlatformId = 24,
+        family = ConsoleFamily.SNK
+    ),
+    NGP(
+        id = "ngp",
+        shortCode = "NGP",
+        displayName = "Neo Geo Pocket",
+        esDeFolderName = "ngpc",
+        folderAliases = setOf("ngp", "ngpc", "neogeopocket", "neogeopocketcolor"),
+        validExtensions = setOf("ngp", "ngc", "zip", "7z"),
+        screenScraperSystemId = 82,
+        libretroSystemName = "SNK - Neo Geo Pocket Color",
+        raConsoleId = 14,
+        tgdbPlatformId = 4923,
+        family = ConsoleFamily.SNK
+    ),
+    ATARI2600(
+        id = "atari2600",
+        shortCode = "2600",
+        displayName = "Atari 2600",
+        esDeFolderName = "atari2600",
+        folderAliases = setOf("atari2600", "a2600", "vcs", "atari"),
+        validExtensions = setOf("a26", "bin", "rom", "zip", "7z"),
+        screenScraperSystemId = 26,
+        libretroSystemName = "Atari - 2600",
+        raConsoleId = 25,
+        tgdbPlatformId = 22,
+        family = ConsoleFamily.ATARI
+    ),
+    WONDERSWAN(
+        id = "wonderswan",
+        shortCode = "WS",
+        displayName = "WonderSwan",
+        esDeFolderName = "wonderswancolor",
+        folderAliases = setOf("wonderswan", "wonderswancolor", "ws", "wsc"),
+        validExtensions = setOf("ws", "wsc", "zip", "7z"),
+        screenScraperSystemId = 46,
+        libretroSystemName = "Bandai - WonderSwan Color",
+        raConsoleId = 53,
+        tgdbPlatformId = 4926,
+        family = ConsoleFamily.OTHER
+    ),
+    PICO8(
+        id = "pico8",
+        shortCode = "P8",
+        displayName = "PICO-8",
+        esDeFolderName = "pico8",
+        folderAliases = setOf("pico8", "pico-8"),
+        validExtensions = setOf("p8", "png", "zip"),
+        screenScraperSystemId = 234,
+        libretroSystemName = null,
+        raConsoleId = null,
+        tgdbPlatformId = 4958,
+        family = ConsoleFamily.OTHER
+    ),
+    SCUMMVM(
+        id = "scummvm",
+        shortCode = "SCUM",
+        displayName = "ScummVM",
+        esDeFolderName = "scummvm",
+        folderAliases = setOf("scummvm", "scumm"),
+        validExtensions = setOf("scummvm", "svm"),
+        screenScraperSystemId = 123,
+        libretroSystemName = "ScummVM",
+        raConsoleId = null,
+        tgdbPlatformId = 4955,
+        family = ConsoleFamily.OTHER
+    ),
+    WINDOWS(
+        id = "windows",
+        shortCode = "PC",
+        displayName = "PC / Windows",
+        esDeFolderName = "windows",
+        folderAliases = setOf("windows", "pc", "winlator", "dos", "msdos"),
+        validExtensions = setOf("exe", "lnk", "desktop", "bat", "sh", "dosz", "zip"),
+        screenScraperSystemId = 135,
+        libretroSystemName = null,
+        raConsoleId = null,
+        tgdbPlatformId = 1,
+        family = ConsoleFamily.MICROSOFT
+    ),
     ARCADE(
         id = "arcade",
         shortCode = "ARC",
         displayName = "Arcade",
         esDeFolderName = "arcade",
-        folderAliases = setOf("arcade", "fbneo", "fba", "mame", "neogeo", "cps1", "cps2", "cps3"),
+        folderAliases = setOf("arcade", "fbneo", "fba", "mame", "cps1", "cps2", "cps3"),
         validExtensions = setOf("zip", "7z", "chd"),
         screenScraperSystemId = 75,
         libretroSystemName = "FBNeo - Arcade Games",
@@ -255,7 +437,8 @@ enum class GameSystem(
         validExtensions = emptySet(),
         screenScraperSystemId = null,
         libretroSystemName = null,
-        raConsoleId = null
+        raConsoleId = null,
+        tgdbPlatformId = 4916
     );
 
     companion object {
@@ -329,6 +512,17 @@ data class GameCollection(
     val gameIds: Set<String> = emptySet()
 )
 
+data class CustomEmulatorConfig(
+    val id: String,
+    val displayName: String,
+    val packageName: String,
+    val activityName: String? = null,
+    val action: String = "ACTION_VIEW",
+    val extraKey: String? = null,
+    val useFilePath: Boolean = true,
+    val supportedSystemIds: Set<String> = emptySet()
+)
+
 enum class GameHubViewMode {
     CAROUSEL,
     GRID,
@@ -398,6 +592,13 @@ object GameLibraryUtils {
         val dot = fileName.lastIndexOf('.')
         return if (dot > 0) fileName.substring(0, dot) else fileName
     }
+
+    /**
+     * Storage/metadata base key for a game. For Android games `fileName` is the package name
+     * (e.g. `com.mojang.minecraftpe`), so we must not strip after the last dot.
+     */
+    fun mediaBaseName(systemId: String, fileName: String): String =
+        if (systemId == GameSystem.ANDROID.id) fileName else romBaseName(fileName)
 
     fun fileExtension(fileName: String): String {
         val dot = fileName.lastIndexOf('.')
@@ -488,5 +689,100 @@ object GameLibraryUtils {
             if (covers.size >= maxItems) break
         }
         return covers.toList()
+    }
+
+    private val CUE_FILE_REGEX = Regex("""(?i)^\s*FILE\s+(?:"([^"]+)"|(\S+))""")
+    private val DISC_TAG_REGEX = Regex("""(?i)[\s._-]*[\(\[]?\s*(?:disc|disk|cd|side)\s*(\d+|[a-d])\s*[\)\]]?""")
+
+    fun parseM3uReferencedFileNames(m3uContent: String): Set<String> {
+        val refs = mutableSetOf<String>()
+        m3uContent.lineSequence().forEach { rawLine ->
+            val trimmed = rawLine.trim().removePrefix("\uFEFF")
+            if (trimmed.isBlank() || trimmed.startsWith("#")) return@forEach
+            val baseName = trimmed.substringAfterLast('/').substringAfterLast('\\').trim()
+            if (baseName.isNotBlank()) refs += baseName.lowercase(Locale.ROOT)
+        }
+        return refs
+    }
+
+    fun parseCueReferencedFileNames(cueContent: String): Set<String> {
+        val refs = mutableSetOf<String>()
+        cueContent.lineSequence().forEach { rawLine ->
+            val match = CUE_FILE_REGEX.find(rawLine) ?: return@forEach
+            val rawTarget = match.groupValues[1].ifBlank { match.groupValues[2] }.trim()
+            val baseName = rawTarget.substringAfterLast('/').substringAfterLast('\\').trim()
+            if (baseName.isNotBlank()) refs += baseName.lowercase(Locale.ROOT)
+        }
+        return refs
+    }
+
+    internal data class DiscDescriptor(val groupKey: String, val discOrder: Int)
+
+    internal fun extractDiscDescriptor(fileName: String): DiscDescriptor? {
+        val base = romBaseName(fileName)
+        val match = DISC_TAG_REGEX.find(base) ?: return null
+        val token = match.groupValues[1].lowercase(Locale.ROOT)
+        val order = token.toIntOrNull() ?: when (token) {
+            "a" -> 1
+            "b" -> 2
+            "c" -> 3
+            "d" -> 4
+            else -> return null
+        }
+        val stripped = (base.removeRange(match.range))
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+            .lowercase(Locale.ROOT)
+        if (stripped.isBlank()) return null
+        return DiscDescriptor(groupKey = stripped, discOrder = order)
+    }
+
+    /**
+     * Filters ROM filenames inside a directory:
+     * 1. Keeps .m3u playlists while hiding ONLY the disc files referenced inside them
+     *    (never hiding unrelated single-disc games in the same directory).
+     * 2. Hides binary/track files referenced by .cue sheets in the same directory.
+     * 3. Collapses multi-disc files (e.g., "(Disc 1)", "(Disc 2)") when no .m3u covers them,
+     *    showing only the lowest disc number per game.
+     */
+    fun filterDirectoryRomFileNames(
+        fileNames: List<String>,
+        validExtensions: Set<String>,
+        m3uReferencedNames: Set<String> = emptySet(),
+        cueReferencedNames: Set<String> = emptySet()
+    ): List<String> {
+        val normalizedHidden = (m3uReferencedNames + cueReferencedNames)
+            .mapTo(mutableSetOf()) { it.lowercase(Locale.ROOT) }
+        val candidates = fileNames.filter { name ->
+            val ext = fileExtension(name)
+            val isM3u = ext == "m3u"
+            if (!isM3u && ext !in validExtensions) return@filter false
+            isM3u || name.lowercase(Locale.ROOT) !in normalizedHidden
+        }
+        val m3uStems = candidates
+            .filter { fileExtension(it) == "m3u" }
+            .mapTo(mutableSetOf()) { romBaseName(it).lowercase(Locale.ROOT) }
+
+        val discGroups = mutableMapOf<String, MutableList<Pair<String, Int>>>()
+        for (name in candidates) {
+            if (fileExtension(name) == "m3u") continue
+            val desc = extractDiscDescriptor(name) ?: continue
+            discGroups.getOrPut(desc.groupKey) { mutableListOf() }.add(name to desc.discOrder)
+        }
+        val primaryDiscWinners = discGroups.mapValues { (_, list) ->
+            list.minByOrNull { it.second }?.first
+        }
+
+        return candidates.filter { name ->
+            if (fileExtension(name) == "m3u") return@filter true
+            val desc = extractDiscDescriptor(name) ?: return@filter true
+            if (desc.groupKey in m3uStems) return@filter false
+            val group = discGroups[desc.groupKey]
+            if (group != null && group.size > 1) {
+                primaryDiscWinners[desc.groupKey] == name
+            } else {
+                true
+            }
+        }
     }
 }
