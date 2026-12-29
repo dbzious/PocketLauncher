@@ -231,13 +231,16 @@ internal fun GameHubSecondaryPreview(
         AnimatedContent(
             targetState = displayGame,
             contentKey = { it?.id },
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                if (animationsEnabled) {
+                val transform = if (animationsEnabled) {
                     val ease = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                     (fadeIn(tween(155, easing = ease)) +
                         slideInVertically(tween(160, easing = ease)) { (it * 0.008f).toInt() }) togetherWith
                         fadeOut(tween(100))
                 } else EnterTransition.None togetherWith ExitTransition.None
+                transform.using(null)
             },
             label = "gameHubSecondaryPreview"
         ) { target ->
@@ -897,31 +900,29 @@ internal fun GameHubSecondaryPreview(
                                     )
                                 }
 
-                                if (target.androidComponentName == null) {
-                                    IconButton(
-                                        enabled = !isScrapingThis,
-                                        onClick = {
-                                            scope.launch {
-                                                val ok = GameScraper.scrapeGame(context, target)
-                                                Toast.makeText(
-                                                    context,
-                                                    context.getString(if (ok) R.string.game_hub_scrape_done else R.string.game_hub_scrape_failed),
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        if (isScrapingThis) {
-                                            CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(15.dp))
-                                        } else {
-                                            Icon(
-                                                Icons.Rounded.CloudDownload,
-                                                contentDescription = stringResource(R.string.game_hub_scrape_game),
-                                                tint = Color.White.copy(alpha = 0.88f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                IconButton(
+                                    enabled = !isScrapingThis,
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = GameScraper.scrapeGame(context, target)
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(if (ok) R.string.game_hub_scrape_done else R.string.game_hub_scrape_failed),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         }
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    if (isScrapingThis) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(15.dp))
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.CloudDownload,
+                                            contentDescription = stringResource(R.string.game_hub_scrape_game),
+                                            tint = Color.White.copy(alpha = 0.88f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
 

@@ -70,6 +70,9 @@ object GameScraper {
     private val _progress = MutableStateFlow<ScrapeProgress?>(null)
     val progress: StateFlow<ScrapeProgress?> = _progress.asStateFlow()
 
+    private val _lastFailedGameIds = MutableStateFlow<List<String>>(emptyList())
+    val lastFailedGameIds: StateFlow<List<String>> = _lastFailedGameIds.asStateFlow()
+
     private val scraperScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun launchSingleGameScrape(context: Context, game: GameEntry) {
@@ -122,7 +125,7 @@ object GameScraper {
         }
         scraperScope.launch {
             lastScreenScraperError = ScreenScraperError.NONE
-            val count = scrapeSystems(appContext, systemIds, onlyMissing = onlyMissing)
+            val (count, failedCount) = scrapeSystemsDetailed(appContext, systemIds, onlyMissing = onlyMissing)
             val ssErr = lastScreenScraperError
             val localizedContext = LauncherSettings.localizedContext(appContext)
             withContext(Dispatchers.Main) {
@@ -131,6 +134,13 @@ object GameScraper {
                         localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_scrape_ss_quota)
                     count == 0 && ssErr == ScreenScraperError.AUTH_FAILED ->
                         localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_scrape_ss_auth)
+                    failedCount > 0 ->
+                        localizedContext.getString(
+                            com.pocketlauncher.R.string.pocket_hub_scrape_batch_summary,
+                            count,
+                            failedCount,
+                            label
+                        )
                     else ->
                         localizedContext.getString(
                             com.pocketlauncher.R.string.settings_game_hub_scrape_system_done,
@@ -141,8 +151,47 @@ object GameScraper {
                 android.widget.Toast.makeText(
                     localizedContext,
                     msg,
-                    if (ssErr != ScreenScraperError.NONE) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT
+                    if (ssErr != ScreenScraperError.NONE || failedCount > 0) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT
                 ).show()
+            }
+        }
+    }
+
+    fun launchRetryFailedScrape(context: Context) {
+        val appContext = context.applicationContext
+        val failedIds = _lastFailedGameIds.value
+        if (failedIds.isEmpty()) return
+        if (_progress.value?.active == true) {
+            val localizedContext = LauncherSettings.localizedContext(appContext)
+            android.widget.Toast.makeText(
+                localizedContext,
+                localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_scrape_already_running),
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        scraperScope.launch {
+            lastScreenScraperError = ScreenScraperError.NONE
+            val games = GameLibraryRepository.state.value.games.filter { it.id in failedIds.toSet() }
+            val (count, stillFailed) = scrapeGamesBatch(appContext, games, onlyMissing = false)
+            val localizedContext = LauncherSettings.localizedContext(appContext)
+            withContext(Dispatchers.Main) {
+                val label = localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_scrape_retry_failed, failedIds.size)
+                val msg = if (stillFailed > 0) {
+                    localizedContext.getString(
+                        com.pocketlauncher.R.string.pocket_hub_scrape_batch_summary,
+                        count,
+                        stillFailed,
+                        label
+                    )
+                } else {
+                    localizedContext.getString(
+                        com.pocketlauncher.R.string.settings_game_hub_scrape_system_done,
+                        count,
+                        label
+                    )
+                }
+                android.widget.Toast.makeText(localizedContext, msg, android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -180,7 +229,7 @@ object GameScraper {
 
     suspend fun scrapeGame(context: Context, game: GameEntry): Boolean = withContext(Dispatchers.IO) {
         val system = GameSystem.fromId(game.systemId) ?: return@withContext false
-        if (system == GameSystem.ANDROID) return@withContext false
+        val prefs = LauncherSettings.prefs.value
 
         _progress.value = ScrapeProgress(
             active = true,
@@ -191,7 +240,7 @@ object GameScraper {
             updatedCount = 0
         )
         try {
-            val perGameTimeoutMs = if (LauncherSettings.prefs.value.gameHubScrapeVideos) 150_000L else 90_000L
+            val perGameTimeoutMs = if (prefs.gameHubScrapeVideos) 150_000L else 90_000L
             withTimeoutOrNull(perGameTimeoutMs) {
                 try {
                     scrapeSingleInternal(context, game, system, onlyMissing = false)
@@ -213,19 +262,33 @@ object GameScraper {
         context: Context,
         systemIds: List<String>,
         onlyMissing: Boolean = false
-    ): Int = withContext(Dispatchers.IO) {
+    ): Int = scrapeSystemsDetailed(context, systemIds, onlyMissing).first
+
+    private suspend fun scrapeSystemsDetailed(
+        context: Context,
+        systemIds: List<String>,
+        onlyMissing: Boolean = false
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val prefs = LauncherSettings.prefs.value
         val validSystems = systemIds.distinct()
             .mapNotNull { GameSystem.fromId(it) }
-            .filter { it != GameSystem.ANDROID }
-        if (validSystems.isEmpty()) return@withContext 0
+        if (validSystems.isEmpty()) return@withContext 0 to 0
 
-        val prefs = LauncherSettings.prefs.value
         val validIds = validSystems.map { it.id }.toSet()
         val allGames = GameLibraryRepository.state.value.games.filter { it.systemId in validIds }
         val games = if (onlyMissing) {
             allGames.filter { isGameMissingEnabledScrapeAssets(it, prefs) }
         } else allGames
-        if (games.isEmpty()) return@withContext 0
+        scrapeGamesBatch(context, games, onlyMissing)
+    }
+
+    private suspend fun scrapeGamesBatch(
+        context: Context,
+        games: List<GameEntry>,
+        onlyMissing: Boolean
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        if (games.isEmpty()) return@withContext 0 to 0
+        val prefs = LauncherSettings.prefs.value
 
         cancelRequested = false
         val provider = prefs.gameHubScraperProvider.uppercase(Locale.ROOT)
@@ -238,12 +301,13 @@ object GameScraper {
         val semaphore = Semaphore(concurrency)
         val completedCount = AtomicInteger(0)
         val updatedCount = AtomicInteger(0)
+        val failedIds = java.util.Collections.synchronizedList(mutableListOf<String>())
         val metaLock = Mutex()
         val pendingMetaBySystem = mutableMapOf<String, MutableMap<String, LocalGameMetadata>>()
 
         _progress.value = ScrapeProgress(
             active = true,
-            systemId = validSystems.first().id,
+            systemId = games.first().systemId,
             currentTitle = games.first().cleanTitle,
             completed = 0,
             total = games.size,
@@ -281,6 +345,8 @@ object GameScraper {
                                     pendingMetaBySystem
                                         .getOrPut(system.id) { mutableMapOf() }[metaEntry.baseKey] = metaEntry
                                 }
+                            } else if (!cancelRequested) {
+                                failedIds += game.id
                             }
                             val done = completedCount.incrementAndGet()
                             _progress.value = ScrapeProgress(
@@ -307,7 +373,8 @@ object GameScraper {
                     }
                 }
             }
-            updatedCount.get()
+            _lastFailedGameIds.value = failedIds.toList()
+            updatedCount.get() to failedIds.size
         } finally {
             _progress.value = null
         }
@@ -335,7 +402,7 @@ object GameScraper {
     ): LocalGameMetadata? {
         val prefs = LauncherSettings.prefs.value
         val customDataUri = prefs.gameHubDataTreeUri
-        val baseName = GameLibraryUtils.romBaseName(game.fileName)
+        val baseName = GameLibraryUtils.mediaBaseName(system.id, game.fileName)
         val baseKey = baseName.lowercase(Locale.ROOT)
         val preferredLang = Locale.getDefault().language.lowercase(Locale.ROOT)
 
@@ -349,6 +416,7 @@ object GameScraper {
             !ssUser.isNullOrBlank() && !ssPass.isNullOrBlank() && system.screenScraperSystemId != null
         ) {
             scraped = fetchFromScreenScraper(
+                context = context,
                 game = game,
                 systemId = system.screenScraperSystemId,
                 user = ssUser,
@@ -358,7 +426,7 @@ object GameScraper {
             )
         }
 
-            // 2. Try TheGamesDB when selected (or AUTO fallback) using user override key or built-in public key
+        // 2. Try TheGamesDB when selected (or AUTO fallback) using user override key or built-in public key
         val tgdbKey = prefs.gameHubTgdbApiKey?.takeIf { it.isNotBlank() }
             ?: com.pocketlauncher.BuildConfig.TGDB_PUBLIC_API_KEY.takeIf { it.isNotBlank() }
         if (scraped == null &&
@@ -372,8 +440,17 @@ object GameScraper {
             )
         }
 
-        // 3. Last-resort fallback to Libretro Thumbnails only in AUTO mode when both ScreenScraper and TheGamesDB
-        // returned nothing (never override an explicit TGDB or SCREENSCRAPER choice).
+        // 3. Try SteamGridDB when selected explicitly, or in AUTO mode (also unlocks Android, Switch & PC art)
+        val sgdbKey = prefs.gameHubSteamGridDbApiKey?.takeIf { it.isNotBlank() }
+        val sgdbData = if (!sgdbKey.isNullOrBlank() && (provider == "STEAMGRIDDB" || (provider == "AUTO" && (scraped == null || system == GameSystem.ANDROID || scraped.coverUrl.isNullOrBlank())))) {
+            SteamGridDbClient.fetchBestMatch(
+                query = game.cleanTitle.ifBlank { baseName },
+                apiKey = sgdbKey
+            )
+        } else null
+        scraped = mergeScrapedData(scraped, sgdbData)
+
+        // 4. Last-resort fallback to Libretro Thumbnails only in AUTO mode when other providers returned nothing
         val libretroFallback = if (provider == "AUTO" && scraped == null && system.libretroSystemName != null) {
             val index = loadLibretroIndex(context, customDataUri, system)
             buildLibretroFallback(
@@ -385,6 +462,166 @@ object GameScraper {
         } else null
 
         val merged = mergeScrapedData(scraped, libretroFallback) ?: return null
+        return applyScrapedDataToGame(context, game, system, merged, onlyMissing)
+    }
+
+    suspend fun searchMatchCandidates(
+        context: Context,
+        game: GameEntry,
+        customQuery: String
+    ): List<ScrapeMatchCandidate> = withContext(Dispatchers.IO) {
+        val query = customQuery.trim().ifBlank { game.cleanTitle }
+        if (query.length < 2) return@withContext emptyList()
+        val system = GameSystem.fromId(game.systemId) ?: return@withContext emptyList()
+        val prefs = LauncherSettings.prefs.value
+        val preferredLang = Locale.getDefault().language.lowercase(Locale.ROOT)
+        val results = mutableListOf<ScrapeMatchCandidate>()
+
+        // 1. SteamGridDB candidates (fast, works for Android & all platforms)
+        val sgdbKey = prefs.gameHubSteamGridDbApiKey?.takeIf { it.isNotBlank() }
+        if (!sgdbKey.isNullOrBlank()) {
+            SteamGridDbClient.searchGames(query, sgdbKey, limit = 6).forEach { hit ->
+                results += ScrapeMatchCandidate(
+                    id = "sgdb_${hit.id}",
+                    provider = "SteamGridDB",
+                    title = hit.name,
+                    releaseYear = hit.releaseYear,
+                    previewCoverUrl = null,
+                    data = ScrapedGameData(title = hit.name, releaseYear = hit.releaseYear)
+                )
+            }
+        }
+
+        // 2. ScreenScraper candidates when credentials are set
+        val ssUser = prefs.gameHubScreenScraperUser
+        val ssPass = prefs.gameHubScreenScraperPassword
+        if (!ssUser.isNullOrBlank() && !ssPass.isNullOrBlank() && system.screenScraperSystemId != null) {
+            val devId = com.pocketlauncher.BuildConfig.SCREENSCRAPER_DEV_ID
+            val devPassword = com.pocketlauncher.BuildConfig.SCREENSCRAPER_DEV_PASSWORD
+            val params = buildList {
+                if (devId.isNotBlank() && devPassword.isNotBlank()) {
+                    add("devid=${encode(devId)}")
+                    add("devpassword=${encode(devPassword)}")
+                }
+                add("softname=${encode("PocketLauncher")}")
+                add("output=json")
+                add("ssid=${encode(ssUser)}")
+                add("sspassword=${encode(ssPass)}")
+                add("systemeid=${system.screenScraperSystemId}")
+                add("recherche=${encode(query)}")
+            }
+            val (_, body) = httpGetTextWithStatus("https://api.screenscraper.fr/api2/jeuRecherche.php?${params.joinToString("&")}")
+            if (!body.isNullOrBlank()) {
+                runCatching {
+                    val jeux = JSONObject(body).optJSONObject("response")?.optJSONArray("jeux")
+                    if (jeux != null) {
+                        for (i in 0 until minOf(jeux.length(), 8)) {
+                            val jeu = jeux.optJSONObject(i) ?: continue
+                            val parsed = parseScreenScraperJeu(jeu, preferredLang, prefs.gameHubScraperRegion) ?: continue
+                            val title = parsed.title?.takeIf { it.isNotBlank() } ?: continue
+                            val ssId = jeu.optString("id").ifBlank { "$i" }
+                            results += ScrapeMatchCandidate(
+                                id = "ss_$ssId",
+                                provider = "ScreenScraper",
+                                title = title,
+                                releaseYear = parsed.releaseYear,
+                                previewCoverUrl = parsed.coverUrl,
+                                data = parsed
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. TheGamesDB candidates
+        val tgdbKey = prefs.gameHubTgdbApiKey?.takeIf { it.isNotBlank() }
+            ?: com.pocketlauncher.BuildConfig.TGDB_PUBLIC_API_KEY.takeIf { it.isNotBlank() }
+        if (!tgdbKey.isNullOrBlank() && system.tgdbPlatformId != null) {
+            val url = "https://api.thegamesdb.net/v1/Games/ByGameName" +
+                "?apikey=${encode(tgdbKey)}&name=${encode(query)}&filter[platform]=${system.tgdbPlatformId}" +
+                "&fields=players,publishers,genres,overview,rating&include=boxart"
+            val (_, body) = httpGetTextWithStatus(url)
+            if (!body.isNullOrBlank()) {
+                runCatching {
+                    val root = JSONObject(body)
+                    val dataObj = root.optJSONObject("data")
+                    val gamesArr = dataObj?.optJSONArray("games")
+                    val includeObj = root.optJSONObject("include")
+                    val boxartObj = includeObj?.optJSONObject("boxart")
+                    val baseUrlObj = boxartObj?.optJSONObject("base_url")
+                    val imgData = boxartObj?.optJSONObject("data")
+                    if (gamesArr != null) {
+                        for (i in 0 until minOf(gamesArr.length(), 8)) {
+                            val gObj = gamesArr.optJSONObject(i) ?: continue
+                            val gid = gObj.optInt("id", -1)
+                            val title = gObj.optString("game_title").trim()
+                            if (gid <= 0 || title.isBlank()) continue
+                            val year = GameLibraryUtils.extractYear(gObj.optString("release_date"))
+                            val overview = gObj.optString("overview").trim().takeIf { it.isNotBlank() }
+                            val imgs = extractTgdbImages(baseUrlObj, imgData?.optJSONArray(gid.toString()))
+                            results += ScrapeMatchCandidate(
+                                id = "tgdb_$gid",
+                                provider = "TheGamesDB",
+                                title = title,
+                                releaseYear = year,
+                                previewCoverUrl = imgs.coverUrl,
+                                data = ScrapedGameData(
+                                    title = title,
+                                    description = overview,
+                                    releaseYear = year,
+                                    coverUrl = imgs.coverUrl,
+                                    screenshotUrl = imgs.screenshotUrl,
+                                    fanartUrl = imgs.fanartUrl,
+                                    marqueeUrl = imgs.marqueeUrl
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        results.distinctBy { it.id }
+    }
+
+    suspend fun applyMatchCandidate(
+        context: Context,
+        game: GameEntry,
+        candidate: ScrapeMatchCandidate
+    ): Boolean = withContext(Dispatchers.IO) {
+        val system = GameSystem.fromId(game.systemId) ?: return@withContext false
+        val prefs = LauncherSettings.prefs.value
+        val resolvedData = if (candidate.provider == "SteamGridDB") {
+            val sgdbId = candidate.id.removePrefix("sgdb_").toIntOrNull()
+            val sgdbKey = prefs.gameHubSteamGridDbApiKey?.takeIf { it.isNotBlank() }
+            if (sgdbId != null && !sgdbKey.isNullOrBlank()) {
+                SteamGridDbClient.fetchArtworkForGame(
+                    SteamGridDbClient.SgdbSearchHit(sgdbId, candidate.title, candidate.releaseYear),
+                    sgdbKey
+                ) ?: candidate.data
+            } else candidate.data
+        } else {
+            candidate.data
+        }
+        val meta = applyScrapedDataToGame(context, game, system, resolvedData, onlyMissing = false) ?: return@withContext false
+        val customDataUri = prefs.gameHubDataTreeUri
+        val existingMeta = GameHubStorage.readSystemMetadata(context, customDataUri, system.id).toMutableMap()
+        existingMeta[meta.baseKey] = meta
+        GameHubStorage.writeSystemMetadata(context, customDataUri, system.id, existingMeta)
+        true
+    }
+
+    private suspend fun applyScrapedDataToGame(
+        context: Context,
+        game: GameEntry,
+        system: GameSystem,
+        merged: ScrapedGameData,
+        onlyMissing: Boolean
+    ): LocalGameMetadata? {
+        val prefs = LauncherSettings.prefs.value
+        val customDataUri = prefs.gameHubDataTreeUri
+        val baseName = GameLibraryUtils.mediaBaseName(system.id, game.fileName)
+        val baseKey = baseName.lowercase(Locale.ROOT)
 
         suspend fun downloadFirstValid(
             enabled: Boolean,
@@ -463,7 +700,7 @@ object GameScraper {
 
         val newScrapedTitle = if (applyMetadata) merged.title?.takeIf { it.isNotBlank() } ?: game.scrapedTitle else game.scrapedTitle
         val resolvedTitle = if (game.useFileNameAsTitle) {
-            GameLibraryUtils.romBaseName(game.fileName)
+            if (system == GameSystem.ANDROID) game.title else GameLibraryUtils.romBaseName(game.fileName)
         } else {
             newScrapedTitle ?: game.cleanTitle
         }
@@ -503,7 +740,29 @@ object GameScraper {
         )
     }
 
+    private const val MAX_ON_DEMAND_HASH_BYTES = 64L * 1024L * 1024L
+
+    private fun computeQuickRomMd5(context: Context, romUriStr: String?): String? {
+        if (romUriStr.isNullOrBlank()) return null
+        return runCatching {
+            val uri = android.net.Uri.parse(romUriStr)
+            val size = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+            if (size <= 0L || size > MAX_ON_DEMAND_HASH_BYTES) return@runCatching null
+            val md = java.security.MessageDigest.getInstance("MD5")
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read <= 0) break
+                    md.update(buf, 0, read)
+                }
+            } ?: return@runCatching null
+            md.digest().joinToString("") { "%02x".format(it) }
+        }.getOrNull()
+    }
+
     private suspend fun fetchFromScreenScraper(
+        context: Context,
         game: GameEntry,
         systemId: Int,
         user: String,
@@ -524,12 +783,14 @@ object GameScraper {
             add("sspassword=${encode(pass)}")
             add("systemeid=$systemId")
         }
+        val effectiveMd5 = game.romHash?.takeIf { it.isNotBlank() }
+            ?: computeQuickRomMd5(context, game.romUri)
         val infoParams = buildList {
             addAll(commonParams)
             add("romtype=rom")
             add("romnom=${encode(game.fileName)}")
-            if (!game.romHash.isNullOrBlank()) {
-                add("md5=${encode(game.romHash)}")
+            if (!effectiveMd5.isNullOrBlank()) {
+                add("md5=${encode(effectiveMd5)}")
             }
         }
         val infoUrl = "https://api.screenscraper.fr/api2/jeuInfos.php?${infoParams.joinToString("&")}"

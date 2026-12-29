@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -114,6 +115,7 @@ private sealed class GameOptionItem(val key: String) {
     data object ToggleFavorite : GameOptionItem("favorite")
     data object SetAsSystemImage : GameOptionItem("set_sys_img")
     data object Scrape : GameOptionItem("scrape")
+    data object PickScrapeMatch : GameOptionItem("pick_scrape_match")
     data object EditMetadata : GameOptionItem("edit_metadata")
     data object PickEmulator : GameOptionItem("emulator")
     data class CollectionToggle(val col: GameCollection) : GameOptionItem("col_${col.id}")
@@ -146,6 +148,7 @@ internal fun GameOptionsDialog(
     var showEmulatorPicker by remember { mutableStateOf(false) }
     var showCreateCollection by remember { mutableStateOf(false) }
     var showEditMetadata by remember { mutableStateOf(false) }
+    var showPickScrapeMatch by remember { mutableStateOf(false) }
     var showGameInfo by remember { mutableStateOf(false) }
 
     val items = remember(game.id, isDualScreenActive, installedEmulators.size, collections, hasGameArt) {
@@ -156,9 +159,10 @@ internal fun GameOptionsDialog(
             add(GameOptionItem.AddToHome)
             add(GameOptionItem.ToggleFavorite)
             if (hasGameArt && system != null) add(GameOptionItem.SetAsSystemImage)
+            add(GameOptionItem.Scrape)
+            add(GameOptionItem.PickScrapeMatch)
+            add(GameOptionItem.EditMetadata)
             if (game.androidComponentName == null) {
-                add(GameOptionItem.Scrape)
-                add(GameOptionItem.EditMetadata)
                 add(GameOptionItem.PickEmulator)
             }
             collections.forEach { add(GameOptionItem.CollectionToggle(it)) }
@@ -232,6 +236,7 @@ internal fun GameOptionsDialog(
                 GameScraper.launchSingleGameScrape(context, game)
                 onDismiss()
             }
+            GameOptionItem.PickScrapeMatch -> showPickScrapeMatch = true
             GameOptionItem.EditMetadata -> showEditMetadata = true
             GameOptionItem.PickEmulator -> showEmulatorPicker = true
             is GameOptionItem.CollectionToggle -> GameLibraryRepository.toggleGameInCollection(context, item.col.id, game.id)
@@ -428,6 +433,12 @@ internal fun GameOptionsDialog(
                                 focused = isFocused,
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
+                            GameOptionItem.PickScrapeMatch -> OptionActionRow(
+                                icon = Icons.Rounded.Search,
+                                label = stringResource(R.string.pocket_hub_scrape_pick_match),
+                                focused = isFocused,
+                                onClick = { focusedIdx = idx; executeItem(item) }
+                            )
                             GameOptionItem.EditMetadata -> OptionActionRow(
                                 icon = Icons.Rounded.Edit,
                                 label = stringResource(R.string.pocket_hub_edit_metadata_title),
@@ -532,6 +543,13 @@ internal fun GameOptionsDialog(
         GameEditMetadataDialog(
             game = game,
             onDismiss = { showEditMetadata = false }
+        )
+    }
+
+    if (showPickScrapeMatch) {
+        GameScrapeMatchDialog(
+            game = game,
+            onDismiss = { showPickScrapeMatch = false }
         )
     }
 
@@ -856,6 +874,7 @@ private fun OptionActionRow(
 private sealed class SystemContextOption(val key: String) {
     data object Open : SystemContextOption("open")
     data object AddToHome : SystemContextOption("add_to_home")
+    data object Scrape : SystemContextOption("scrape")
     data object Emulator : SystemContextOption("emulator")
     data object Hide : SystemContextOption("hide")
     data object ResetOrder : SystemContextOption("reset_order")
@@ -877,15 +896,17 @@ internal fun SystemContextMenuDialog(
     val colors = MaterialTheme.colorScheme
     val prefs by LauncherSettings.prefs.collectAsState()
     val system = (collection as? GameHubCollection.System)?.system
+    val canScrape = system != null
     val canPickEmulator = system != null && system != GameSystem.ANDROID
     val canHide = collection !is GameHubCollection.All
 
     var showEmulatorPicker by remember { mutableStateOf(false) }
 
-    val options = remember(collection.key, canPickEmulator, canHide, hasCustomOrder) {
+    val options = remember(collection.key, canScrape, canPickEmulator, canHide, hasCustomOrder) {
         buildList {
             add(SystemContextOption.Open)
             add(SystemContextOption.AddToHome)
+            if (canScrape) add(SystemContextOption.Scrape)
             if (canPickEmulator) add(SystemContextOption.Emulator)
             if (hasCustomOrder) add(SystemContextOption.ResetOrder)
             if (canHide) add(SystemContextOption.Hide)
@@ -929,6 +950,17 @@ internal fun SystemContextMenuDialog(
                     ),
                     Toast.LENGTH_SHORT
                 ).show()
+                onDismiss()
+            }
+            SystemContextOption.Scrape -> {
+                if (system != null) {
+                    GameScraper.launchSystemsScrape(
+                        context = context,
+                        systemIds = listOf(system.id),
+                        onlyMissing = false,
+                        label = system.displayName
+                    )
+                }
                 onDismiss()
             }
             SystemContextOption.Emulator -> showEmulatorPicker = true
@@ -1115,6 +1147,12 @@ internal fun SystemContextMenuDialog(
                                 SystemContextOption.AddToHome -> OptionActionRow(
                                     icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
                                     label = stringResource(R.string.pocket_hub_add_to_home),
+                                    focused = isFocused,
+                                    onClick = { focusedIdx = idx; execute(opt) }
+                                )
+                                SystemContextOption.Scrape -> OptionActionRow(
+                                    icon = Icons.Rounded.CloudDownload,
+                                    label = stringResource(R.string.settings_game_hub_scrape_system),
                                     focused = isFocused,
                                     onClick = { focusedIdx = idx; execute(opt) }
                                 )

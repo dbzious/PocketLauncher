@@ -170,7 +170,9 @@ internal fun GameEditMetadataDialog(
             }
             GameArtCache.clear()
             GameLibraryRepository.setCompanionVideoUri(null)
-            val fallbackTitle = if (liveGame.useFileNameAsTitle) {
+            val fallbackTitle = if (liveGame.systemId == com.pocketlauncher.data.games.GameSystem.ANDROID.id) {
+                liveGame.title
+            } else if (liveGame.useFileNameAsTitle) {
                 GameLibraryUtils.romBaseName(liveGame.fileName)
             } else {
                 GameLibraryUtils.cleanRomTitle(liveGame.fileName)
@@ -253,7 +255,9 @@ internal fun GameEditMetadataDialog(
         when (row) {
             EditMetaRow.TitleMode -> {
                 val nextUseFile = !liveGame.useFileNameAsTitle
-                val nextTitle = if (nextUseFile) {
+                val nextTitle = if (liveGame.systemId == com.pocketlauncher.data.games.GameSystem.ANDROID.id) {
+                    if (nextUseFile) liveGame.title else (liveGame.scrapedTitle ?: liveGame.title)
+                } else if (nextUseFile) {
                     GameLibraryUtils.romBaseName(liveGame.fileName)
                 } else {
                     liveGame.scrapedTitle ?: GameLibraryUtils.cleanRomTitle(liveGame.fileName)
@@ -387,7 +391,9 @@ internal fun GameEditMetadataDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (liveGame.useFileNameAsTitle) {
+                                        text = if (liveGame.systemId == com.pocketlauncher.data.games.GameSystem.ANDROID.id) {
+                                            if (liveGame.useFileNameAsTitle) liveGame.title else (liveGame.scrapedTitle ?: liveGame.title)
+                                        } else if (liveGame.useFileNameAsTitle) {
                                             GameLibraryUtils.romBaseName(liveGame.fileName)
                                         } else {
                                             liveGame.scrapedTitle ?: GameLibraryUtils.cleanRomTitle(liveGame.fileName)

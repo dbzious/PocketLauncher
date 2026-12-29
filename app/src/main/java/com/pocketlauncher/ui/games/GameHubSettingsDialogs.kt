@@ -1,6 +1,8 @@
 package com.pocketlauncher.ui.games
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -34,6 +37,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -106,6 +110,8 @@ internal fun GameHubSettingsDialogsHost(
     onDismissScrapePicker: () -> Unit,
     showTgdbKeyDialog: Boolean,
     onDismissTgdbKeyDialog: () -> Unit,
+    showSgdbKeyDialog: Boolean = false,
+    onDismissSgdbKeyDialog: () -> Unit = {},
     showSsCredsDialog: Boolean,
     onDismissSsCredsDialog: () -> Unit,
     showRaCredsDialog: Boolean,
@@ -229,6 +235,57 @@ internal fun GameHubSettingsDialogsHost(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+
+    if (showSgdbKeyDialog) {
+        var keyInput by remember { mutableStateOf(prefs.gameHubSteamGridDbApiKey ?: "") }
+        HubFormDialog(
+            title = stringResource(R.string.pocket_hub_sgdb_api_key_title),
+            onDismiss = onDismissSgdbKeyDialog,
+            onConfirm = {
+                LauncherSettings.setGameHubSteamGridDbApiKey(context, keyInput)
+                Toast.makeText(context, context.getString(R.string.settings_game_hub_credentials_saved), Toast.LENGTH_SHORT).show()
+                onDismissSgdbKeyDialog()
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = keyInput,
+                    onValueChange = { keyInput = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(R.string.pocket_hub_sgdb_api_key_hint)) },
+                    trailingIcon = {
+                        IconButton(onClick = { clipboard.getText()?.text?.trim()?.takeIf { it.isNotBlank() }?.let { keyInput = it } }) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = stringResource(R.string.game_hub_paste_key), modifier = Modifier.size(18.dp))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://www.steamgriddb.com/profile/preferences/api")
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.pocket_hub_sgdb_get_key))
+                }
+            }
         }
     }
 

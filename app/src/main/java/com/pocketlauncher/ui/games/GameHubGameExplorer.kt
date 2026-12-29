@@ -237,11 +237,11 @@ internal fun GameHubGameExplorer(
             } else null
         }
     }
-    val hasBackdrop = prefs.gameHubUseLauncherWallpaper || !explorerBgUri.isNullOrBlank()
-    val usesWindowThemeBg = prefs.gameHubUseLauncherWallpaper || (hasBackdrop && !isBlurredGameArt)
+    val hasBackdrop = prefs.gameHubUseLauncherWallpaper || prefs.gameHubUseGameArtBackdrop || !explorerBgUri.isNullOrBlank()
+    val usesWindowThemeBg = prefs.gameHubUseLauncherWallpaper || prefs.gameHubUseGameArtBackdrop || (hasBackdrop && !isBlurredGameArt)
     val sheetBgColor = when {
         prefs.gameHubAmoledSurface -> androidx.compose.ui.graphics.Color.Black
-        hasBackdrop -> colors.surface.copy(alpha = 0.92f)
+        hasBackdrop -> colors.surface.copy(alpha = 0.16f)
         else -> surfaceBg
     }
     Box(
@@ -249,8 +249,11 @@ internal fun GameHubGameExplorer(
             .fillMaxSize()
             .background(if (usesWindowThemeBg || heroContent != null) androidx.compose.ui.graphics.Color.Transparent else surfaceBg)
     ) {
-        if (hasBackdrop && isBlurredGameArt && !(heroContent != null && heroVisible)) {
-            val blurDp = if (prefs.gameHubBackdropBlurDp > 0) prefs.gameHubBackdropBlurDp else 10
+        if (hasBackdrop && isBlurredGameArt && !prefs.gameHubUseGameArtBackdrop && !(heroContent != null && heroVisible)) {
+            val blurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
+                prefs.gameHubBackdropBlur,
+                androidx.compose.ui.platform.LocalDensity.current.density
+            )
             RemoteOrLocalImage(
                 uriString = explorerBgUri,
                 contentDescription = null,
@@ -258,21 +261,16 @@ internal fun GameHubGameExplorer(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(blurDp.dp)
+                    .then(if (blurDp > 0.2f) Modifier.blur(blurDp.dp) else Modifier)
             )
-            val dim = prefs.gameHubBackdropDim.coerceIn(0.15f, 0.85f)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(
-                                surfaceBg.copy(alpha = (dim * 0.50f).coerceIn(0.15f, 0.65f)),
-                                surfaceBg.copy(alpha = (dim * 0.78f).coerceIn(0.28f, 0.82f))
-                            )
-                        )
-                    )
-            )
+            val dim = prefs.gameHubBackdropDim.coerceIn(0f, 1f)
+            if (dim > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = dim))
+                )
+            }
         }
     PocketHubHeroSheetContainer(
         heroSupported = heroContent != null,
@@ -1327,16 +1325,16 @@ private fun GameInspectorPane(
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
-                            FilledTonalIconButton(
-                                onClick = onScrape,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudDownload,
-                                    contentDescription = stringResource(R.string.game_hub_scrape_game),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = onScrape,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = stringResource(R.string.game_hub_scrape_game),
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                         FilledTonalIconButton(
                             onClick = onDetails,
