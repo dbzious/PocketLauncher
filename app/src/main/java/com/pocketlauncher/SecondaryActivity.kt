@@ -98,6 +98,7 @@ class SecondaryActivity : ComponentActivity() {
         }
         com.pocketlauncher.data.IconPackManager.initDiskCache(applicationContext)
         LauncherSettings.load(applicationContext)
+        com.pocketlauncher.audio.SoundEffectManager.init(applicationContext)
         externalOpenPanel = intent?.getStringExtra(MainActivity.EXTRA_OPEN_PANEL)
         if (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE) {
             returnToSystemSecondaryHome()
