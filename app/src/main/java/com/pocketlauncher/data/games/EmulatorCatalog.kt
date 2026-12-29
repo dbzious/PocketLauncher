@@ -1,7 +1,6 @@
 package com.pocketlauncher.data.games
 
 import android.app.Activity
-import android.app.ActivityOptions
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
@@ -10,6 +9,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.view.Display
 import com.pocketlauncher.data.AppRepository
+import com.pocketlauncher.data.LauncherSettings
 
 data class EmulatorDefinition(
     val id: String,
@@ -20,7 +20,8 @@ data class EmulatorDefinition(
 
 data class InstalledEmulator(
     val definition: EmulatorDefinition,
-    val packageName: String
+    val packageName: String,
+    val customConfig: CustomEmulatorConfig? = null
 )
 
 data class RetroArchCore(
@@ -49,6 +50,12 @@ object EmulatorCatalog {
             supportedSystems = setOf("gc", "wii")
         ),
         EmulatorDefinition(
+            id = "cemu",
+            displayName = "Cemu",
+            packageNames = listOf("info.cemu.cemu", "info.cemu.cemu.debug"),
+            supportedSystems = setOf("wiiu")
+        ),
+        EmulatorDefinition(
             id = "duckstation",
             displayName = "DuckStation",
             packageNames = listOf("com.github.stenzek.duckstation"),
@@ -59,6 +66,12 @@ object EmulatorCatalog {
             displayName = "PPSSPP",
             packageNames = listOf("org.ppsspp.ppssppgold", "org.ppsspp.ppsspp"),
             supportedSystems = setOf("psp")
+        ),
+        EmulatorDefinition(
+            id = "vita3k",
+            displayName = "Vita3K",
+            packageNames = listOf("org.vita3k.emulator", "org.vita3k.emulator.ikhoeyZX"),
+            supportedSystems = setOf("psvita")
         ),
         EmulatorDefinition(
             id = "melonds",
@@ -85,6 +98,36 @@ object EmulatorCatalog {
             supportedSystems = setOf("n64")
         ),
         EmulatorDefinition(
+            id = "pizzaboy_gba",
+            displayName = "Pizza Boy A",
+            packageNames = listOf("it.dbtecno.pizzaboygbapro", "it.dbtecno.pizzaboygba"),
+            supportedSystems = setOf("gba")
+        ),
+        EmulatorDefinition(
+            id = "pizzaboy_gbc",
+            displayName = "Pizza Boy C",
+            packageNames = listOf("it.dbtecno.pizzaboypro", "it.dbtecno.pizzaboy"),
+            supportedSystems = setOf("gb", "gbc")
+        ),
+        EmulatorDefinition(
+            id = "myboy",
+            displayName = "My Boy!",
+            packageNames = listOf("com.fastemulator.gba", "com.fastemulator.gbafree"),
+            supportedSystems = setOf("gba")
+        ),
+        EmulatorDefinition(
+            id = "myoldboy",
+            displayName = "My OldBoy!",
+            packageNames = listOf("com.fastemulator.gbc", "com.fastemulator.gbcfree"),
+            supportedSystems = setOf("gb", "gbc")
+        ),
+        EmulatorDefinition(
+            id = "yabasanshiro",
+            displayName = "Yaba Sanshiro 2",
+            packageNames = listOf("org.devmiyax.yabasanshioro2.pro", "org.devmiyax.yabasanshioro2"),
+            supportedSystems = setOf("saturn")
+        ),
+        EmulatorDefinition(
             id = "dreamcast",
             displayName = "Redream / Flycast",
             packageNames = listOf("io.recompiled.redream", "com.flycast.emulator"),
@@ -93,14 +136,31 @@ object EmulatorCatalog {
         EmulatorDefinition(
             id = "switch",
             displayName = "Switch Emulator",
-            packageNames = listOf("dev.eden.eden_emulator", "org.sudachi.sudachi_emu", "org.citron.citron_emu", "org.yuzu.yuzu_emu"),
+            packageNames = listOf("dev.eden.eden_emulator", "org.sudachi.sudachi_emu", "org.citron.citron_emu", "org.yuzu.yuzu_emu", "org.ryujinx.android"),
             supportedSystems = setOf("switch")
+        ),
+        EmulatorDefinition(
+            id = "scummvm",
+            displayName = "ScummVM",
+            packageNames = listOf("org.scummvm.scummvm"),
+            supportedSystems = setOf("scummvm")
+        ),
+        EmulatorDefinition(
+            id = "winlator",
+            displayName = "Winlator / GameHub",
+            packageNames = listOf("com.winlator", "com.winlator.cmod", "com.xiaoji.egggame"),
+            supportedSystems = setOf("windows")
         ),
         EmulatorDefinition(
             id = "retroarch",
             displayName = "RetroArch",
             packageNames = listOf("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"),
-            supportedSystems = setOf("nes", "snes", "n64", "gb", "gbc", "gba", "nds", "psx", "psp", "megadrive", "dreamcast", "arcade")
+            supportedSystems = setOf(
+                "nes", "snes", "n64", "gb", "gbc", "gba", "nds",
+                "psx", "psp",
+                "mastersystem", "gamegear", "megadrive", "segacd", "saturn", "dreamcast",
+                "pcengine", "neogeo", "ngp", "atari2600", "wonderswan", "pico8", "scummvm", "arcade"
+            )
         )
     )
 
@@ -141,12 +201,39 @@ object EmulatorCatalog {
         "psp" -> listOf(
             RetroArchCore("PPSSPP", "ppsspp_libretro_android.so")
         )
-        "megadrive" -> listOf(
+        "mastersystem", "gamegear", "megadrive", "segacd" -> listOf(
             RetroArchCore("Genesis Plus GX", "genesis_plus_gx_libretro_android.so"),
             RetroArchCore("PicoDrive", "picodrive_libretro_android.so")
         )
+        "saturn" -> listOf(
+            RetroArchCore("YabaSanshiro", "yabasanshiro_libretro_android.so"),
+            RetroArchCore("Beetle Saturn", "mednafen_saturn_libretro_android.so")
+        )
         "dreamcast" -> listOf(
             RetroArchCore("Flycast", "flycast_libretro_android.so")
+        )
+        "pcengine" -> listOf(
+            RetroArchCore("Beetle PCE Fast", "mednafen_pce_fast_libretro_android.so"),
+            RetroArchCore("Beetle PCE", "mednafen_pce_libretro_android.so")
+        )
+        "neogeo" -> listOf(
+            RetroArchCore("FinalBurn Neo", "fbneo_libretro_android.so"),
+            RetroArchCore("NeoCD", "neocd_libretro_android.so")
+        )
+        "ngp" -> listOf(
+            RetroArchCore("Beetle NeoPop", "mednafen_ngp_libretro_android.so")
+        )
+        "atari2600" -> listOf(
+            RetroArchCore("Stella", "stella_libretro_android.so")
+        )
+        "wonderswan" -> listOf(
+            RetroArchCore("Beetle Cygne", "mednafen_wswan_libretro_android.so")
+        )
+        "pico8" -> listOf(
+            RetroArchCore("FAKE-08", "fake08_libretro_android.so")
+        )
+        "scummvm" -> listOf(
+            RetroArchCore("ScummVM", "scummvm_libretro_android.so")
         )
         "arcade" -> listOf(
             RetroArchCore("FinalBurn Neo", "fbneo_libretro_android.so"),
@@ -183,14 +270,45 @@ object EmulatorCatalog {
 
     fun getInstalledEmulatorsForSystem(context: Context, systemId: String): List<InstalledEmulator> {
         val pm = context.packageManager
-        return definitions
-            .filter { systemId in it.supportedSystems }
-            .mapNotNull { def ->
-                val installedPkg = def.packageNames.firstOrNull { pkg ->
-                    runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+        val customConfigs = LauncherSettings.prefs.value.gameHubCustomEmulators
+        val results = mutableListOf<InstalledEmulator>()
+        val seenPackages = mutableSetOf<String>()
+
+        // Custom user-configured emulators appear first so they take priority when matching
+        customConfigs
+            .filter { it.supportedSystemIds.isEmpty() || systemId in it.supportedSystemIds }
+            .forEach { cfg ->
+                if (runCatching { pm.getPackageInfo(cfg.packageName, 0) }.isSuccess) {
+                    val def = EmulatorDefinition(
+                        id = "custom_${cfg.id}",
+                        displayName = cfg.displayName,
+                        packageNames = listOf(cfg.packageName),
+                        supportedSystems = cfg.supportedSystemIds.ifEmpty { setOf(systemId) }
+                    )
+                    results += InstalledEmulator(def, cfg.packageName, customConfig = cfg)
+                    seenPackages += cfg.packageName
                 }
-                installedPkg?.let { InstalledEmulator(def, it) }
             }
+
+        definitions
+            .filter { systemId in it.supportedSystems }
+            .forEach { def ->
+                val installedPkg = def.packageNames.firstOrNull { pkg ->
+                    pkg !in seenPackages && runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+                }
+                if (installedPkg != null) {
+                    results += InstalledEmulator(def, installedPkg)
+                    seenPackages += installedPkg
+                }
+            }
+        return results
+    }
+
+    internal fun findCustomEmulatorConfig(packageName: String, systemId: String): CustomEmulatorConfig? {
+        val configs = LauncherSettings.prefs.value.gameHubCustomEmulators
+        return configs.firstOrNull { it.packageName == packageName && systemId in it.supportedSystemIds }
+            ?: configs.firstOrNull { it.packageName == packageName && it.supportedSystemIds.isEmpty() }
+            ?: configs.firstOrNull { it.packageName == packageName }
     }
 
     private fun resolveSafFilePath(uri: Uri): String? {
@@ -208,9 +326,42 @@ object EmulatorCatalog {
         }
     }
 
+    internal fun buildCustomEmulatorIntent(
+        cfg: CustomEmulatorConfig,
+        uri: Uri,
+        romUriStr: String,
+        filePath: String?
+    ): Intent {
+        val intentAction = when (cfg.action.uppercase()) {
+            "ACTION_MAIN", Intent.ACTION_MAIN -> Intent.ACTION_MAIN
+            else -> Intent.ACTION_VIEW
+        }
+        val payload = if (cfg.useFilePath) (filePath ?: romUriStr) else romUriStr
+        return Intent(intentAction).apply {
+            val activity = cfg.activityName?.trim()?.takeIf { it.isNotBlank() }
+            if (activity != null) {
+                val resolvedActivity = if (activity.startsWith(".")) "${cfg.packageName}$activity" else activity
+                component = ComponentName(cfg.packageName, resolvedActivity)
+            } else {
+                setPackage(cfg.packageName)
+            }
+            if (intentAction == Intent.ACTION_VIEW) {
+                setDataAndType(uri, "application/octet-stream")
+                clipData = ClipData.newRawUri(null, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val extra = cfg.extraKey?.trim()?.takeIf { it.isNotBlank() }
+            if (extra != null) {
+                putExtra(extra, payload)
+            }
+        }
+    }
+
     private fun buildCandidateIntents(
         context: Context,
         emulatorPkg: String,
+        systemId: String,
         uri: Uri,
         romUriStr: String,
         filePath: String?,
@@ -218,6 +369,10 @@ object EmulatorCatalog {
     ): List<Intent> {
         val pathOrUri = filePath ?: romUriStr
         val candidates = mutableListOf<Intent>()
+
+        findCustomEmulatorConfig(emulatorPkg, systemId)?.let { customCfg ->
+            candidates += buildCustomEmulatorIntent(customCfg, uri, romUriStr, filePath)
+        }
 
         fun addComponentIntent(className: String, configure: Intent.() -> Unit) {
             candidates += Intent(Intent.ACTION_MAIN).apply {
@@ -282,6 +437,15 @@ object EmulatorCatalog {
                     putExtra("AutoStartFile", pathOrUri)
                 }
             }
+            emulatorPkg.startsWith("info.cemu.cemu") -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    component = ComponentName(emulatorPkg, "info.cemu.cemu.emulation.EmulationActivity")
+                    setData(uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("info.cemu.cemu.LaunchPath", pathOrUri)
+                }
+            }
             emulatorPkg.startsWith("org.ppsspp") -> {
                 addComponentIntent("org.ppsspp.ppsspp.PpssppActivity") {
                     putExtra("org.ppsspp.ppsspp.Shortcuts", pathOrUri)
@@ -294,6 +458,24 @@ object EmulatorCatalog {
                     clipData = ClipData.newRawUri(null, uri)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     putExtra("GamePath", pathOrUri)
+                }
+            }
+            emulatorPkg.contains("yuzu") || emulatorPkg.contains("sudachi") || emulatorPkg.contains("citron") || emulatorPkg.contains("eden") -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    setPackage(emulatorPkg)
+                    setData(uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("GamePath", pathOrUri)
+                }
+            }
+            emulatorPkg.startsWith("org.devmiyax.yabasanshioro2") -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    setPackage(emulatorPkg)
+                    setData(uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("org.uoyabause.android.FileNameEx", pathOrUri)
                 }
             }
         }
@@ -343,7 +525,7 @@ object EmulatorCatalog {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 }
                 return AppRepository.launchIntentOnDisplay(context, intent, targetDisplayId).also {
-                    if (it.isSuccess) GameLibraryRepository.recordPlayed(context, game.id)
+                    if (it.isSuccess) GameLibraryRepository.recordPlayed(context, game.id, parts[0])
                 }
             }
         }
@@ -365,6 +547,7 @@ object EmulatorCatalog {
         val candidates = buildCandidateIntents(
             context = context,
             emulatorPkg = emulatorPkg,
+            systemId = game.systemId,
             uri = uri,
             romUriStr = romUriStr,
             filePath = filePath,
@@ -391,7 +574,7 @@ object EmulatorCatalog {
                 packageName = resolved.activityInfo.packageName
             )
             if (attempt.isSuccess) {
-                GameLibraryRepository.recordPlayed(context, game.id)
+                GameLibraryRepository.recordPlayed(context, game.id, resolved.activityInfo.packageName)
                 return Result.success(Unit)
             }
             lastError = attempt.exceptionOrNull()

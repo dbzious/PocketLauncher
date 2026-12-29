@@ -1431,7 +1431,51 @@ class GameHubFeaturesTest {
         assertTrue(defaults.gameHubAutoDimBottomOnLaunch)
         assertTrue(defaults.gameHubShowSingleScreenHero)
         assertEquals("BOTH", defaults.gameHubDisplayMode)
-        assertEquals(12, defaults.gameHubBackdropBlurDp)
+        assertEquals(0f, defaults.gameHubBackdropBlur, 0.0001f)
+        assertEquals(0.80f, defaults.gameHubBackdropDim, 0.0001f)
+        assertEquals(0f, defaults.gameHubCompanionBlur, 0.0001f)
+        assertEquals(0.25f, defaults.gameHubCompanionDim, 0.0001f)
+        assertEquals(0.45f, defaults.gameHubHeroDim, 0.0001f)
+        assertEquals(0f, defaults.gameHubHeroBlur, 0.0001f)
+        listOf(
+            defaults.gameHubBackdropBlur,
+            defaults.gameHubBackdropDim,
+            defaults.gameHubCompanionBlur,
+            defaults.gameHubCompanionDim,
+            defaults.gameHubHeroDim,
+            defaults.gameHubHeroBlur
+        ).forEach { pct ->
+            assertEquals(pct, com.pocketlauncher.ui.settings.snapPercentage(pct), 0.0001f)
+        }
+
+        // 1:1 blur radius parity with Launcher's 0%..100% -> 0..150px scale + legacy dp migration
+        assertEquals(0f, com.pocketlauncher.data.LauncherSettings.blurFractionToWindowRadius(0f), 0.0001f)
+        assertEquals(67.5f, com.pocketlauncher.data.LauncherSettings.blurFractionToWindowRadius(0.45f), 0.0001f)
+        assertEquals(150f, com.pocketlauncher.data.LauncherSettings.blurFractionToWindowRadius(1f), 0.0001f)
+        assertEquals(0f, com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(0f, 2f), 0.0001f)
+        assertTrue(
+            com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(1f, 2f) >
+                com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(0.45f, 2f)
+        )
+        assertEquals(0f, com.pocketlauncher.data.LauncherSettings.migrateLegacyBlurDpToFraction(0), 0.0001f)
+        assertEquals(0.50f, com.pocketlauncher.data.LauncherSettings.migrateLegacyBlurDpToFraction(12), 0.0001f)
+        assertEquals(1.0f, com.pocketlauncher.data.LauncherSettings.migrateLegacyBlurDpToFraction(24), 0.0001f)
+
+        // Resettable keys include new percentage blur & hero preferences
+        val resettable = com.pocketlauncher.data.LauncherSettings.pocketHubResettableKeys(
+            setOf(
+                "game_hub_enabled",
+                "game_hub_backdrop_blur_pct",
+                "game_hub_companion_blur_pct",
+                "game_hub_hero_dim",
+                "game_hub_hero_blur_pct"
+            )
+        )
+        assertFalse("game_hub_enabled" in resettable)
+        assertTrue("game_hub_backdrop_blur_pct" in resettable)
+        assertTrue("game_hub_companion_blur_pct" in resettable)
+        assertTrue("game_hub_hero_dim" in resettable)
+        assertTrue("game_hub_hero_blur_pct" in resettable)
 
         // Dual-screen PocketHub display mode visibility rules (BOTTOM / BOTH / TOP)
         val dualBoth = defaults.copy(
@@ -1566,5 +1610,130 @@ class GameHubFeaturesTest {
         assertFalse(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.CONTROLLER in phoneSlides)
         assertFalse(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.DUAL_SCREEN in phoneSlides)
         assertTrue(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.POCKET_HUB in phoneSlides)
+    }
+
+    @Test
+    fun raCancelLibraryScan_clearsScanProgressWhenIdle() {
+        RetroAchievementsService.cancelLibraryScan()
+        assertNull(RetroAchievementsService.scanProgress.value)
+    }
+
+    @Test
+    fun singleScreenHeroBackdrop_isolatesPerScreenAndClearsCleanly() {
+        GameLibraryRepository.setSingleScreenHeroBackdrop("primary", active = true, artUri = "file:///fanart_a.jpg")
+        GameLibraryRepository.setSingleScreenHeroBackdrop("secondary", active = false, artUri = "file:///ignored.jpg")
+        GameLibraryRepository.setSingleScreenHeroBottomPx("primary", 420f)
+        GameLibraryRepository.setSingleScreenHeroBottomPx("secondary", -10f)
+
+        val primaryHero = GameLibraryRepository.singleScreenHeroState("primary").value
+        val secondaryHero = GameLibraryRepository.singleScreenHeroState("secondary").value
+        assertTrue(primaryHero.active)
+        assertEquals("file:///fanart_a.jpg", primaryHero.artUri)
+        assertFalse(secondaryHero.active)
+        assertNull(secondaryHero.artUri)
+        assertEquals(420f, GameLibraryRepository.singleScreenHeroBottomPxState("primary").floatValue, 0.01f)
+        assertEquals(0f, GameLibraryRepository.singleScreenHeroBottomPxState("secondary").floatValue, 0.01f)
+
+        // Reset clean state
+        GameLibraryRepository.setSingleScreenHeroBackdrop("primary", active = false, artUri = null)
+        GameLibraryRepository.setSingleScreenHeroBottomPx("primary", 0f)
+        assertFalse(GameLibraryRepository.singleScreenHeroState("primary").value.active)
+        assertNull(GameLibraryRepository.singleScreenHeroState("primary").value.artUri)
+    }
+
+    @Test
+    fun heroSheetDragBounds_neverExceedRestTopOrFooterLimit() {
+        // Dragging UP past 0 must clamp to 0 (never dismiss the hero)
+        assertEquals(0f, com.pocketlauncher.ui.games.clampHeroExtraDrag(-120f, 500f), 0.01f)
+        // Dragging DOWN past max must clamp to footer limit
+        assertEquals(500f, com.pocketlauncher.ui.games.clampHeroExtraDrag(820f, 500f), 0.01f)
+        // In-range drag preserved 1:1
+        assertEquals(210f, com.pocketlauncher.ui.games.clampHeroExtraDrag(210f, 500f), 0.01f)
+
+        // Detent resolution: downward flick or drag past 28% snaps to footer showcase
+        assertTrue(com.pocketlauncher.ui.games.resolveHeroSheetShowcaseDetent(false, 40f, 500f, 480f))
+        assertTrue(com.pocketlauncher.ui.games.resolveHeroSheetShowcaseDetent(false, 180f, 500f, 0f))
+        assertFalse(com.pocketlauncher.ui.games.resolveHeroSheetShowcaseDetent(false, 90f, 500f, 0f))
+        // Upward flick or pulling back above 72% returns to rest position
+        assertFalse(com.pocketlauncher.ui.games.resolveHeroSheetShowcaseDetent(true, 460f, 500f, -450f))
+        assertFalse(com.pocketlauncher.ui.games.resolveHeroSheetShowcaseDetent(true, 300f, 500f, 0f))
+        assertTrue(com.pocketlauncher.ui.games.resolveHeroSheetShowcaseDetent(true, 400f, 500f, 0f))
+    }
+
+    @Test
+    fun gameScraper_normalizesTrustedHttpUrlsAndExtractsMarqueeFallbacks() {
+        assertEquals(
+            "https://neoclone.screenscraper.fr/api2/mediaJeu.php?type=wheel",
+            GameScraper.normalizeScraperUrl("http://neoclone.screenscraper.fr/api2/mediaJeu.php?type=wheel")
+        )
+        assertNull(GameScraper.normalizeScraperUrl("http://untrusted.example.com/logo.png"))
+
+        val ssJson = """
+            {
+              "response": {
+                "jeu": {
+                  "noms": [{"region": "us", "text": "Metroid Fusion"}],
+                  "medias": [
+                    {"type": "wheel-carbon", "region": "us", "url": "http://neoclone.screenscraper.fr/wheel-carbon.png"},
+                    {"type": "screenmarquee", "region": "wor", "url": "https://neoclone.screenscraper.fr/marquee.png"}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val parsed = GameScraper.parseScreenScraperResponse(ssJson, "en", "us")
+        assertNotNull(parsed)
+        assertEquals("https://neoclone.screenscraper.fr/wheel-carbon.png", parsed!!.marqueeUrl)
+        assertEquals(listOf("https://neoclone.screenscraper.fr/marquee.png"), parsed.marqueeFallbackUrls)
+
+        val prefs = com.pocketlauncher.data.LauncherPrefs(
+            gameHubScrapeCovers = true,
+            gameHubScrapeMetadata = true,
+            gameHubScrapeMarquees = true,
+            gameHubScrapeScreenshots = false,
+            gameHubScrapeFanart = false,
+            gameHubScrapePhysicalMedia = false,
+            gameHubScrapeVideos = false
+        )
+        val missingBannerGame = GameEntry(
+            id = "gba_mf",
+            systemId = "gba",
+            title = "Metroid Fusion",
+            cleanTitle = "Metroid Fusion",
+            romUri = "content://rom/mf",
+            fileName = "mf.gba",
+            coverUri = "file:///cover.png",
+            description = "Classic action adventure",
+            marqueeUri = null
+        )
+        assertTrue(GameScraper.isGameMissingEnabledScrapeAssets(missingBannerGame, prefs))
+        assertFalse(GameScraper.isGameMissingEnabledScrapeAssets(missingBannerGame.copy(marqueeUri = "file:///m.png"), prefs))
+
+        val tgdbImagesJson = """
+            {
+              "data": {
+                "base_url": {
+                  "original": "https://cdn.thegamesdb.net/images/original/",
+                  "large": "https://cdn.thegamesdb.net/images/large/"
+                },
+                "images": {
+                  "3513": [
+                    {"type": "boxart", "side": "front", "filename": "boxart/front/3513-1.jpg"},
+                    {"type": "fanart", "side": null, "filename": "fanart/3513-1.jpg"},
+                    {"type": "clearlogo", "side": null, "filename": "clearlogo/3513.png"},
+                    {"type": "banner", "side": null, "filename": "graphical/3513-g.jpg"},
+                    {"type": "screenshot", "side": null, "filename": "screenshot/3513-1.jpg"}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        val tgdbImgs = GameScraper.parseTheGamesDbImagesResponse(tgdbImagesJson, "3513")
+        assertNotNull(tgdbImgs)
+        assertEquals("https://cdn.thegamesdb.net/images/large/boxart/front/3513-1.jpg", tgdbImgs!!.coverUrl)
+        assertEquals("https://cdn.thegamesdb.net/images/large/fanart/3513-1.jpg", tgdbImgs.fanartUrl)
+        assertEquals("https://cdn.thegamesdb.net/images/original/clearlogo/3513.png", tgdbImgs.marqueeUrl)
+        assertEquals(listOf("https://cdn.thegamesdb.net/images/large/graphical/3513-g.jpg"), tgdbImgs.marqueeFallbackUrls)
+        assertEquals("https://cdn.thegamesdb.net/images/large/screenshot/3513-1.jpg", tgdbImgs.screenshotUrl)
     }
 }

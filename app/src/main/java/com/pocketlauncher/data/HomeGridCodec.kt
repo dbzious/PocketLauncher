@@ -52,6 +52,9 @@ internal object HomeGridCodec {
                         put("appWidgetId", item.appWidgetId)
                         put("colSpan", item.colSpan)
                         put("rowSpan", item.rowSpan)
+                        item.providerPackage?.let { put("providerPackage", it) }
+                        item.providerClass?.let { put("providerClass", it) }
+                        item.providerLabel?.let { put("providerLabel", it) }
                     }
                     is HomeItem.AppPair -> {
                         put("type", "app_pair")
@@ -154,7 +157,10 @@ internal object HomeGridCodec {
                                 col = obj.getInt("col"),
                                 row = obj.getInt("row"),
                                 colSpan = obj.optInt("colSpan", 2),
-                                rowSpan = obj.optInt("rowSpan", 2)
+                                rowSpan = obj.optInt("rowSpan", 2),
+                                providerPackage = obj.optString("providerPackage").takeIf { it.isNotBlank() },
+                                providerClass = obj.optString("providerClass").takeIf { it.isNotBlank() },
+                                providerLabel = obj.optString("providerLabel").takeIf { it.isNotBlank() }
                             )
                         )
                         "app_pair" -> add(

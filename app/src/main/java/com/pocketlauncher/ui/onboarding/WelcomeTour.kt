@@ -361,7 +361,7 @@ fun WelcomeTour(
 }
 
 @Composable
-private fun TourKeyBadge(label: String, enabled: Boolean = true) {
+internal fun TourKeyBadge(label: String, enabled: Boolean = true) {
     val alpha = if (enabled) 1f else 0.38f
     Box(
         Modifier
@@ -382,7 +382,7 @@ private fun TourKeyBadge(label: String, enabled: Boolean = true) {
 }
 
 @Composable
-private fun TourAction(key: String, label: String, primary: Boolean = false, showBadge: Boolean = true, onClick: () -> Unit) {
+internal fun TourAction(key: String, label: String, primary: Boolean = false, showBadge: Boolean = true, onClick: () -> Unit) {
     val modifier = Modifier.focusProperties { canFocus = false }
     if (primary) {
         Button(onClick = onClick, modifier = modifier, contentPadding = PaddingValues(horizontal = 10.dp)) {
@@ -398,7 +398,7 @@ private fun TourAction(key: String, label: String, primary: Boolean = false, sho
 }
 
 @Composable
-private fun TourToggle(
+internal fun TourToggle(
     title: String,
     checked: Boolean,
     enabled: Boolean = true,

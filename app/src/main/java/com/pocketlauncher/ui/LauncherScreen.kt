@@ -1572,21 +1572,22 @@ private fun PocketHubPagerPage(
         androidx.compose.animation.AnimatedContent(
             targetState = isHostScreenForHub,
             transitionSpec = {
-                if (animationsEnabled) {
+                val transform = if (animationsEnabled) {
                     val dir = if (isSecondaryScreen) -1 else 1
                     val slideSpec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(
-                        durationMillis = 260,
+                        durationMillis = 160,
                         easing = androidx.compose.animation.core.FastOutSlowInEasing
                     )
-                    val fadeInSpec = androidx.compose.animation.core.tween<Float>(durationMillis = 220)
-                    val fadeOutSpec = androidx.compose.animation.core.tween<Float>(durationMillis = 160)
-                    (androidx.compose.animation.slideInVertically(slideSpec) { (it * 0.22f * dir).toInt() } +
+                    val fadeInSpec = androidx.compose.animation.core.tween<Float>(durationMillis = 130)
+                    val fadeOutSpec = androidx.compose.animation.core.tween<Float>(durationMillis = 100)
+                    (androidx.compose.animation.slideInVertically(slideSpec) { (it * 0.12f * dir).toInt() } +
                         fadeIn(fadeInSpec)) togetherWith
-                        (androidx.compose.animation.slideOutVertically(slideSpec) { (it * 0.22f * dir).toInt() } +
+                        (androidx.compose.animation.slideOutVertically(slideSpec) { (it * 0.12f * dir).toInt() } +
                             fadeOut(fadeOutSpec))
                 } else {
                     androidx.compose.animation.EnterTransition.None togetherWith ExitTransition.None
                 }
+                transform.using(null)
             },
             label = "pocketHubScreenSwap",
             modifier = Modifier.fillMaxSize()
@@ -1629,14 +1630,18 @@ private fun PocketHubPagerPage(
                     )
                     val hubSettingsOpenScreens by com.pocketlauncher.data.games.GameLibraryRepository.hubSettingsOpenScreens.collectAsState()
                     val isHubSettingsOpen = homeScreenKey in hubSettingsOpenScreens
-                    if (isGameHubHostPage && !showDrawer && !showSettings && !isHubSettingsOpen) {
+                    val canSwipeUpDrawer by remember(homeScreenKey) {
+                        val revealState = com.pocketlauncher.data.games.GameLibraryRepository.singleScreenHeroRevealFracState(homeScreenKey)
+                        androidx.compose.runtime.derivedStateOf { revealState.floatValue < 0.05f }
+                    }
+                    if (isGameHubHostPage && !showDrawer && !showSettings && !isHubSettingsOpen && canSwipeUpDrawer) {
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         val swipeThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(44.dp)
+                                .height(24.dp)
                                 .pointerInput(Unit) {
                                     var totalDy = 0f
                                     var triggered = false
@@ -1692,7 +1697,7 @@ private fun LauncherWindowBlurEffect(
 ) {
     val context = LocalContext.current
     val blurAnim = remember { Animatable(0f) }
-    val blurMotionSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val blurMotionSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.fastEffectsSpec<Float>())
     val hubSettingsOpenScreens by com.pocketlauncher.data.games.GameLibraryRepository.hubSettingsOpenScreens.collectAsState()
     val hubSettingsOpen = showGameHub && (homeScreenKey in hubSettingsOpenScreens)
     val hubSettingsBlurFrac = if (showGameHub) {
@@ -1700,13 +1705,19 @@ private fun LauncherWindowBlurEffect(
             com.pocketlauncher.data.games.GameLibraryRepository.hubSettingsBlurFractionState(homeScreenKey)
         }.floatValue
     } else 0f
-    val settledShowGameHub = showGameHub && !horizontalPagerState.isScrollInProgress
+    val hubLiveFracState = remember(homeScreenKey) {
+        com.pocketlauncher.data.games.GameLibraryRepository.liveBackdropAlphaState(homeScreenKey)
+    }
     val drawerOverlayOpen = showSettings ||
         (showDrawer && externalDraggedApp == null) ||
         (showWidgetPicker && externalDraggedWidget == null)
-    val opaqueGameHubActive = showGameHub && !drawerOverlayOpen && !hubSettingsOpen &&
-        hubSettingsBlurFrac <= 0.01f && (!isHostScreenForHub || !prefs.gameHubUseLauncherWallpaper)
-    val fullOverlayVisible = drawerOverlayOpen || hubSettingsOpen || hubSettingsBlurFrac > 0.01f || settledShowGameHub
+    val hubLiveFrac = hubLiveFracState.floatValue.coerceIn(0f, 1f)
+    val hubWallpaperBlurTarget = if (isHostScreenForHub && prefs.gameHubUseLauncherWallpaper) {
+        LauncherSettings.blurFractionToWindowRadius(prefs.gameHubBackdropBlur)
+    } else 0f
+    val snapBlurImmediately = drawerOverlayOpen || hubSettingsOpen || hubSettingsBlurFrac > 0.01f ||
+        (horizontalPagerState.isScrollInProgress && hubLiveFrac > 0.005f)
+    val prevHostRef = remember { booleanArrayOf(isHostScreenForHub) }
 
     LaunchedEffect(homeScreenKey, pocketHubPageIndex, showSettings, showDrawer) {
         val hubIdx = pocketHubPageIndex
@@ -1726,11 +1737,9 @@ private fun LauncherWindowBlurEffect(
         drawerOverlayOpen -> screenSettings.maxBlurRadius * (1f - overlayPullFraction.coerceIn(0f, 1f))
         hubSettingsOpen || hubSettingsBlurFrac > 0.01f -> maxOf(screenSettings.maxBlurRadius, 60f) * hubSettingsBlurFrac
         forceWallpaperBlur -> screenSettings.maxBlurRadius
-        opaqueGameHubActive -> 0f
-        settledShowGameHub && isHostScreenForHub && prefs.gameHubUseLauncherWallpaper && prefs.gameHubBackdropBlurDp > 0 ->
-            (prefs.gameHubBackdropBlurDp * 3.5f).coerceIn(0f, 100f)
-        settledShowGameHub -> screenSettings.maxBlurRadius * (1f - overlayPullFraction.coerceIn(0f, 1f))
+        showGameHub || hubLiveFrac > 0.005f -> hubWallpaperBlurTarget * hubLiveFrac
         homeEditPageEnabled -> screenSettings.maxBlurRadius.toFloat()
+        isFolderOpen && screenSettings.folderStyle == com.pocketlauncher.data.FolderStyle.IMMERSIVE -> screenSettings.maxBlurRadius.toFloat()
         isFolderOpen || isHomeContextMenuOpen || hasPreferredScreenEditTarget -> screenSettings.maxBlurRadius / 2f
         else -> 0f
     }
@@ -1738,11 +1747,18 @@ private fun LauncherWindowBlurEffect(
     LaunchedEffect(showSettings, showDrawer, showWidgetPicker) {
         onResetOverlayPullFraction()
     }
-    LaunchedEffect(targetBlurRadius, overlayPullFraction) {
-        if (fullOverlayVisible) {
-            blurAnim.snapTo(targetBlurRadius)
-        } else {
-            blurAnim.animateTo(targetBlurRadius, animationSpec = blurMotionSpec)
+    LaunchedEffect(targetBlurRadius, overlayPullFraction, snapBlurImmediately, isHostScreenForHub, showGameHub) {
+        val wasHost = prevHostRef[0]
+        prevHostRef[0] = isHostScreenForHub
+        val swappedToHost = showGameHub && isHostScreenForHub && !wasHost
+        val swappedFromHost = showGameHub && !isHostScreenForHub && wasHost
+        when {
+            snapBlurImmediately || swappedToHost -> blurAnim.snapTo(targetBlurRadius)
+            swappedFromHost && targetBlurRadius == 0f && blurAnim.value > 0f -> {
+                kotlinx.coroutines.delay(210L)
+                blurAnim.snapTo(0f)
+            }
+            else -> blurAnim.animateTo(targetBlurRadius, animationSpec = blurMotionSpec)
         }
     }
 

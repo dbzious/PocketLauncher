@@ -231,13 +231,16 @@ internal fun GameHubSecondaryPreview(
         AnimatedContent(
             targetState = displayGame,
             contentKey = { it?.id },
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                if (animationsEnabled) {
+                val transform = if (animationsEnabled) {
                     val ease = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                     (fadeIn(tween(155, easing = ease)) +
                         slideInVertically(tween(160, easing = ease)) { (it * 0.008f).toInt() }) togetherWith
                         fadeOut(tween(100))
                 } else EnterTransition.None togetherWith ExitTransition.None
+                transform.using(null)
             },
             label = "gameHubSecondaryPreview"
         ) { target ->
@@ -726,39 +729,13 @@ internal fun GameHubSecondaryPreview(
                             }
                         }
 
-                        // Top-End: Gallery switcher pill (Fanart / Screenshot)
-                        if (galleryItems.size > 1) {
-                            Surface(
-                                shape = CircleShape,
-                                color = pillBg,
-                                border = pillBorder,
-                                modifier = Modifier.align(Alignment.TopEnd)
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    modifier = Modifier.padding(3.dp)
-                                ) {
-                                    galleryItems.forEachIndexed { idx, (labelRes, _) ->
-                                        val active = idx == galleryIndex
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (active) colors.primary else Color.Transparent,
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable { galleryIndex = idx }
-                                        ) {
-                                            Text(
-                                                text = stringResource(labelRes),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (active) colors.onPrimary else Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        // Top-End: Gallery switcher pill (Video / Fanart / Screenshot)
+                        HubMediaGalleryPill(
+                            items = galleryItems,
+                            selectedIndex = galleryIndex,
+                            onSelectIndex = { galleryIndex = it },
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        )
 
                         // Bottom-Start: Compact dark glass status capsule (Playtime · Emulator · RetroAchievements)
                         Row(
@@ -923,31 +900,29 @@ internal fun GameHubSecondaryPreview(
                                     )
                                 }
 
-                                if (target.androidComponentName == null) {
-                                    IconButton(
-                                        enabled = !isScrapingThis,
-                                        onClick = {
-                                            scope.launch {
-                                                val ok = GameScraper.scrapeGame(context, target)
-                                                Toast.makeText(
-                                                    context,
-                                                    context.getString(if (ok) R.string.game_hub_scrape_done else R.string.game_hub_scrape_failed),
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        if (isScrapingThis) {
-                                            CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(15.dp))
-                                        } else {
-                                            Icon(
-                                                Icons.Rounded.CloudDownload,
-                                                contentDescription = stringResource(R.string.game_hub_scrape_game),
-                                                tint = Color.White.copy(alpha = 0.88f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                IconButton(
+                                    enabled = !isScrapingThis,
+                                    onClick = {
+                                        scope.launch {
+                                            val ok = GameScraper.scrapeGame(context, target)
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(if (ok) R.string.game_hub_scrape_done else R.string.game_hub_scrape_failed),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         }
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    if (isScrapingThis) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(15.dp))
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.CloudDownload,
+                                            contentDescription = stringResource(R.string.game_hub_scrape_game),
+                                            tint = Color.White.copy(alpha = 0.88f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
 

@@ -226,6 +226,7 @@ open class MainActivity : ComponentActivity() {
                 .putBoolean("welcome_tour_pending", true).apply()
         }
         LauncherSettings.load(applicationContext)
+        com.pocketlauncher.audio.SoundEffectManager.init(applicationContext)
         val currentVersionName = runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
         }.getOrNull() ?: ""

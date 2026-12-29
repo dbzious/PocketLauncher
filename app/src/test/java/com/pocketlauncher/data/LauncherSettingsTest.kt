@@ -41,4 +41,33 @@ class LauncherSettingsTest {
         assertEquals("Original", shortcut.copy(customLabel = "  ").displayLabel)
         assertEquals("Custom", shortcut.copy(customLabel = "Custom").displayLabel)
     }
+
+    @Test fun folderStyleDefaultsToPopupAndIsIndependentPerScreen() {
+        assertEquals(FolderStyle.POPUP, ScreenSettings().folderStyle)
+        val top = ScreenSettings(folderStyle = FolderStyle.IMMERSIVE)
+        val bottom = ScreenSettings(folderStyle = FolderStyle.POPUP)
+        val prefs = LauncherPrefs(primary = top, secondary = bottom)
+        assertEquals(FolderStyle.IMMERSIVE, prefs.forScreen(false).folderStyle)
+        assertEquals(FolderStyle.POPUP, prefs.forScreen(true).folderStyle)
+    }
+
+    @Test fun parseFolderStyleFallsBackSafelyForMissingOrUnknownValues() {
+        assertEquals(FolderStyle.POPUP, LauncherSettings.parseFolderStyle(null))
+        assertEquals(FolderStyle.POPUP, LauncherSettings.parseFolderStyle(""))
+        assertEquals(FolderStyle.POPUP, LauncherSettings.parseFolderStyle("UNKNOWN_LEGACY"))
+        assertEquals(FolderStyle.POPUP, LauncherSettings.parseFolderStyle("POPUP"))
+        assertEquals(FolderStyle.IMMERSIVE, LauncherSettings.parseFolderStyle("IMMERSIVE"))
+    }
+
+    @Test fun resetAppearanceDefaultsRestoresFolderStyleWithoutTouchingGrid() {
+        val customized = ScreenSettings(
+            gridColumns = 8,
+            folderShape = FolderShape.ROUNDED,
+            folderStyle = FolderStyle.IMMERSIVE
+        )
+        val reset = LauncherSettings.resetAppearanceDefaults(customized, ScreenSettings())
+        assertEquals(FolderStyle.POPUP, reset.folderStyle)
+        assertEquals(FolderShape.CIRCLE, reset.folderShape)
+        assertEquals(8, reset.gridColumns)
+    }
 }

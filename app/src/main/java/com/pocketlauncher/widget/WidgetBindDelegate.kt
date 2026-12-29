@@ -2,6 +2,8 @@ package com.pocketlauncher.widget
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -9,7 +11,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.pocketlauncher.R
 import com.pocketlauncher.data.GridConfig
 import com.pocketlauncher.data.HomeGridRepository
+import com.pocketlauncher.data.HomeItem
 import com.pocketlauncher.data.LauncherSettings
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Shared AppWidget bind/configure/place delegate reused by both [com.pocketlauncher.MainActivity]
@@ -20,12 +25,21 @@ class WidgetBindDelegate(
     private val widgetHostManagerProvider: () -> WidgetHostManager,
     private val requestConfigureCode: Int
 ) {
+    private val defaultScreenKey =
+        if (activity::class.java.simpleName == "SecondaryActivity") "secondary" else "primary"
+
     private var pendingOption: WidgetOption? = null
     private var pendingAutoMode: Boolean = false
     private var pendingPage: Int = 0
     private var pendingCell: Pair<Int, Int> = 0 to 0
     private var pendingScreenKey: String = "primary"
     private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private var pendingRebindItemId: String? = null
+    private var pendingRebindProviderInfo: AppWidgetProviderInfo? = null
+
+    init {
+        activeDelegates[defaultScreenKey] = WeakReference(this)
+    }
 
     private val bindLauncher = activity.registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -38,7 +52,7 @@ class WidgetBindDelegate(
             configureOrPlace(widgetId)
         } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             widgetHostManagerProvider().deleteWidgetId(widgetId)
-            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            clearPending()
         }
     }
 
@@ -58,12 +72,43 @@ class WidgetBindDelegate(
         pendingPage = page
         pendingCell = col to row
         pendingWidgetId = widgetId
+        pendingRebindItemId = null
+        pendingRebindProviderInfo = option.providerInfo
 
         if (host.bindAppWidgetIdIfAllowed(widgetId, option.providerInfo)) {
             configureOrPlace(widgetId)
         } else {
             bindLauncher.launch(host.createBindIntent(widgetId, option.providerInfo))
         }
+    }
+
+    fun startRebindPlaceholder(screenKey: String, item: HomeItem.Widget): Boolean {
+        val pkg = item.providerPackage ?: return false
+        val cls = item.providerClass ?: return false
+        val targetComponent = ComponentName(pkg, cls)
+        val manager = AppWidgetManager.getInstance(activity)
+        val provider = manager.installedProviders.firstOrNull { it.provider == targetComponent }
+        if (provider == null) {
+            Toast.makeText(activity, activity.getString(R.string.widget_rebind_missing_app), Toast.LENGTH_SHORT).show()
+            return false
+        }
+        val host = widgetHostManagerProvider()
+        val widgetId = host.allocateWidgetId()
+        pendingOption = null
+        pendingAutoMode = false
+        pendingScreenKey = screenKey
+        pendingPage = item.page
+        pendingCell = item.col to item.row
+        pendingWidgetId = widgetId
+        pendingRebindItemId = item.id
+        pendingRebindProviderInfo = provider
+
+        if (host.bindAppWidgetIdIfAllowed(widgetId, provider)) {
+            configureOrPlace(widgetId)
+        } else {
+            bindLauncher.launch(host.createBindIntent(widgetId, provider))
+        }
+        return true
     }
 
     fun handleConfigureResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -76,7 +121,7 @@ class WidgetBindDelegate(
             addToGrid(widgetId)
         } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             widgetHostManagerProvider().deleteWidgetId(widgetId)
-            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+            clearPending()
         }
     }
 
@@ -88,6 +133,27 @@ class WidgetBindDelegate(
     }
 
     private fun addToGrid(widgetId: Int) {
+        val rebindId = pendingRebindItemId
+        val providerInfo = pendingRebindProviderInfo
+        val providerPkg = providerInfo?.provider?.packageName
+        val providerCls = providerInfo?.provider?.className
+        val providerLbl = runCatching { providerInfo?.loadLabel(activity.packageManager) }.getOrNull()
+
+        if (rebindId != null) {
+            val ok = HomeGridRepository.rebindPlaceholderWidget(
+                context = activity.applicationContext,
+                screenKey = pendingScreenKey,
+                itemId = rebindId,
+                newAppWidgetId = widgetId,
+                providerPackage = providerPkg,
+                providerClass = providerCls,
+                providerLabel = providerLbl
+            )
+            if (!ok) widgetHostManagerProvider().deleteWidgetId(widgetId)
+            clearPending()
+            return
+        }
+
         val screenSettings = LauncherSettings.prefs.value.forScreen(pendingScreenKey == "secondary")
         val config = GridConfig(screenSettings.gridColumns, screenSettings.gridRows)
         val colSpan = pendingOption?.colSpan ?: 2
@@ -125,7 +191,24 @@ class WidgetBindDelegate(
                 Toast.makeText(activity, activity.getString(R.string.error_no_space_here), Toast.LENGTH_SHORT).show()
             }
         }
+        clearPending()
+    }
+
+    private fun clearPending() {
         pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
         pendingOption = null
+        pendingRebindItemId = null
+        pendingRebindProviderInfo = null
+    }
+
+    companion object {
+        private val activeDelegates = ConcurrentHashMap<String, WeakReference<WidgetBindDelegate>>()
+
+        fun requestRebind(screenKey: String, item: HomeItem.Widget): Boolean {
+            val delegate = activeDelegates[screenKey]?.get()
+                ?: activeDelegates.values.firstNotNullOfOrNull { it.get() }
+                ?: return false
+            return delegate.startRebindPlaceholder(screenKey, item)
+        }
     }
 }

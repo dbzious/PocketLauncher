@@ -10,7 +10,7 @@ import java.util.UUID
 
 object BackupManager {
     data class ImportResult(val skippedItems: Int)
-    private const val BACKUP_SCHEMA_VERSION = 2
+    private const val BACKUP_SCHEMA_VERSION = 3
     private const val SETTINGS_PREFS_NAME = "pocket_launcher_settings"
     private const val GRID_PREFS_NAME = "pocket_launcher_grid_prefs"
 
@@ -30,14 +30,54 @@ object BackupManager {
             ?: UUID.randomUUID().toString().also { file.writeText(it) }
     }
 
-    fun exportJson(context: Context): String = JSONObject().apply {
-        put("app", "PocketLauncher")
-        put("schemaVersion", BACKUP_SCHEMA_VERSION)
-        put("exportedAt", System.currentTimeMillis())
-        put("sourceInstallation", identity(context))
-        put("settings", encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE), ::isTransferableSetting))
-        put("grid", encodePrefs(context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE)))
-    }.toString(2)
+    fun exportJson(context: Context): String {
+        val gridObj = encodePrefs(context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE))
+        enrichGridWidgetsWithProviderInfo(context, gridObj)
+        return JSONObject().apply {
+            put("app", "PocketLauncher")
+            put("schemaVersion", BACKUP_SCHEMA_VERSION)
+            put("exportedAt", System.currentTimeMillis())
+            put("sourceInstallation", identity(context))
+            put("settings", encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE), ::isTransferableSetting))
+            put("grid", gridObj)
+            put("pocketHub", com.pocketlauncher.data.games.GameLibraryRepository.exportBackupPayload(context))
+        }.toString(2)
+    }
+
+    private fun enrichGridWidgetsWithProviderInfo(context: Context, gridObj: JSONObject) {
+        val appWidgetManager = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return
+        val pm = context.packageManager
+        for (prefix in listOf("primary", "secondary")) {
+            val key = "grid_items_$prefix"
+            val entry = gridObj.optJSONObject(key) ?: continue
+            val raw = entry.optString("value")
+            if (raw.isBlank()) continue
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: continue
+            var modified = false
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (item.optString("type") != "widget") continue
+                val id = item.optInt("appWidgetId", AppWidgetManager.INVALID_APPWIDGET_ID)
+                if (id == AppWidgetManager.INVALID_APPWIDGET_ID) continue
+                val info = runCatching { appWidgetManager.getAppWidgetInfo(id) }.getOrNull() ?: continue
+                if (item.optString("providerPackage").isBlank()) {
+                    item.put("providerPackage", info.provider.packageName)
+                    modified = true
+                }
+                if (item.optString("providerClass").isBlank()) {
+                    item.put("providerClass", info.provider.className)
+                    modified = true
+                }
+                if (item.optString("providerLabel").isBlank()) {
+                    runCatching { info.loadLabel(pm) }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                        item.put("providerLabel", it)
+                        modified = true
+                    }
+                }
+            }
+            if (modified) entry.put("value", arr.toString())
+        }
+    }
 
     /** Values omitted from a partial backup keep the destination's existing value. */
     fun importJson(context: Context, rawJson: String): ImportResult? = runCatching {
@@ -84,6 +124,7 @@ object BackupManager {
             LauncherSettings.load(context)
             HomeGridRepository.loadItems(context, "primary")
             HomeGridRepository.loadItems(context, "secondary")
+            com.pocketlauncher.data.games.GameLibraryRepository.importBackupPayload(context, root.optJSONObject("pocketHub"))
         } catch (e: Exception) {
             writePrefs(settingsPrefs, oldSettings)
             writePrefs(gridPrefs, oldGrid)
@@ -153,7 +194,19 @@ object BackupManager {
                         item.put("items", valid)
                         valid.length() > 0 || item.optString("smartCategory").isNotBlank()
                     }
-                    "widget" -> sameInstallation && AppWidgetManager.getInstance(context).getAppWidgetInfo(item.optInt("appWidgetId", -1)) != null
+                    "widget" -> {
+                        val liveValid = sameInstallation &&
+                            AppWidgetManager.getInstance(context).getAppWidgetInfo(item.optInt("appWidgetId", -1)) != null
+                        if (liveValid) {
+                            true
+                        } else if (item.optString("providerPackage").isNotBlank() && item.optString("providerClass").isNotBlank()) {
+                            // Keep a tappable placeholder so the user can re-link the widget on the target device.
+                            item.put("appWidgetId", AppWidgetManager.INVALID_APPWIDGET_ID)
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     "game_shortcut" -> item.optString("gameId").isNotBlank() && item.optString("systemId").isNotBlank()
                     "game_system_folder" -> item.optString("collectionKey").isNotBlank()
                     "hub_widget" -> HubWidgetType.fromName(item.optString("widgetType")) != null

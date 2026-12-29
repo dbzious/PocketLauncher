@@ -114,6 +114,7 @@ fun GameHubScreen(
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val scrapeProgress by GameScraper.progress.collectAsState()
+    val raScanProgress by com.pocketlauncher.data.games.RetroAchievementsService.scanProgress.collectAsState()
 
     LaunchedEffect(Unit) {
         GameLibraryRepository.loadCacheIfNeeded(context)
@@ -480,9 +481,28 @@ fun GameHubScreen(
         }
     }
 
+    fun triggerDualSwap() {
+        val target = if (screenKey == "secondary") "primary" else "secondary"
+        if (GameLibraryRepository.requestSwapToOpposite(
+                currentScreenKey = screenKey,
+                stepName = currentStep.name,
+                collectionKey = activeCollection.key,
+                gameId = filteredGames.getOrNull(safeGameIndex)?.id
+            )
+        ) {
+            LauncherSettings.setGameHubPreferredHostScreen(context, target)
+            if (prefs.hapticEnabled) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+    }
+
     SideEffect {
         if (isActivePage && gamepadDispatcher != null) {
             gamepadDispatcher.rawKeyHandler = { event ->
+                if (showTour) {
+                    com.pocketlauncher.ui.onboarding.TourDisplayState.onControllerKey?.invoke(event) ?: false
+                } else {
                 val modalOpen = modalGamepadStack.hasActiveModal || showTour || showHubSettings || optionsGameId != null || contextMenuTarget != null || searchOverlayOpen
                 val canHandleStart = !showTour && !showHubSettings && optionsGameId == null && contextMenuTarget == null && !searchOverlayOpen && !modalGamepadStack.hasActiveModal
                 val canHandleGameHoldA = isDualScreenActive && !showTour && !showHubSettings && optionsGameId == null && contextMenuTarget == null && !searchOverlayOpen &&
@@ -491,7 +511,17 @@ fun GameHubScreen(
                     (isDualScreenActive || !modalOpen) && event.keyCode == KeyEvent.KEYCODE_BUTTON_Y -> {
                         when (event.action) {
                             KeyEvent.ACTION_DOWN -> {
-                                if (event.repeatCount == 0) yDownInHubHolder[0] = true
+                                if (event.repeatCount == 0) {
+                                    yDownInHubHolder[0] = true
+                                    if (isDualScreenActive) {
+                                        triggerDualSwap()
+                                    } else {
+                                        LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
+                                        if (prefs.hapticEnabled) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        }
+                                    }
+                                }
                                 true
                             }
                             KeyEvent.ACTION_UP -> {
@@ -499,19 +529,6 @@ fun GameHubScreen(
                                     false
                                 } else {
                                     yDownInHubHolder[0] = false
-                                    if (isDualScreenActive) {
-                                        GameLibraryRepository.requestSwapToOpposite(
-                                            currentScreenKey = screenKey,
-                                            stepName = currentStep.name,
-                                            collectionKey = activeCollection.key,
-                                            gameId = filteredGames.getOrNull(safeGameIndex)?.id
-                                        )
-                                    } else {
-                                        LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
-                                        if (prefs.hapticEnabled) {
-                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        }
-                                    }
                                     true
                                 }
                             }
@@ -553,6 +570,18 @@ fun GameHubScreen(
                             }
                             else -> true
                         }
+                    }
+                    showHubSettings && !modalGamepadStack.hasActiveModal && event.keyCode == KeyEvent.KEYCODE_BUTTON_L2 -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            settingsActionHandler?.invoke(GamepadAction.FIRST_PAGE)
+                        }
+                        true
+                    }
+                    showHubSettings && !modalGamepadStack.hasActiveModal && event.keyCode == KeyEvent.KEYCODE_BUTTON_R2 -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            settingsActionHandler?.invoke(GamepadAction.LAST_PAGE)
+                        }
+                        true
                     }
                     !modalOpen && event.keyCode == KeyEvent.KEYCODE_BUTTON_L2 -> {
                         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -679,17 +708,16 @@ fun GameHubScreen(
                     }
                     else -> false
                 }
+                }
             }
 
             gamepadDispatcher.hints = modalGamepadStack.topHints ?: when {
-                showTour -> listOf(
-                    GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
-                    GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
-                    GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_back)
-                )
+                showTour -> emptyList()
                 showHubSettings -> listOf(
                     GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
                     GamepadHint(GamepadAction.PREV_PAGE, R.string.game_hub_settings_tab_hint),
+                    GamepadHint(GamepadAction.FIRST_PAGE, R.string.pocket_hub_jump_top_hint, buttonOverride = GamepadButton.L2),
+                    GamepadHint(GamepadAction.LAST_PAGE, R.string.pocket_hub_jump_bottom_hint, buttonOverride = GamepadButton.R2),
                     GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
                     GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
                 )
@@ -901,12 +929,7 @@ fun GameHubScreen(
                             }
                             GamepadAction.CONTEXT_MENU -> {
                                 if (isDualScreenActive) {
-                                    GameLibraryRepository.requestSwapToOpposite(
-                                        currentScreenKey = screenKey,
-                                        stepName = currentStep.name,
-                                        collectionKey = activeCollection.key,
-                                        gameId = filteredGames.getOrNull(safeGameIndex)?.id
-                                    )
+                                    triggerDualSwap()
                                 } else {
                                     LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
                                 }
@@ -1210,12 +1233,7 @@ fun GameHubScreen(
                             }
                             GamepadAction.CONTEXT_MENU -> {
                                 if (isDualScreenActive) {
-                                    GameLibraryRepository.requestSwapToOpposite(
-                                        currentScreenKey = screenKey,
-                                        stepName = currentStep.name,
-                                        collectionKey = activeCollection.key,
-                                        gameId = filteredGames.getOrNull(safeGameIndex)?.id
-                                    )
+                                    triggerDualSwap()
                                 } else {
                                     LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
                                 }
@@ -1304,6 +1322,16 @@ fun GameHubScreen(
         onDispose {
             GameLibraryRepository.setHubSettingsBlurFraction(screenKey, 0f)
             GameLibraryRepository.setHubModalDimFraction(screenKey, 0f)
+            GameLibraryRepository.setSingleScreenHeroBackdrop(screenKey, false, null)
+        }
+    }
+    val singleScreenHeroShouldShow = isActivePage && !isDualScreenActive && prefs.gameHubShowSingleScreenHero && (
+        (currentStep == GameHubStep.SYSTEMS && collections.isNotEmpty()) ||
+            (currentStep == GameHubStep.GAMES && filteredGames.isNotEmpty())
+        )
+    LaunchedEffect(singleScreenHeroShouldShow, screenKey) {
+        if (!singleScreenHeroShouldShow) {
+            GameLibraryRepository.setSingleScreenHeroBackdrop(screenKey, false, null)
         }
     }
     val hubSettingsBlurDp = (14f * effectiveHubBlurFrac).dp
@@ -1336,15 +1364,15 @@ fun GameHubScreen(
             ) {
                 // Keep GameHubSystemSelector mounted so its LazyGridState / LazyListState
                 // NEVER disposes or re-scrolls when returning from Step 2 (Games) to Step 1 (Systems).
-                BoxWithConstraints(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             alpha = (1f - gamesStepProgress).coerceIn(0f, 1f)
                         }
                 ) {
-                    val singleHeroHeight = (maxHeight * 0.28f).coerceIn(112.dp, 188.dp)
                     val canShowSysHero = !isDualScreenActive && collections.isNotEmpty()
+                    val isSysHeroActive = isActivePage && canShowSysHero && prefs.gameHubShowSingleScreenHero && currentStep == GameHubStep.SYSTEMS
                     GameHubSystemSelector(
                         collections = collections,
                         allGames = visibleGames,
@@ -1355,36 +1383,27 @@ fun GameHubScreen(
                         usingGamepad = gamepadDispatcher?.usingGamepad == true,
                         focusedHeaderAction = focusedSystemHeaderAction,
                         reorderingSystemKey = reorderingSystemKey,
+                        heroVisible = canShowSysHero && prefs.gameHubShowSingleScreenHero,
+                        onHeroBottomPxChanged = { bottomPx ->
+                            if (currentStep == GameHubStep.SYSTEMS) {
+                                GameLibraryRepository.setSingleScreenHeroBottomPx(screenKey, bottomPx)
+                            }
+                        },
+                        onHeroRevealFracChanged = { frac ->
+                            if (currentStep == GameHubStep.SYSTEMS) {
+                                GameLibraryRepository.setSingleScreenHeroRevealFrac(screenKey, frac)
+                            }
+                        },
                         heroContent = if (canShowSysHero) {
-                            {
-                                AnimatedVisibility(
-                                    visible = prefs.gameHubShowSingleScreenHero,
-                                    enter = if (animationsEnabled) {
-                                        expandVertically(
-                                            animationSpec = motionScheme.defaultSpatialSpec(),
-                                            expandFrom = Alignment.Top
-                                        ) + fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(
-                                            animationSpec = motionScheme.defaultSpatialSpec(),
-                                            initialScale = 0.94f
-                                        )
-                                    } else EnterTransition.None,
-                                    exit = if (animationsEnabled) {
-                                        shrinkVertically(
-                                            animationSpec = motionScheme.fastSpatialSpec(),
-                                            shrinkTowards = Alignment.Top
-                                        ) + fadeOut(motionScheme.fastEffectsSpec()) + scaleOut(
-                                            animationSpec = motionScheme.fastSpatialSpec(),
-                                            targetScale = 0.94f
-                                        )
-                                    } else ExitTransition.None
-                                ) {
-                                    PocketHubSingleScreenSystemHero(
-                                        collection = activeCollection,
-                                        gamesInCollection = filteredGames,
-                                        prefs = prefs,
-                                        modifier = Modifier.height(singleHeroHeight)
-                                    )
-                                }
+                            { _ ->
+                                PocketHubSingleScreenSystemHero(
+                                    collection = activeCollection,
+                                    gamesInCollection = filteredGames,
+                                    prefs = prefs,
+                                    screenKey = screenKey,
+                                    isHeroActive = isSysHeroActive,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         } else null,
                         bottomContentPadding = gamepadHintBottomInset,
@@ -1445,9 +1464,9 @@ fun GameHubScreen(
                     } else ExitTransition.None,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val singleGameHeroHeight = (maxHeight * 0.30f).coerceIn(118.dp, 198.dp)
+                    Box(modifier = Modifier.fillMaxSize()) {
                         val canShowGameHero = !isDualScreenActive && filteredGames.isNotEmpty()
+                        val isGameHeroActive = isActivePage && canShowGameHero && prefs.gameHubShowSingleScreenHero && currentStep == GameHubStep.GAMES
                         GameHubGameExplorer(
                             activeCollection = activeCollection,
                             games = filteredGames,
@@ -1461,36 +1480,28 @@ fun GameHubScreen(
                             isDualScreenActive = isDualScreenActive,
                             usingGamepad = gamepadDispatcher?.usingGamepad == true,
                             focusedHeaderAction = focusedGamesHeaderAction,
+                            heroVisible = canShowGameHero && prefs.gameHubShowSingleScreenHero,
+                            onHeroBottomPxChanged = { bottomPx ->
+                                if (currentStep == GameHubStep.GAMES) {
+                                    GameLibraryRepository.setSingleScreenHeroBottomPx(screenKey, bottomPx)
+                                }
+                            },
+                            onHeroRevealFracChanged = { frac ->
+                                if (currentStep == GameHubStep.GAMES) {
+                                    GameLibraryRepository.setSingleScreenHeroRevealFrac(screenKey, frac)
+                                }
+                            },
                             heroContent = if (canShowGameHero) {
-                                {
-                                    AnimatedVisibility(
-                                        visible = prefs.gameHubShowSingleScreenHero,
-                                        enter = if (animationsEnabled) {
-                                            expandVertically(
-                                                animationSpec = motionScheme.defaultSpatialSpec(),
-                                                expandFrom = Alignment.Top
-                                            ) + fadeIn(motionScheme.defaultEffectsSpec()) + scaleIn(
-                                                animationSpec = motionScheme.defaultSpatialSpec(),
-                                                initialScale = 0.94f
-                                            )
-                                        } else EnterTransition.None,
-                                        exit = if (animationsEnabled) {
-                                            shrinkVertically(
-                                                animationSpec = motionScheme.fastSpatialSpec(),
-                                                shrinkTowards = Alignment.Top
-                                            ) + fadeOut(motionScheme.fastEffectsSpec()) + scaleOut(
-                                                animationSpec = motionScheme.fastSpatialSpec(),
-                                                targetScale = 0.94f
-                                            )
-                                        } else ExitTransition.None
-                                    ) {
-                                        PocketHubSingleScreenGameHero(
-                                            game = filteredGames.getOrNull(safeGameIndex),
-                                            prefs = prefs,
-                                            onOpenInfo = { singleScreenInfoGame = it },
-                                            modifier = Modifier.height(singleGameHeroHeight)
-                                        )
-                                    }
+                                { isExpandedShowcase ->
+                                    PocketHubSingleScreenGameHero(
+                                        game = filteredGames.getOrNull(safeGameIndex),
+                                        prefs = prefs,
+                                        screenKey = screenKey,
+                                        isHeroActive = isGameHeroActive,
+                                        isExpandedShowcase = isExpandedShowcase,
+                                        onOpenInfo = { singleScreenInfoGame = it },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                             } else null,
                             rightStickY = gamepadDispatcher?.rightStickY ?: 0f,
@@ -1557,53 +1568,100 @@ fun GameHubScreen(
             }
 
             AnimatedVisibility(
-                visible = scrapeProgress?.active == true && !showHubSettings,
+                visible = (scrapeProgress?.active == true || raScanProgress?.active == true) && !showHubSettings,
                 enter = if (animationsEnabled) fadeIn(motionScheme.fastEffectsSpec()) else EnterTransition.None,
                 exit = if (animationsEnabled) fadeOut(motionScheme.fastEffectsSpec()) else ExitTransition.None,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 20.dp, vertical = 12.dp + gamepadHintBottomInset)
             ) {
-                val sp = scrapeProgress
-                if (sp != null) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                        shadowElevation = 6.dp,
-                        modifier = Modifier
-                            .widthIn(min = 220.dp, max = 380.dp)
-                            .clickable {
-                                initialSettingsSection = PocketHubSettingsSection.SCRAPER
-                                showHubSettings = true
-                            }
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                val sp = scrapeProgress?.takeIf { it.active }
+                val rp = raScanProgress?.takeIf { it.active }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (sp != null) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .widthIn(min = 220.dp, max = 380.dp)
+                                .clickable {
+                                    initialSettingsSection = PocketHubSettingsSection.SCRAPER
+                                    showHubSettings = true
+                                }
                         ) {
-                            Text(
-                                text = if (sp.total <= 1) {
-                                    stringResource(R.string.pocket_hub_scraping_single_status, sp.currentTitle)
-                                } else {
-                                    stringResource(R.string.settings_game_hub_scraping_progress, sp.completed + 1, sp.total, sp.currentTitle)
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (sp.total <= 1) {
-                                androidx.compose.material3.LinearWavyProgressIndicator(
-                                    wavelength = 32.dp,
-                                    amplitude = 0.55f,
-                                    waveSpeed = 8.dp,
-                                    modifier = Modifier.fillMaxWidth()
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = if (sp.total <= 1) {
+                                        stringResource(R.string.pocket_hub_scraping_single_status, sp.currentTitle)
+                                    } else {
+                                        stringResource(R.string.settings_game_hub_scraping_progress, sp.completed + 1, sp.total, sp.currentTitle)
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            } else {
+                                if (sp.total <= 1) {
+                                    androidx.compose.material3.LinearWavyProgressIndicator(
+                                        wavelength = 32.dp,
+                                        amplitude = 0.55f,
+                                        waveSpeed = 8.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    androidx.compose.material3.LinearWavyProgressIndicator(
+                                        progress = { (sp.completed.toFloat() / sp.total.toFloat()).coerceIn(0f, 1f) },
+                                        wavelength = 32.dp,
+                                        amplitude = { 0.55f },
+                                        waveSpeed = 8.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (rp != null) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .widthIn(min = 220.dp, max = 380.dp)
+                                .clickable {
+                                    initialSettingsSection = PocketHubSettingsSection.RETROACHIEVEMENTS
+                                    showHubSettings = true
+                                }
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.pocket_hub_ra_scan_progress,
+                                        rp.completed,
+                                        rp.total.coerceAtLeast(1),
+                                        rp.currentTitle,
+                                        rp.matchedCount
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 androidx.compose.material3.LinearWavyProgressIndicator(
-                                    progress = { (sp.completed.toFloat() / sp.total.toFloat()).coerceIn(0f, 1f) },
+                                    progress = { if (rp.total > 0) (rp.completed.toFloat() / rp.total.toFloat()).coerceIn(0f, 1f) else 0f },
                                     wavelength = 32.dp,
                                     amplitude = { 0.55f },
                                     waveSpeed = 8.dp,
@@ -1711,6 +1769,7 @@ fun GameHubScreen(
     if (showTour) {
         GameHubWelcomeTour(
             prefs = prefs,
+            screenKey = screenKey,
             isDualScreenActive = isDualScreenActive,
             onFinish = {
                 showTour = false

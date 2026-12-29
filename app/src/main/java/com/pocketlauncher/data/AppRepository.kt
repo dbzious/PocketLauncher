@@ -34,16 +34,111 @@ object AppRepository {
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
     private val loadMutex = Mutex()
 
+    private val frontendOrToolPackages = setOf(
+        "com.digdroid.alman.dig",
+        "net.xdevelop.arcbrowser",
+        "com.magneticchen.daijishou",
+        "com.unbroken.launchbox"
+    )
+
     private val frontendOrToolKeywords = listOf(
-        "es-de", "daijisho", "pegasus", "beacon", "launchbox", "resetcollection"
+        "es-de", "esde", "emulationstation", "daijisho", "pegasus", "beacon",
+        "launchbox", "resetcollection", "arcbrowser", "arc browser", "trinketos",
+        "obtainium"
+    )
+
+    private val emulatorExactPackages = setOf(
+        "com.xiaoji.egggame",           // GameHub / GameSir GameFusion
+        "com.virtualapplications.play", // Play! (PS2)
+        "com.fastemulator.gba",
+        "com.fastemulator.gbafree",
+        "com.fastemulator.gbc",
+        "com.fastemulator.gbcfree",
+        "com.epsxe.epsxe",
+        "com.emulator.fpse",
+        "com.emulator.fpse64",
+        "com.dsemu.drastic",
+        "com.f1soft.mame4droid",
+        "com.seleuco.mame4droid",
+        "com.seleuco.mame4all",
+        "io.recompiled.redream",
+        "com.flycast.emulator",
+        "dev.eden.eden_emulator",
+        "org.sudachi.sudachi_emu",
+        "org.citron.citron_emu",
+        "org.yuzu.yuzu_emu",
+        "org.suyu.suyu_emu",
+        "org.uzuy.uzuy_emu",
+        "org.ryujinx.android",
+        "info.cemu.cemu",
+        "info.cemu.cemu.debug",
+        "org.vita3k.emulator",
+        "org.scummvm.scummvm",
+        "com.winlator",
+        "com.winlator.cmod",
+        "com.micewine.emu",
+        "ru.playsoftware.j2meloader",
+        "cyou.joiplay.joiplay",
+        "org.easyrpg.player",
+        "bruenor.magicbox",
+        "bruenor.magicbox.free",
+        "com.fishstix.dosbox",
+        "com.skyemu.skyemu",
+        "com.linkboy.emulator",
+        "com.swordfish.lemuroid",
+        "com.aenu.aps3e",
+        "net.rpcsx"
+    )
+
+    private val emulatorPackagePrefixes = listOf(
+        "com.explusalpha.",             // NES.emu, Snes9x EX+, MD.emu, GBA.emu, PCE.emu, NEO.emu, etc.
+        "com.johnemulators.",           // John GBA / GBC / NES / SNES / NESS
+        "com.nostalgiaemulators.",      // Nostalgia.NES / GB / GBA / SNES
+        "it.dbtecno.pizzaboy",          // Pizza Boy A / C / Pro
+        "org.mupen64plusae.",           // M64Plus FZ
+        "org.dolphinemu.",              // Dolphin / MMJR / MMJR2
+        "org.ppsspp.",                  // PPSSPP / Gold
+        "me.magnum.melon",              // melonDS / MelonDualDS
+        "org.devmiyax.yabasanshioro",   // Yaba Sanshiro / 2
+        "com.retroarch",                // RetroArch / 64 / 32
+        "io.github.rfandango.azahar",   // Azahar
+        "org.azahar_emu.",              // Azahar
+        "io.github.lime3ds.",           // Lime3DS
+        "org.citra.",                   // Citra
+        "io.github.borked3ds.",         // Borked3DS
+        "io.github.mandarine3ds.",      // Mandarine
+        "com.armsx2",                   // ARMSX2
+        "come.nanodata.armsx2",         // ARMSX2
+        "xyz.aethersx2.",               // AetherSX2 / NetherSX2
+        "com.github.stenzek.duckstation",
+        "org.vita3k.",                  // Vita3K forks
+        "com.winlator",                 // Winlator forks (glibc, frost, cmod, bionic)
+        "dev.eden.",                    // Eden forks
+        "org.citron.",                  // Citron forks
+        "org.sudachi.",                 // Sudachi forks
+        "org.ryujinx.",                 // Ryujinx / KenjiNX forks
+        "com.kenjinx.",
+        "skyline.emu",
+        "org.stratoemu."
     )
 
     private val emulatorKeywords = listOf(
-        "retroarch", "dolphin", "ppsspp", "citra", "lime3ds", "azahar",
-        "duckstation", "nethersx2", "aethersx2", "armsx2", "yuzu", "sudachi",
-        "ryujinx", "melonds", "drastic", "cemu", "winlator", "mupen",
-        "redream", "flycast", "vita3k", "rpcs3", "scummvm", "lemuroid",
-        "citron", "eden", "pcsx2", "snes9x", "myboy", "pizza", "droiddeck"
+        "retroarch", "dolphin", "ppsspp", "citra", "lime3ds", "azahar", "borked3ds",
+        "mandarine3ds", "duckstation", "epsxe", "fpse", "nethersx2", "aethersx2",
+        "armsx2", "pcsx2", "damonps2", "yuzu", "sudachi", "citron", "suyu", "uzuy",
+        "torzu", "ryujinx", "kenjinx", "stratoemu", "melonds", "melondualds", "drastic",
+        "desmume", "cemu", "winlator", "micewine", "mobox", "exagear", "horizonemu",
+        "mupen", "m64plus", "redream", "flycast", "reicast", "yabasanshiro", "yaba sanshiro",
+        "yabause", "vita3k", "rpcs3", "rpcsx", "aps3e", "scummvm", "dosbox", "magicbox",
+        "lemuroid", "snes9x", "myboy", "my boy", "myoldboy", "my oldboy", "pizzaboy",
+        "pizza boy", "skyemu", "linkboy", "mame4droid", "classicboy", "superretro16",
+        "johngba", "johngbc", "johnnes", "johnsnes", "j2meloader", "j2me loader",
+        "joiplay", "easyrpg", "droiddeck", "gamefusion", "emu64xl", "fake-08", "fake08",
+        "emulator", "emulador"
+    )
+
+    private val emulatorExactLabels = setOf(
+        "eden", "play!", "gamehub", "gamehub lite", "skyline", "strato", "mgba", "bsnes", "sameboy"
     )
 
     private val internetKeywords = listOf(
@@ -113,7 +208,7 @@ object AppRepository {
         }
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val displayActivities = ConcurrentHashMap<Int, WeakReference<ComponentActivity>>()
     private val lastLaunchedPackageByDisplay = ConcurrentHashMap<Int, String>()
     private val pendingLaunchRetries = mutableMapOf<Int, Runnable>()
@@ -133,6 +228,7 @@ object AppRepository {
             }
             app.copy(category = resolvedCategory)
         }
+        com.pocketlauncher.data.games.GameLibraryRepository.refreshAndroidGamesFromAppCategories(context)
     }
 
     fun getLastLaunchedPackage(displayId: Int): String? = lastLaunchedPackageByDisplay[displayId]
@@ -245,18 +341,51 @@ object AppRepository {
         }
     }
 
+    internal fun isKnownEmulator(packageName: String, label: String): Boolean {
+        val lowerPkg = packageName.lowercase()
+        val lowerLabel = label.trim().lowercase()
+        if (lowerPkg in emulatorExactPackages) return true
+        if (emulatorPackagePrefixes.any { lowerPkg.startsWith(it) }) return true
+        if (lowerPkg.endsWith(".emu") || lowerPkg.contains(".emu.") || lowerPkg.contains("_emu")) return true
+        if (lowerLabel.endsWith(".emu") || lowerLabel in emulatorExactLabels) return true
+        if (emulatorKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }) return true
+        if (com.pocketlauncher.data.games.EmulatorCatalog.definitions.any { def ->
+                def.packageNames.any { it.equals(packageName, ignoreCase = true) }
+            }
+        ) return true
+        if (LauncherSettings.prefs.value.gameHubCustomEmulators.any {
+                it.packageName.equals(packageName, ignoreCase = true)
+            }
+        ) return true
+        return false
+    }
+
     private fun classifyApp(
         packageName: String,
         label: String,
         appInfo: ApplicationInfo
+    ): AppCategory = classifyAppFields(
+        packageName = packageName,
+        label = label,
+        appCategory = appInfo.category,
+        isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+    )
+
+    internal fun classifyAppFields(
+        packageName: String,
+        label: String,
+        appCategory: Int,
+        isSystem: Boolean
     ): AppCategory {
         val lowerPkg = packageName.lowercase()
         val lowerLabel = label.lowercase()
 
-        if (frontendOrToolKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }) {
+        if (lowerPkg in frontendOrToolPackages ||
+            frontendOrToolKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }
+        ) {
             return AppCategory.TOOLS
         }
-        if (emulatorKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }) {
+        if (isKnownEmulator(packageName, label)) {
             return AppCategory.EMULATORS
         }
         if (internetKeywords.any { lowerPkg.contains(it) || lowerLabel.contains(it) }) {
@@ -266,7 +395,7 @@ object AppRepository {
             return AppCategory.MEDIA
         }
 
-        return when (appInfo.category) {
+        return when (appCategory) {
             ApplicationInfo.CATEGORY_GAME -> AppCategory.GAMES
             ApplicationInfo.CATEGORY_AUDIO,
             ApplicationInfo.CATEGORY_VIDEO,
@@ -275,10 +404,7 @@ object AppRepository {
             ApplicationInfo.CATEGORY_NEWS -> AppCategory.INTERNET
             ApplicationInfo.CATEGORY_PRODUCTIVITY,
             ApplicationInfo.CATEGORY_MAPS -> AppCategory.TOOLS
-            else -> {
-                val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                if (isSystem) AppCategory.SYSTEM else AppCategory.TOOLS
-            }
+            else -> if (isSystem) AppCategory.SYSTEM else AppCategory.TOOLS
         }
     }
 

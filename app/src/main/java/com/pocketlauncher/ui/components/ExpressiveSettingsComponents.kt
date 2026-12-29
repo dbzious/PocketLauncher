@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,7 +68,8 @@ fun <T> ExpressiveSegmentedControl(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    disabledOptions: Set<T> = emptySet()
 ) {
     val colors = MaterialTheme.colorScheme
     val animEnabled = LocalAnimationsEnabled.current
@@ -80,7 +83,8 @@ fun <T> ExpressiveSegmentedControl(
         total: Int,
         chipModifier: Modifier
     ) {
-        val isSelected = option == selected
+        val isDisabled = option in disabledOptions
+        val isSelected = option == selected && !isDisabled
         val outerR = 20.dp
         val innerR = 6.dp
         val startCorner by animateDpAsState(
@@ -104,27 +108,39 @@ fun <T> ExpressiveSegmentedControl(
             color = if (isSelected) colors.secondaryContainer else colors.surfaceContainerHigh,
             border = if (isSelected) BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)) else null,
             modifier = chipModifier
+                .alpha(if (isDisabled) 0.42f else 1f)
                 .clip(shape)
-                .clickable { onSelect(option) }
+                .clickable(enabled = !isDisabled) { onSelect(option) }
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
             ) {
-                AnimatedVisibility(
-                    visible = isSelected,
-                    enter = if (animEnabled) fadeIn() + expandHorizontally() else EnterTransition.None,
-                    exit = if (animEnabled) fadeOut() + shrinkHorizontally() else ExitTransition.None
-                ) {
+                if (isDisabled) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = Icons.Rounded.Lock,
                         contentDescription = null,
-                        tint = colors.onSecondaryContainer,
+                        tint = colors.onSurfaceVariant,
                         modifier = Modifier
                             .padding(end = 5.dp)
-                            .size(15.dp)
+                            .size(13.dp)
                     )
+                } else {
+                    AnimatedVisibility(
+                        visible = isSelected,
+                        enter = if (animEnabled) fadeIn() + expandHorizontally() else EnterTransition.None,
+                        exit = if (animEnabled) fadeOut() + shrinkHorizontally() else ExitTransition.None
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = colors.onSecondaryContainer,
+                            modifier = Modifier
+                                .padding(end = 5.dp)
+                                .size(15.dp)
+                        )
+                    }
                 }
                 Text(
                     text = label,

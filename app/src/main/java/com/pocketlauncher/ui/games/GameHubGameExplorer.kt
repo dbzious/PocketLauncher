@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
@@ -91,6 +92,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -126,7 +129,10 @@ internal fun GameHubGameExplorer(
     isDualScreenActive: Boolean,
     usingGamepad: Boolean,
     focusedHeaderAction: GamesHeaderAction? = null,
-    heroContent: (@Composable () -> Unit)? = null,
+    heroContent: (@Composable (isExpandedShowcase: Boolean) -> Unit)? = null,
+    heroVisible: Boolean = false,
+    onHeroBottomPxChanged: (Float) -> Unit = {},
+    onHeroRevealFracChanged: (Float) -> Unit = {},
     rightStickY: Float = 0f,
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     canSwitchPrev: Boolean,
@@ -231,15 +237,23 @@ internal fun GameHubGameExplorer(
             } else null
         }
     }
-    val hasBackdrop = prefs.gameHubUseLauncherWallpaper || !explorerBgUri.isNullOrBlank()
-    val usesWindowThemeBg = prefs.gameHubUseLauncherWallpaper || (hasBackdrop && !isBlurredGameArt)
+    val hasBackdrop = prefs.gameHubUseLauncherWallpaper || prefs.gameHubUseGameArtBackdrop || !explorerBgUri.isNullOrBlank()
+    val usesWindowThemeBg = prefs.gameHubUseLauncherWallpaper || prefs.gameHubUseGameArtBackdrop || (hasBackdrop && !isBlurredGameArt)
+    val sheetBgColor = when {
+        prefs.gameHubAmoledSurface -> androidx.compose.ui.graphics.Color.Black
+        hasBackdrop -> colors.surface.copy(alpha = 0.16f)
+        else -> surfaceBg
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(if (usesWindowThemeBg) androidx.compose.ui.graphics.Color.Transparent else surfaceBg)
+            .background(if (usesWindowThemeBg || heroContent != null) androidx.compose.ui.graphics.Color.Transparent else surfaceBg)
     ) {
-        if (hasBackdrop && isBlurredGameArt) {
-            val blurDp = if (prefs.gameHubBackdropBlurDp > 0) prefs.gameHubBackdropBlurDp else 10
+        if (hasBackdrop && isBlurredGameArt && !prefs.gameHubUseGameArtBackdrop && !(heroContent != null && heroVisible)) {
+            val blurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
+                prefs.gameHubBackdropBlur,
+                androidx.compose.ui.platform.LocalDensity.current.density
+            )
             RemoteOrLocalImage(
                 uriString = explorerBgUri,
                 contentDescription = null,
@@ -247,25 +261,31 @@ internal fun GameHubGameExplorer(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(blurDp.dp)
+                    .then(if (blurDp > 0.2f) Modifier.blur(blurDp.dp) else Modifier)
             )
-            val dim = prefs.gameHubBackdropDim.coerceIn(0.15f, 0.85f)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(
-                                surfaceBg.copy(alpha = (dim * 0.50f).coerceIn(0.15f, 0.65f)),
-                                surfaceBg.copy(alpha = (dim * 0.78f).coerceIn(0.28f, 0.82f))
-                            )
-                        )
-                    )
-            )
+            val dim = prefs.gameHubBackdropDim.coerceIn(0f, 1f)
+            if (dim > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = dim))
+                )
+            }
         }
-    Column(
-        modifier = Modifier.fillMaxSize()
-    ) {
+    PocketHubHeroSheetContainer(
+        heroSupported = heroContent != null,
+        heroVisible = heroVisible,
+        defaultHeroHeightFraction = 0.30f,
+        minHeroHeight = 118.dp,
+        maxHeroHeight = 198.dp,
+        sheetBgColor = sheetBgColor,
+        transparentSheetWhenFlat = usesWindowThemeBg,
+        bottomInset = bottomContentPadding,
+        hapticEnabled = prefs.hapticEnabled,
+        onSheetTopInWindowChanged = onHeroBottomPxChanged,
+        onRevealFractionChanged = onHeroRevealFracChanged,
+        heroContent = heroContent,
+        headerContent = {
         // Slim compact header bar
         val backFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.BACK
         val prevFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.PREV_COLLECTION
@@ -505,8 +525,8 @@ internal fun GameHubGameExplorer(
                 )
             }
         }
-
-        heroContent?.invoke()
+        },
+        bodyContent = {
 
         // Main Split Explorer
         if (games.isEmpty()) {
@@ -596,7 +616,7 @@ internal fun GameHubGameExplorer(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp + bottomContentPadding)
             ) {
                 val panelCorner = when (prefs.gameHubCornerRadius) {
                     "SOFT" -> 12.dp
@@ -742,7 +762,8 @@ internal fun GameHubGameExplorer(
                 }
             }
         }
-    }
+        }
+    )
 
     // Floating Alphabet Jump HUD (purely visual, never intercepts touch/gamepad)
     var showAlphaHud by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -1304,16 +1325,16 @@ private fun GameInspectorPane(
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
-                            FilledTonalIconButton(
-                                onClick = onScrape,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudDownload,
-                                    contentDescription = stringResource(R.string.game_hub_scrape_game),
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = onScrape,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = stringResource(R.string.game_hub_scrape_game),
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                         FilledTonalIconButton(
                             onClick = onDetails,

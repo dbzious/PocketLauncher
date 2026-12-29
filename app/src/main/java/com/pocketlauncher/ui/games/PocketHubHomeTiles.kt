@@ -27,17 +27,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -680,6 +686,9 @@ fun HomeSystemFolderPopup(
     val colors = MaterialTheme.colorScheme
     val animationsEnabled = LocalAnimationsEnabled.current
     val prefs by LauncherSettings.prefs.collectAsState()
+    val folderStyle = prefs.forScreen(screenKey == "secondary").folderStyle
+    val isImmersive = folderStyle == com.pocketlauncher.data.FolderStyle.IMMERSIVE
+    val isPhoneMode = prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE
     val libraryState by GameLibraryRepository.state.collectAsState()
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
@@ -701,7 +710,7 @@ fun HomeSystemFolderPopup(
     var entered by remember { mutableStateOf(!animationsEnabled) }
     LaunchedEffect(Unit) { entered = true }
     val scale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.92f,
+        targetValue = if (entered) 1f else if (isImmersive) 0.84f else 0.92f,
         animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
         label = "sysFolderPopupScale"
     )
@@ -711,268 +720,343 @@ fun HomeSystemFolderPopup(
         label = "sysFolderPopupAlpha"
     )
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 100.dp.toPx() }
+    val dismissThresholdPx = with(density) { (if (isImmersive) 88.dp else 100.dp).toPx() }
     val pullOffset = remember { Animatable(0f) }
     val gridState = rememberLazyGridState()
     BackHandler(enabled = true, onBack = onDismiss)
+
+    val pullDragModifier = Modifier.pointerInput(Unit) {
+        detectVerticalDragGestures(
+            onDragEnd = {
+                if (pullOffset.value > dismissThresholdPx) {
+                    onDismiss()
+                } else {
+                    scope.launch {
+                        if (animationsEnabled) pullOffset.animateTo(0f)
+                        else pullOffset.snapTo(0f)
+                    }
+                }
+            },
+            onDragCancel = {
+                scope.launch {
+                    if (animationsEnabled) pullOffset.animateTo(0f)
+                    else pullOffset.snapTo(0f)
+                }
+            },
+            onVerticalDrag = { change, dragAmount ->
+                change.consume()
+                scope.launch {
+                    pullOffset.snapTo((pullOffset.value + dragAmount).coerceAtLeast(0f))
+                }
+            }
+        )
+    }
+
+    val gamesGridContent: @Composable (androidx.compose.ui.unit.Dp, Boolean) -> Unit = { maxGridHeight, onGlass ->
+        if (games.isEmpty()) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.game_hub_empty_filter_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (onGlass) Color.White.copy(alpha = 0.85f) else colors.onSurfaceVariant
+                )
+            }
+        } else {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxGridHeight)
+            ) {
+                val cols = (maxWidth.value / if (onGlass) 104f else 96f).toInt().coerceIn(3, if (onGlass) 6 else 5)
+                var focusedIdx by remember(games.size) { mutableIntStateOf(0) }
+                val focusReq = remember { FocusRequester() }
+                LaunchedEffect(Unit) { runCatching { focusReq.requestFocus() } }
+                LaunchedEffect(focusedIdx, games.size) {
+                    if (games.isNotEmpty()) {
+                        val safeIdx = focusedIdx.coerceIn(0, games.lastIndex)
+                        if (safeIdx != focusedIdx) focusedIdx = safeIdx
+                        runCatching { gridState.animateScrollToItem(safeIdx) }
+                    }
+                }
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    state = gridState,
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (onGlass) 14.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (onGlass) 14.dp else 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalFade(gridState, topOnly = true)
+                        .focusRequester(focusReq)
+                        .onPreviewKeyEvent { keyEvent ->
+                            val native = keyEvent.nativeKeyEvent
+                            if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                            if (games.isEmpty()) return@onPreviewKeyEvent false
+                            when (native.keyCode) {
+                                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    focusedIdx = GameHubNavigation.moveGridIndex(focusedIdx, games.size, cols, 0, -1)
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    focusedIdx = GameHubNavigation.moveGridIndex(focusedIdx, games.size, cols, 0, 1)
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                                    focusedIdx = GameHubNavigation.moveGridIndex(focusedIdx, games.size, cols, -1, 0)
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                    focusedIdx = GameHubNavigation.moveGridIndex(focusedIdx, games.size, cols, 1, 0)
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_BUTTON_A,
+                                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                                android.view.KeyEvent.KEYCODE_ENTER -> {
+                                    games.getOrNull(focusedIdx)?.let { g ->
+                                        onDismiss()
+                                        launchPocketHubGameFromHome(context, g, screenKey, scope)
+                                    }
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_BUTTON_START,
+                                android.view.KeyEvent.KEYCODE_BUTTON_X,
+                                android.view.KeyEvent.KEYCODE_MENU -> {
+                                    games.getOrNull(focusedIdx)?.let { g -> onOpenGameMenu(g) }
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_BUTTON_B,
+                                android.view.KeyEvent.KEYCODE_BACK -> {
+                                    onDismiss()
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        .focusable()
+                ) {
+                    itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
+                        val artUri = game.coverUri ?: game.screenshotUri ?: game.fanartUri
+                        val isFocused = !isPhoneMode && idx == focusedIdx
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .then(
+                                    if (isFocused) Modifier
+                                        .background(colors.primaryContainer.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+                                        .border(2.dp, colors.primary, RoundedCornerShape(14.dp))
+                                    else Modifier
+                                )
+                                .combinedClickable(
+                                    onClick = {
+                                        focusedIdx = idx
+                                        onDismiss()
+                                        launchPocketHubGameFromHome(context, game, screenKey, scope)
+                                    },
+                                    onLongClick = {
+                                        focusedIdx = idx
+                                        onOpenGameMenu(game)
+                                    }
+                                )
+                                .padding(4.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = colors.surfaceContainerHighest,
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.85f)
+                            ) {
+                                GameArtImage(
+                                    game = game,
+                                    preferredUri = artUri,
+                                    maxDimension = 256,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Text(
+                                text = game.cleanTitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    isFocused && !onGlass -> colors.primary
+                                    isFocused && onGlass -> Color.White
+                                    onGlass -> Color.White.copy(alpha = 0.94f)
+                                    else -> colors.onSurface
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val scrimAlpha = if (isImmersive) 0f else {
+        0.52f * alpha * (1f - (pullOffset.value / (dismissThresholdPx * 2.5f)).coerceIn(0f, 0.7f))
+    }
+    val systemFolderInsets = if (prefs.forScreen(screenKey == "secondary").immersiveMode) {
+        WindowInsets.safeDrawing
+    } else {
+        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+    }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
             .zIndex(70f)
-            .background(Color.Black.copy(alpha = 0.52f * alpha * (1f - (pullOffset.value / (dismissThresholdPx * 2.5f)).coerceIn(0f, 0.7f))))
+            .then(if (scrimAlpha > 0f) Modifier.background(Color.Black.copy(alpha = scrimAlpha)) else Modifier)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onDismiss
             )
-            .padding(20.dp)
+            .then(if (isImmersive) Modifier.windowInsetsPadding(systemFolderInsets) else Modifier)
+            .padding(if (isImmersive) 16.dp else 20.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = colors.surfaceContainerHigh.copy(alpha = 0.96f),
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-            shadowElevation = 14.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 460.dp)
-                .heightIn(max = 440.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    this.alpha = alpha
-                    translationY = pullOffset.value
-                }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        if (isImmersive) {
+            BoxWithConstraints(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
             ) {
+                val maxPanelGridHeight = (maxHeight - 120.dp).coerceIn(180.dp, 540.dp)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures(
-                                onDragEnd = {
-                                    if (pullOffset.value > dismissThresholdPx) {
-                                        onDismiss()
-                                    } else {
-                                        scope.launch {
-                                            if (animationsEnabled) pullOffset.animateTo(0f)
-                                            else pullOffset.snapTo(0f)
-                                        }
-                                    }
-                                },
-                                onDragCancel = {
-                                    scope.launch {
-                                        if (animationsEnabled) pullOffset.animateTo(0f)
-                                        else pullOffset.snapTo(0f)
-                                    }
-                                },
-                                onVerticalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    scope.launch {
-                                        pullOffset.snapTo((pullOffset.value + dragAmount).coerceAtLeast(0f))
-                                    }
-                                }
-                            )
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            this.alpha = alpha
+                            translationY = pullOffset.value
                         }
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(34.dp)
-                            .height(4.dp)
-                            .clip(CircleShape)
-                            .background(colors.onSurfaceVariant.copy(alpha = 0.45f))
-                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = pullDragModifier.padding(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         (collection as? GameHubCollection.System)?.system?.let { sys ->
                             GameSystemBadgeMini(system = sys, size = 30.dp, highlighted = true)
                         }
                         Text(
                             text = collection.label(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.onSurface,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 26.sp,
+                                shadow = androidx.compose.ui.graphics.Shadow(
+                                    color = Color.Black.copy(alpha = 0.35f),
+                                    offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+                                    blurRadius = 6f
+                                )
+                            ),
+                            fontWeight = FontWeight.Normal,
+                            color = Color.White,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = games.size.toString(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant
-                        )
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.action_close),
-                                tint = colors.onSurface,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.88f)
+                            .widthIn(max = 640.dp)
+                    ) {
+                        gamesGridContent(maxPanelGridHeight, true)
                     }
                 }
-
-                if (games.isEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(120.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.game_hub_empty_filter_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant
-                        )
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = colors.surfaceContainerHigh.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                shadowElevation = 14.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp)
+                    .heightIn(max = 440.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                        translationY = pullOffset.value
                     }
-                } else {
-                    BoxWithConstraints(
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 350.dp)
+                            .then(pullDragModifier)
                     ) {
-                        val cols = (maxWidth.value / 96f).toInt().coerceIn(3, 5)
-                        var focusedIdx by remember(games.size) { mutableIntStateOf(0) }
-                        val focusReq = remember { FocusRequester() }
-                        LaunchedEffect(Unit) { runCatching { focusReq.requestFocus() } }
-                        LaunchedEffect(focusedIdx, games.size) {
-                            if (games.isNotEmpty()) {
-                                val safeIdx = focusedIdx.coerceIn(0, games.lastIndex)
-                                if (safeIdx != focusedIdx) focusedIdx = safeIdx
-                                runCatching { gridState.animateScrollToItem(safeIdx) }
-                            }
-                        }
-
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(cols),
-                            state = gridState,
-                            contentPadding = PaddingValues(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalFade(gridState, topOnly = true)
-                                .focusRequester(focusReq)
-                                .onPreviewKeyEvent { keyEvent ->
-                                    val native = keyEvent.nativeKeyEvent
-                                    if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                                    if (games.isEmpty()) return@onPreviewKeyEvent false
-                                    when (native.keyCode) {
-                                        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                            focusedIdx = GameHubNavigation.moveGridIndex(focusedIdx, games.size, cols, 0, -1)
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                            focusedIdx = GameHubNavigation.moveGridIndex(focusedIdx, games.size, cols, 0, 1)
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_DPAD_UP -> {
-                                            focusedIdx = GameHubNavigation.moveGridIndex(focusedIdx, games.size, cols, -1, 0)
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                            focusedIdx = GameHubNavigation.moveGridIndex(focusedIdx, games.size, cols, 1, 0)
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_BUTTON_A,
-                                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                                        android.view.KeyEvent.KEYCODE_ENTER -> {
-                                            games.getOrNull(focusedIdx)?.let { g ->
-                                                onDismiss()
-                                                launchPocketHubGameFromHome(context, g, screenKey, scope)
-                                            }
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_BUTTON_START,
-                                        android.view.KeyEvent.KEYCODE_BUTTON_X,
-                                        android.view.KeyEvent.KEYCODE_MENU -> {
-                                            games.getOrNull(focusedIdx)?.let { g -> onOpenGameMenu(g) }
-                                            true
-                                        }
-                                        android.view.KeyEvent.KEYCODE_BUTTON_B,
-                                        android.view.KeyEvent.KEYCODE_BACK -> {
-                                            onDismiss()
-                                            true
-                                        }
-                                        else -> false
-                                    }
-                                }
-                                .focusable()
+                                .width(34.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(colors.onSurfaceVariant.copy(alpha = 0.45f))
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
-                                val artUri = game.coverUri ?: game.screenshotUri ?: game.fanartUri
-                                val isFocused = idx == focusedIdx
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .then(
-                                            if (isFocused) Modifier
-                                                .background(colors.primaryContainer.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
-                                                .border(2.dp, colors.primary, RoundedCornerShape(14.dp))
-                                            else Modifier
-                                        )
-                                        .combinedClickable(
-                                            onClick = {
-                                                focusedIdx = idx
-                                                onDismiss()
-                                                launchPocketHubGameFromHome(context, game, screenKey, scope)
-                                            },
-                                            onLongClick = {
-                                                focusedIdx = idx
-                                                onOpenGameMenu(game)
-                                            }
-                                        )
-                                        .padding(4.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = colors.surfaceContainerHighest,
-                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(0.85f)
-                                    ) {
-                                        GameArtImage(
-                                            game = game,
-                                            preferredUri = artUri,
-                                            maxDimension = 256,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                    Text(
-                                        text = game.cleanTitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isFocused) colors.primary else colors.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
-                                        lineHeight = 13.sp
-                                    )
-                                }
+                            (collection as? GameHubCollection.System)?.system?.let { sys ->
+                                GameSystemBadgeMini(system = sys, size = 30.dp, highlighted = true)
+                            }
+                            Text(
+                                text = collection.label(),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = games.size.toString(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant
+                            )
+                            IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.action_close),
+                                    tint = colors.onSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
+
+                    gamesGridContent(350.dp, false)
                 }
             }
         }

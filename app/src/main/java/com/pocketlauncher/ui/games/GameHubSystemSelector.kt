@@ -152,7 +152,10 @@ internal fun GameHubSystemSelector(
     usingGamepad: Boolean,
     focusedHeaderAction: SystemHeaderAction? = null,
     reorderingSystemKey: String? = null,
-    heroContent: (@Composable () -> Unit)? = null,
+    heroContent: (@Composable (isExpandedShowcase: Boolean) -> Unit)? = null,
+    heroVisible: Boolean = false,
+    onHeroBottomPxChanged: (Float) -> Unit = {},
+    onHeroRevealFracChanged: (Float) -> Unit = {},
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     carouselState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
@@ -333,17 +336,35 @@ internal fun GameHubSystemSelector(
             !themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, key).isNullOrBlank()
         }
     }
+    val sheetBgColor = when {
+        prefs.gameHubAmoledSurface -> androidx.compose.ui.graphics.Color.Black
+        hasWindowThemeBg -> colors.surface.copy(alpha = 0.16f)
+        else -> surfaceBg
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 selectorRootOrigin = coords.positionInWindow()
             }
-            .background(if (hasWindowThemeBg) androidx.compose.ui.graphics.Color.Transparent else surfaceBg)
+            .background(if (hasWindowThemeBg || heroContent != null) androidx.compose.ui.graphics.Color.Transparent else surfaceBg)
     ) {
-    Column(
-        modifier = Modifier.fillMaxSize()
-    ) {
+    PocketHubHeroSheetContainer(
+        heroSupported = heroContent != null,
+        heroVisible = heroVisible,
+        defaultHeroHeightFraction = 0.28f,
+        minHeroHeight = 112.dp,
+        maxHeroHeight = 188.dp,
+        sheetBgColor = sheetBgColor,
+        transparentSheetWhenFlat = hasWindowThemeBg,
+        bottomInset = bottomContentPadding,
+        hapticEnabled = prefs.hapticEnabled,
+        heroBlurDp = if (contextBlurRadius > 0.1f) contextBlurRadius.dp else 0.dp,
+        headerBlurDp = if (contextBlurRadius > 0.1f) contextBlurRadius.dp else 0.dp,
+        onSheetTopInWindowChanged = onHeroBottomPxChanged,
+        onRevealFractionChanged = onHeroRevealFracChanged,
+        heroContent = heroContent,
+        headerContent = {
         // Slim header bar with Fredoka brand title and squircle action buttons
         val fredoka = remember {
             FontFamily(
@@ -357,7 +378,6 @@ internal fun GameHubSystemSelector(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (contextBlurRadius > 0.1f) Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -456,16 +476,8 @@ internal fun GameHubSystemSelector(
                 )
             }
         }
-
-        if (heroContent != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (contextBlurRadius > 0.1f) Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded) else Modifier)
-            ) {
-                heroContent()
-            }
-        }
+        },
+        bodyContent = {
 
         if (allGames.isEmpty() && collections.none { it is GameHubCollection.System }) {
             Box(
@@ -555,7 +567,7 @@ internal fun GameHubSystemSelector(
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
                                     backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                                    backdropBlur = prefs.gameHubBackdropBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -766,7 +778,7 @@ internal fun GameHubSystemSelector(
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
                                     backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                                    backdropBlur = prefs.gameHubBackdropBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -1027,7 +1039,7 @@ internal fun GameHubSystemSelector(
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
                                     backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                                    backdropBlur = prefs.gameHubBackdropBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -1045,7 +1057,8 @@ internal fun GameHubSystemSelector(
                 }
             }
         }
-    }
+        }
+    )
 
     val draggedCol = draggingKey?.let { key -> displayCollections.firstOrNull { it.key == key } }
     if (draggedCol != null && dragOverlaySize.width > 0 && dragOverlaySize.height > 0) {
@@ -1082,7 +1095,7 @@ internal fun GameHubSystemSelector(
                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                     themeBgUri = null,
                     backdropDim = prefs.gameHubBackdropDim,
-                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                    backdropBlur = prefs.gameHubBackdropBlur,
                     cornerStyle = prefs.gameHubCornerRadius,
                     showSystemName = prefs.gameHubShowSystemNames,
                     isFocused = false,
@@ -1097,7 +1110,7 @@ internal fun GameHubSystemSelector(
                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                     themeBgUri = null,
                     backdropDim = prefs.gameHubBackdropDim,
-                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                    backdropBlur = prefs.gameHubBackdropBlur,
                     cornerStyle = prefs.gameHubCornerRadius,
                     showSystemName = prefs.gameHubShowSystemNames,
                     isFocused = false,
@@ -1148,7 +1161,7 @@ private fun SystemSelectorCard(
     themeLogoUri: String? = null,
     themeBgUri: String? = null,
     backdropDim: Float = 0.55f,
-    backdropBlurDp: Int = 0,
+    backdropBlur: Float = 0f,
     cornerStyle: String = "ROUNDED",
     showSystemName: Boolean = true,
     isFocused: Boolean,
@@ -1220,6 +1233,10 @@ private fun SystemSelectorCard(
             // Theme background or representative game art backdrop
             val artUri = themeBgUri ?: previewGame?.fanartUri ?: previewGame?.screenshotUri ?: previewGame?.coverUri
             if (!artUri.isNullOrBlank()) {
+                val cardBlurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
+                    backdropBlur,
+                    LocalDensity.current.density
+                )
                 RemoteOrLocalImage(
                     uriString = artUri,
                     contentDescription = null,
@@ -1228,8 +1245,8 @@ private fun SystemSelectorCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (backdropBlurDp > 0) {
-                                Modifier.blur(backdropBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                            if (cardBlurDp > 0.2f) {
+                                Modifier.blur(cardBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                             } else Modifier
                         )
                         .alpha(if (isFocused) (1f - backdropDim * 0.65f).coerceIn(0.20f, 0.90f) else 0.34f)
@@ -1330,7 +1347,7 @@ private fun SystemSelectorListRow(
     themeLogoUri: String? = null,
     themeBgUri: String? = null,
     backdropDim: Float = 0.55f,
-    backdropBlurDp: Int = 0,
+    backdropBlur: Float = 0f,
     cornerStyle: String = "ROUNDED",
     showSystemName: Boolean = true,
     isFocused: Boolean,
@@ -1370,6 +1387,10 @@ private fun SystemSelectorListRow(
         Box(modifier = Modifier.fillMaxSize()) {
             val artUri = themeBgUri ?: previewGame?.fanartUri ?: previewGame?.screenshotUri ?: previewGame?.coverUri
             if (!artUri.isNullOrBlank()) {
+                val rowBlurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
+                    backdropBlur,
+                    LocalDensity.current.density
+                )
                 RemoteOrLocalImage(
                     uriString = artUri,
                     contentDescription = null,
@@ -1378,8 +1399,8 @@ private fun SystemSelectorListRow(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (backdropBlurDp > 0) {
-                                Modifier.blur(backdropBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                            if (rowBlurDp > 0.2f) {
+                                Modifier.blur(rowBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                             } else Modifier
                         )
                         .alpha(if (isFocused) (1f - backdropDim * 0.65f).coerceIn(0.18f, 0.65f) else 0.18f)

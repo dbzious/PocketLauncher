@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pocketlauncher.R
+import com.pocketlauncher.ui.settings.snapPercentage
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -243,6 +245,7 @@ internal fun HubSegmentedCard(
     options: List<String>,
     selectedIdx: Int,
     focused: Boolean,
+    disabledIndices: Set<Int> = emptySet(),
     onSelect: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -269,6 +272,7 @@ internal fun HubSegmentedCard(
         com.pocketlauncher.ui.components.ExpressiveSegmentedControl(
             options = options.mapIndexed { idx, label -> idx to label },
             selected = selectedIdx,
+            disabledOptions = disabledIndices,
             onSelect = onSelect
         )
     }
@@ -277,14 +281,14 @@ internal fun HubSegmentedCard(
 @Composable
 internal fun HubSliderCard(
     title: String,
-    valueLabel: String,
     value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
     focused: Boolean,
     onValueChange: (Float) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
+    val snapped = snapPercentage(value)
+    val pct = (snapped * 100f).roundToInt()
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -315,7 +319,7 @@ internal fun HubSliderCard(
                     color = colors.surfaceContainerHigh
                 ) {
                     Text(
-                        text = valueLabel,
+                        text = "$pct%",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.primary,
@@ -324,9 +328,13 @@ internal fun HubSliderCard(
                 }
             }
             Slider(
-                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-                onValueChange = onValueChange,
-                valueRange = valueRange,
+                value = snapped,
+                onValueChange = { raw ->
+                    val next = snapPercentage(raw)
+                    if (next != snapped) onValueChange(next)
+                },
+                valueRange = 0f..1f,
+                steps = 19,
                 modifier = Modifier.fillMaxWidth()
             )
         }
