@@ -468,6 +468,19 @@
     <string name="tour_bottom_hub_body">Añade una página extra a la izquierda en la pantalla inferior con trackpad, controles multimedia, notas rápidas, cronómetro y ajustes de brillo/volumen.</string>
     <string name="whats_new_08_bottom_hub_title">Novedad en 0.8: Panel inferior</string>
     <string name="whats_new_08_bottom_hub_dismiss">Cerrar</string>
+    <string name="whats_new_10_pocket_hub_title">Descubre PocketHub en v1.0</string>
+    <string name="whats_new_10_pocket_hub_body">Convierte PocketLauncher en un frontend completo para juegos retro y Android con temas integrados y ES-DE, scraping automático de carátulas, RetroAchievements y widgets redimensionables en el escritorio.</string>
+    <string name="pocket_hub_pill_library">Biblioteca</string>
+    <string name="pocket_hub_pill_themes">Temas</string>
+    <string name="pocket_hub_pill_scraper">Scraper</string>
+    <string name="pocket_hub_pill_achievements">RetroAchievements</string>
+    <string name="pocket_hub_pill_widgets">Widgets</string>
+    <string name="tour_setup_title">Configuración inicial</string>
+    <string name="tour_setup_body_dual">Establece PocketLauncher como launcher predeterminado y activa el servicio de accesibilidad para que ambas pantallas respondan rápido y funcione el intercambio de pantallas.</string>
+    <string name="tour_setup_body_single">Establece PocketLauncher como launcher predeterminado y activa opcionalmente el servicio de accesibilidad para una navegación Home más fluida.</string>
+    <string name="tour_dual_combined_body">Usa ambas pantallas de forma independiente, intercambia apps entre la pantalla superior e inferior o activa el Panel Inferior con Trackpad, Multimedia, Notas, Cronómetro y Sistema.</string>
+    <string name="tour_pocket_hub_title">Biblioteca de juegos PocketHub</string>
+    <string name="tour_pocket_hub_body">Activa PocketHub para explorar tus juegos retro y Android desde el propio launcher con temas, scraping de arte, RetroAchievements y widgets de escritorio. Puedes activarlo o desactivarlo cuando quieras en Ajustes.</string>
     <string name="tour_ready_revisit">Puedes volver a este tour de bienvenida cuando quieras desde los ajustes de Sistema.</string>
     <string name="settings_controller_info_hint">Ver información</string>
     <string name="settings_controller_info_start">Start</string>
@@ -700,6 +713,8 @@
     <string name="pocket_hub_widget_points_label">Puntos</string>
     <string name="pocket_hub_widget_recent_achievements">Últimos logros</string>
     <string name="pocket_hub_widget_pts_short">%1$d pts</string>
+    <string name="pocket_hub_widget_pts_tiny">%1$dp</string>
+    <string name="tools_timer_min_short">%1$dm</string>
     <string name="game_hub_settings_favorites_first">Mostrar favoritos primero</string>
     <string name="game_hub_settings_favorites_first_sub">Siempre en orden alfabético, fijando los favoritos arriba</string>
     <string name="game_hub_settings_slideshow">Diapositivas en pantalla inferior</string>
@@ -798,8 +813,8 @@
     <string name="pocket_hub_bg_theme">Tema</string>
     <string name="pocket_hub_dim_title">Atenuación de fondo</string>
     <string name="pocket_hub_slideshow_speed">Velocidad de diapositivas</string>
-    <string name="pocket_hub_import_theme_zip">Importar tema (.zip)</string>
-    <string name="pocket_hub_import_theme_zip_sub">Importa un archivo ZIP de tema para usar sus logos y fondos</string>
+    <string name="pocket_hub_import_theme_zip">Importar tema de ES-DE (.zip)</string>
+    <string name="pocket_hub_import_theme_zip_sub">Importa un archivo ZIP de tema de ES-DE para usar sus logos y fondos</string>
     <string name="pocket_hub_theme_import_ok">Tema importado: %1$s</string>
     <string name="pocket_hub_theme_import_failed">No se pudo importar el ZIP del tema ES-DE</string>
     <string name="pocket_hub_amoled_title">Fondo negro puro AMOLED</string>
@@ -966,4 +981,13 @@
     <string name="pocket_hub_theme_builtin_fredoka">Pocket Type</string>
     <string name="pocket_hub_theme_builtin_monochrome">Monochrome Classics</string>
     <string name="pocket_hub_theme_builtin_color">Classic Color</string>
+    <string name="pocket_hub_show_hero_section">Mostrar cabecera destacada</string>
+    <string name="pocket_hub_show_hero_section_sub">Muestra un banner superior con arte y detalles del sistema o juego encima de la biblioteca</string>
+    <string name="pocket_hub_settings_sec_dual_screen">Doble pantalla</string>
+    <string name="pocket_hub_group_display_mode">Pantallas de PocketHub</string>
+    <string name="pocket_hub_display_mode_title">Pantallas activas</string>
+    <string name="pocket_hub_screen_both">Ambas</string>
+    <string name="pocket_hub_reorder_hint">Reordenar</string>
+    <string name="pocket_hub_move_hint">Mover</string>
+    <string name="pocket_hub_hero_toggle_hint">Cabecera</string>
 </resources>

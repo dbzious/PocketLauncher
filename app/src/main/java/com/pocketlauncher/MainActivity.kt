@@ -87,18 +87,17 @@ open class MainActivity : ComponentActivity() {
     private lateinit var dualDisplayManager: DualDisplayManager
     private lateinit var widgetHostManager: WidgetHostManager
 
-    private var pendingWidgetOption: WidgetOption? = null
-    private var pendingWidgetAutoMode: Boolean = false
-    private var pendingWidgetPage: Int = 0
-    private var pendingWidgetCell: Pair<Int, Int> = 0 to 0
-    private var pendingWidgetScreenKey: String = SCREEN_KEY
-    private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private val widgetBindDelegate = com.pocketlauncher.widget.WidgetBindDelegate(
+        activity = this,
+        widgetHostManagerProvider = { widgetHostManager },
+        requestConfigureCode = REQUEST_CONFIGURE_WIDGET
+    )
     private var homePressTick by mutableIntStateOf(0)
     private var homePressFromBackground by mutableStateOf(false)
     private var isActivityStarted = false
     private var returningFromStop = false
     private var tourRequested by mutableStateOf(false)
-    private var showBottomHubUpdatePopup by mutableStateOf(false)
+    private var showPocketHubUpdatePopup by mutableStateOf(false)
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
     private val gamepadInputHandler = GamepadInputHandler()
@@ -132,23 +131,6 @@ open class MainActivity : ComponentActivity() {
                 )
                 IconPackManager.discoverIconPacks(applicationContext)
             }
-        }
-    }
-
-    private val bindWidgetLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val widgetId = result.data?.getIntExtra(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            pendingWidgetId
-        ) ?: pendingWidgetId
-
-        if (result.resultCode == RESULT_OK && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            configureOrPlacePendingWidget(widgetId)
-        } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            widgetHostManager.deleteWidgetId(widgetId)
-            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-            pendingWidgetOption = null
         }
     }
 
@@ -248,18 +230,24 @@ open class MainActivity : ComponentActivity() {
             packageManager.getPackageInfo(packageName, 0).versionName
         }.getOrNull() ?: ""
         val previousVersionName = tourPreferences.getString("last_seen_app_version", null)
-        val popupAlreadyShown = tourPreferences.getBoolean("v08_bottom_hub_popup_shown", false)
-        val isUpdateTo08 = !isFreshTourInstall &&
-            !tourPreferences.getBoolean("welcome_tour_pending", false) &&
-            currentVersionName.startsWith("0.8") &&
-            (previousVersionName == null || !previousVersionName.startsWith("0.8"))
-        if (isFreshTourInstall && currentVersionName.startsWith("0.8") && !popupAlreadyShown) {
-            tourPreferences.edit().putBoolean("v08_bottom_hub_popup_shown", true).apply()
+        val popupAlreadyShown = tourPreferences.getBoolean(com.pocketlauncher.ui.onboarding.KEY_V10_POCKET_HUB_POPUP_SHOWN, false)
+        val welcomeTourPending = tourPreferences.getBoolean("welcome_tour_pending", false)
+        val pocketHubAlreadyEnabled = LauncherSettings.prefs.value.gameHubEnabled
+        val shouldShowUpdatePopup = com.pocketlauncher.ui.onboarding.shouldShowV10PocketHubPopup(
+            isFreshInstall = isFreshTourInstall,
+            welcomeTourPending = welcomeTourPending,
+            currentVersionName = currentVersionName,
+            previousVersionName = previousVersionName,
+            alreadyShown = popupAlreadyShown,
+            pocketHubAlreadyEnabled = pocketHubAlreadyEnabled
+        )
+        if ((isFreshTourInstall || pocketHubAlreadyEnabled) && currentVersionName.startsWith("1.") && !popupAlreadyShown) {
+            tourPreferences.edit().putBoolean(com.pocketlauncher.ui.onboarding.KEY_V10_POCKET_HUB_POPUP_SHOWN, true).apply()
         }
         if (currentVersionName.isNotBlank() && previousVersionName != currentVersionName) {
             tourPreferences.edit().putString("last_seen_app_version", currentVersionName).apply()
         }
-        showBottomHubUpdatePopup = !popupAlreadyShown && isUpdateTo08
+        showPocketHubUpdatePopup = shouldShowUpdatePopup
         tourRequested = savedInstanceState?.getBoolean("welcome_tour_open") == true ||
             intent?.getBooleanExtra("open_welcome_tour", false) == true ||
             (LauncherSettings.prefs.value.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
@@ -369,7 +357,7 @@ open class MainActivity : ComponentActivity() {
                                 )
                         )
                     }
-                    if (prefs.gameHubEnabled) {
+                    if (prefs.isPocketHubVisibleOnScreen(isSecondaryScreen = false, hasHardwareDualScreen = displayState.hasSecondaryDisplay)) {
                         com.pocketlauncher.ui.games.GameHubWindowBackdrop(
                             prefs = prefs,
                             screenKey = SCREEN_KEY,
@@ -757,242 +745,20 @@ open class MainActivity : ComponentActivity() {
                                 showAccessibilityPrompt = false
                             }
                         )
-                    } else if (showBottomHubUpdatePopup && isDualScreenActive) {
-                        val dismissPopup = {
-                            showBottomHubUpdatePopup = false
-                            tourPreferences.edit().putBoolean("v08_bottom_hub_popup_shown", true).apply()
-                        }
-                        androidx.compose.ui.window.Dialog(
-                            onDismissRequest = dismissPopup,
-                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-                        ) {
-                            val colors = androidx.compose.material3.MaterialTheme.colorScheme
-                            val dialogFocusRequester = remember { FocusRequester() }
-                            LaunchedEffect(Unit) {
-                                runCatching { dialogFocusRequester.requestFocus() }
+                    } else if (showPocketHubUpdatePopup) {
+                        com.pocketlauncher.ui.onboarding.PocketHubUpdateDialog(
+                            pocketHubEnabled = prefs.gameHubEnabled,
+                            showGamepadBadges = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE,
+                            onTogglePocketHub = { enabled ->
+                                LauncherSettings.setGameHubEnabled(applicationContext, enabled)
+                            },
+                            onDismiss = {
+                                showPocketHubUpdatePopup = false
+                                tourPreferences.edit()
+                                    .putBoolean(com.pocketlauncher.ui.onboarding.KEY_V10_POCKET_HUB_POPUP_SHOWN, true)
+                                    .apply()
                             }
-                            androidx.compose.material3.Surface(
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-                                color = colors.surfaceContainerHigh,
-                                tonalElevation = 6.dp,
-                                shadowElevation = 12.dp,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .fillMaxWidth(0.88f)
-                                    .widthIn(max = 420.dp)
-                                    .focusRequester(dialogFocusRequester)
-                                    .onPreviewKeyEvent { keyEvent ->
-                                        val native = keyEvent.nativeKeyEvent
-                                        when (native.keyCode) {
-                                            android.view.KeyEvent.KEYCODE_BUTTON_Y -> {
-                                                if (native.action == android.view.KeyEvent.ACTION_UP) {
-                                                    LauncherSettings.setBottomScreenToolsEnabled(
-                                                        applicationContext,
-                                                        !prefs.bottomScreenToolsEnabled
-                                                    )
-                                                }
-                                                true
-                                            }
-                                            android.view.KeyEvent.KEYCODE_BUTTON_B,
-                                            android.view.KeyEvent.KEYCODE_BACK -> {
-                                                if (native.action == android.view.KeyEvent.ACTION_UP) dismissPopup()
-                                                true
-                                            }
-                                            else -> false
-                                        }
-                                    }
-                                    .focusable()
-                            ) {
-                                androidx.compose.foundation.layout.Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
-                                ) {
-                                    // Expressive hero banner with centered dual-screen star icon
-                                    androidx.compose.foundation.layout.Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(104.dp)
-                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
-                                            .background(
-                                                androidx.compose.ui.graphics.Brush.linearGradient(
-                                                    listOf(colors.primaryContainer, colors.tertiaryContainer)
-                                                )
-                                            ),
-                                        contentAlignment = androidx.compose.ui.Alignment.Center
-                                    ) {
-                                        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-                                            drawCircle(
-                                                colors.primary.copy(alpha = 0.10f),
-                                                radius = size.minDimension * 0.55f,
-                                                center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, size.height * 0.18f)
-                                            )
-                                            drawCircle(
-                                                colors.tertiary.copy(alpha = 0.12f),
-                                                radius = size.minDimension * 0.30f,
-                                                center = androidx.compose.ui.geometry.Offset(size.width * 0.12f, size.height * 0.85f)
-                                            )
-                                        }
-                                        androidx.compose.foundation.layout.Box(
-                                            modifier = Modifier.size(64.dp),
-                                            contentAlignment = androidx.compose.ui.Alignment.Center
-                                        ) {
-                                            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-                                                val w = size.width; val h = size.height
-                                                drawRoundRect(
-                                                    colors.onPrimaryContainer.copy(alpha = 0.72f),
-                                                    androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.04f),
-                                                    androidx.compose.ui.geometry.Size(w * 0.72f, h * 0.40f),
-                                                    androidx.compose.ui.geometry.CornerRadius(w * 0.09f),
-                                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.4.dp.toPx())
-                                                )
-                                                drawRoundRect(
-                                                    colors.onPrimaryContainer.copy(alpha = 0.94f),
-                                                    androidx.compose.ui.geometry.Offset(w * 0.21f, h * 0.54f),
-                                                    androidx.compose.ui.geometry.Size(w * 0.58f, h * 0.40f),
-                                                    androidx.compose.ui.geometry.CornerRadius(w * 0.09f)
-                                                )
-                                            }
-                                            androidx.compose.material3.Icon(
-                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = colors.primaryContainer,
-                                                modifier = Modifier
-                                                    .align(androidx.compose.ui.Alignment.Center)
-                                                    .offset(y = 15.4.dp)
-                                                    .size(16.dp)
-                                            )
-                                        }
-                                        androidx.compose.material3.Surface(
-                                            shape = androidx.compose.foundation.shape.CircleShape,
-                                            color = colors.primary,
-                                            contentColor = colors.onPrimary,
-                                            modifier = Modifier
-                                                .align(androidx.compose.ui.Alignment.TopStart)
-                                                .padding(10.dp)
-                                        ) {
-                                            Text(
-                                                text = "v0.8",
-                                                style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                            )
-                                        }
-                                    }
-
-                                    androidx.compose.foundation.layout.Column(
-                                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.whats_new_08_bottom_hub_title),
-                                            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                                            color = colors.onSurface
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.tour_bottom_hub_body),
-                                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                                            color = colors.onSurfaceVariant
-                                        )
-                                    }
-
-                                    // Compact feature pills
-                                    androidx.compose.foundation.layout.Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        listOf(
-                                            R.string.tools_tab_trackpad,
-                                            R.string.tools_tab_media,
-                                            R.string.tools_tab_notes,
-                                            R.string.tools_tab_stopwatch,
-                                            R.string.tools_tab_system
-                                        ).forEach { labelRes ->
-                                            androidx.compose.material3.Surface(
-                                                shape = androidx.compose.foundation.shape.CircleShape,
-                                                color = colors.secondaryContainer
-                                            ) {
-                                                Text(
-                                                    text = stringResource(labelRes),
-                                                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                                                    color = colors.onSecondaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // Tactile toggle card
-                                    androidx.compose.material3.Surface(
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
-                                        color = colors.surfaceContainerLow,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
-                                            .clickable {
-                                                LauncherSettings.setBottomScreenToolsEnabled(
-                                                    applicationContext,
-                                                    !prefs.bottomScreenToolsEnabled
-                                                )
-                                            }
-                                    ) {
-                                        androidx.compose.foundation.layout.Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.settings_bottom_screen_tools),
-                                                style = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
-                                                color = colors.onSurface,
-                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                            )
-                                            androidx.compose.material3.Surface(
-                                                shape = androidx.compose.foundation.shape.CircleShape,
-                                                color = colors.secondaryContainer,
-                                                modifier = Modifier.padding(end = 10.dp)
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.gamepad_btn_y),
-                                                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                                                    color = colors.onSecondaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                            androidx.compose.material3.Switch(
-                                                checked = prefs.bottomScreenToolsEnabled,
-                                                onCheckedChange = {
-                                                    LauncherSettings.setBottomScreenToolsEnabled(applicationContext, it)
-                                                }
-                                            )
-                                        }
-                                    }
-
-                                    androidx.compose.foundation.layout.Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End
-                                    ) {
-                                        Button(onClick = dismissPopup) {
-                                            androidx.compose.material3.Surface(
-                                                shape = androidx.compose.foundation.shape.CircleShape,
-                                                color = colors.onPrimary.copy(alpha = 0.22f)
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.gamepad_btn_b),
-                                                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
-                                                    color = colors.onPrimary,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
-                                            Text(stringResource(R.string.whats_new_08_bottom_hub_dismiss))
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        )
                     } else if (showDefaultHomePrompt) {
                         com.pocketlauncher.ui.components.CompactDialog(
                             onDismissRequest = {
@@ -1142,109 +908,24 @@ open class MainActivity : ComponentActivity() {
         page: Int,
         col: Int,
         row: Int
-    ) {
-        val widgetId = widgetHostManager.allocateWidgetId()
-        pendingWidgetOption = option
-        pendingWidgetAutoMode = autoMode
-        pendingWidgetScreenKey = screenKey
-        pendingWidgetPage = page
-        pendingWidgetCell = col to row
-        pendingWidgetId = widgetId
-
-        val bound = widgetHostManager.bindAppWidgetIdIfAllowed(widgetId, option.providerInfo)
-        if (bound) {
-            configureOrPlacePendingWidget(widgetId)
-        } else {
-            bindWidgetLauncher.launch(widgetHostManager.createBindIntent(widgetId, option.providerInfo))
-        }
-    }
-
-    private fun configureOrPlacePendingWidget(widgetId: Int) {
-        val needsConfig = runCatching {
-            widgetHostManager.startConfigureIfNeeded(
-                this,
-                widgetId,
-                REQUEST_CONFIGURE_WIDGET
-            )
-        }.getOrDefault(false)
-
-        if (!needsConfig) {
-            addPendingWidgetToGrid(widgetId)
-        } else {
-            pendingWidgetId = widgetId
-        }
-    }
-
-    private fun addPendingWidgetToGrid(widgetId: Int) {
-        val screenSettings = LauncherSettings.prefs.value.forScreen(
-            pendingWidgetScreenKey == "secondary"
-        )
-        val config = GridConfig(screenSettings.gridColumns, screenSettings.gridRows)
-        val option = pendingWidgetOption
-        val colSpan = option?.colSpan ?: 2
-        val rowSpan = option?.rowSpan ?: 2
-
-        if (pendingWidgetAutoMode) {
-            val addedPage = HomeGridRepository.addWidgetAuto(
-                context = applicationContext,
-                screenKey = pendingWidgetScreenKey,
-                appWidgetId = widgetId,
-                preferredPage = pendingWidgetPage,
-                colSpan = colSpan,
-                rowSpan = rowSpan,
-                config = config
-            )
-            if (addedPage == null) {
-                widgetHostManager.deleteWidgetId(widgetId)
-                Toast.makeText(
-                    this,
-                    getString(R.string.error_no_more_space),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        } else {
-            val ok = HomeGridRepository.placeOrMoveWidgetWithDisplacement(
-                context = applicationContext,
-                screenKey = pendingWidgetScreenKey,
-                widgetId = null,
-                appWidgetId = widgetId,
-                page = pendingWidgetPage,
-                col = pendingWidgetCell.first,
-                row = pendingWidgetCell.second,
-                colSpan = colSpan,
-                rowSpan = rowSpan,
-                config = config
-            )
-            if (!ok) {
-                widgetHostManager.deleteWidgetId(widgetId)
-                Toast.makeText(this, getString(R.string.error_no_space_here), Toast.LENGTH_SHORT).show()
-            }
-        }
-        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-        pendingWidgetOption = null
-    }
+    ) = widgetBindDelegate.startAddWidget(option, screenKey, autoMode, page, col, row)
 
     @Deprecated("Required for AppWidgetHost configuration flow")
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CONFIGURE_WIDGET) {
-            val widgetId = data?.getIntExtra(
-                AppWidgetManager.EXTRA_APPWIDGET_ID,
-                pendingWidgetId
-            ) ?: pendingWidgetId
-            if (resultCode == RESULT_OK && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                addPendingWidgetToGrid(widgetId)
-            } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                widgetHostManager.deleteWidgetId(widgetId)
-                pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-            }
-        }
+        widgetBindDelegate.handleConfigureResult(requestCode, resultCode, data)
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (tourRequested && com.pocketlauncher.ui.onboarding.TourDisplayState.onControllerKey?.invoke(event) == true) return true
-        if (gamepadDispatcher.rawKeyHandler?.invoke(event) == true) { gamepadDispatcher.usingGamepad = true; return true }
+        if (gamepadDispatcher.rawKeyHandler?.invoke(event) == true) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) {
+                gamepadInputHandler.releaseIfStuck(event.keyCode)
+            }
+            gamepadDispatcher.usingGamepad = true
+            return true
+        }
         val handled = gamepadInputHandler.handleKeyEvent(event) { action ->
             gamepadDispatcher.usingGamepad = true
             dispatchMappedGamepadAction(action)

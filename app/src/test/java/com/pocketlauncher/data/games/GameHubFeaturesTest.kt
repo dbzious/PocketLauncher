@@ -1394,4 +1394,177 @@ class GameHubFeaturesTest {
         assertEquals("First Forge", parsedUser.recentAchievements.first().title)
         assertEquals("https://media.retroachievements.org/Badge/11111.png", parsedUser.recentAchievements.first().badgeUrl)
     }
+
+    @Test
+    fun sharedHysteresisNormalizationAndRaUrlsWorkConsistently() {
+        // Resize hysteresis deadband: midpoint 0.50 stays at 0, crossing 0.62 steps cleanly
+        assertEquals(0, com.pocketlauncher.ui.home.computeHysteresisStep(0.50f, 0))
+        assertEquals(0, com.pocketlauncher.ui.home.computeHysteresisStep(-0.55f, 0))
+        assertEquals(1, com.pocketlauncher.ui.home.computeHysteresisStep(0.65f, 0))
+        assertEquals(1, com.pocketlauncher.ui.home.computeHysteresisStep(0.45f, 1))
+        assertEquals(0, com.pocketlauncher.ui.home.computeHysteresisStep(0.35f, 1))
+        assertEquals(-1, com.pocketlauncher.ui.home.computeHysteresisStep(-0.65f, 0))
+
+        // Shared text normalization
+        assertEquals("pokemon black version", com.pocketlauncher.util.TextNormalization.normalizeTitleKey("Pokémon - Black Version (USA) [!]"))
+        assertEquals("elite", com.pocketlauncher.util.TextNormalization.stripDiacritics("Élite").lowercase())
+
+        // Shared RA URL builder
+        assertEquals("https://media.retroachievements.org/Images/123.png", RetroAchievementsUrls.resolveMediaUrl("/Images/123.png"))
+        assertEquals("https://media.retroachievements.org/UserPic/dbzious.png", RetroAchievementsUrls.userPicUrl("dbzious"))
+        assertEquals("https://media.retroachievements.org/Badge/99999.png", RetroAchievementsUrls.badgeUrl("99999", earned = true))
+        assertEquals("https://media.retroachievements.org/Badge/99999_lock.png", RetroAchievementsUrls.badgeUrl("99999", earned = false))
+    }
+
+    @Test
+    fun v10PocketHubDefaultsUpdatePopupAndWelcomeTourSlidesMatchSpec() {
+        // v1.0 PocketHub defaults: disabled by default, visual theme & layout defaults preserved, no private data
+        val defaults = com.pocketlauncher.data.LauncherPrefs()
+        assertFalse(defaults.gameHubEnabled)
+        assertEquals("builtin:monochrome", defaults.gameHubEsDeThemeName)
+        assertEquals("GRID", defaults.gameHubSystemViewMode)
+        assertEquals("LIST", defaults.gameHubGamesViewMode)
+        assertEquals("LARGE", defaults.gameHubDensity)
+        assertEquals("SOFT", defaults.gameHubCornerRadius)
+        assertTrue(defaults.gameHubUseLauncherWallpaper)
+        assertFalse(defaults.gameHubShowSystemNames)
+        assertTrue(defaults.gameHubAutoDimBottomOnLaunch)
+        assertTrue(defaults.gameHubShowSingleScreenHero)
+        assertEquals("BOTH", defaults.gameHubDisplayMode)
+        assertEquals(12, defaults.gameHubBackdropBlurDp)
+
+        // Dual-screen PocketHub display mode visibility rules (BOTTOM / BOTH / TOP)
+        val dualBoth = defaults.copy(
+            deviceType = com.pocketlauncher.data.DeviceType.DUAL_SCREEN_CONSOLE,
+            gameHubEnabled = true,
+            gameHubDisplayMode = "BOTH"
+        )
+        assertTrue(dualBoth.isPocketHubDualScreen(hasHardwareDualScreen = true))
+        assertTrue(dualBoth.isPocketHubVisibleOnScreen(isSecondaryScreen = false, hasHardwareDualScreen = true))
+        assertTrue(dualBoth.isPocketHubVisibleOnScreen(isSecondaryScreen = true, hasHardwareDualScreen = true))
+
+        val dualBottom = dualBoth.copy(gameHubDisplayMode = "BOTTOM")
+        assertFalse(dualBottom.isPocketHubDualScreen(hasHardwareDualScreen = true))
+        assertFalse(dualBottom.isPocketHubVisibleOnScreen(isSecondaryScreen = false, hasHardwareDualScreen = true))
+        assertTrue(dualBottom.isPocketHubVisibleOnScreen(isSecondaryScreen = true, hasHardwareDualScreen = true))
+
+        val dualTop = dualBoth.copy(gameHubDisplayMode = "TOP")
+        assertFalse(dualTop.isPocketHubDualScreen(hasHardwareDualScreen = true))
+        assertTrue(dualTop.isPocketHubVisibleOnScreen(isSecondaryScreen = false, hasHardwareDualScreen = true))
+        assertFalse(dualTop.isPocketHubVisibleOnScreen(isSecondaryScreen = true, hasHardwareDualScreen = true))
+
+        val singleConsole = dualBottom.copy(deviceType = com.pocketlauncher.data.DeviceType.CONSOLE)
+        assertFalse(singleConsole.isPocketHubDualScreen(hasHardwareDualScreen = true))
+        assertTrue(singleConsole.isPocketHubVisibleOnScreen(isSecondaryScreen = false, hasHardwareDualScreen = true))
+        assertFalse(singleConsole.isPocketHubVisibleOnScreen(isSecondaryScreen = true, hasHardwareDualScreen = true))
+
+        // Backup transfer rules for v1.0 settings
+        assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("v10_pocket_hub_popup_shown"))
+        assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_display_mode"))
+        assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_show_single_screen_hero"))
+        assertEquals(12, defaults.gameHubSlideshowIntervalSec)
+        assertNull(defaults.gameHubRomsTreeUri)
+        assertNull(defaults.gameHubRaApiKey)
+        assertNull(defaults.gameHubScreenScraperPassword)
+
+        // v1.0 update popup policy
+        assertTrue(
+            com.pocketlauncher.ui.onboarding.shouldShowV10PocketHubPopup(
+                isFreshInstall = false,
+                welcomeTourPending = false,
+                currentVersionName = "1.0",
+                previousVersionName = "0.9",
+                alreadyShown = false,
+                pocketHubAlreadyEnabled = false
+            )
+        )
+        assertFalse(
+            com.pocketlauncher.ui.onboarding.shouldShowV10PocketHubPopup(
+                isFreshInstall = false,
+                welcomeTourPending = false,
+                currentVersionName = "1.0",
+                previousVersionName = "0.9",
+                alreadyShown = false,
+                pocketHubAlreadyEnabled = true
+            )
+        )
+        assertFalse(
+            com.pocketlauncher.ui.onboarding.shouldShowV10PocketHubPopup(
+                isFreshInstall = true,
+                welcomeTourPending = false,
+                currentVersionName = "1.0",
+                previousVersionName = null,
+                alreadyShown = false
+            )
+        )
+        assertFalse(
+            com.pocketlauncher.ui.onboarding.shouldShowV10PocketHubPopup(
+                isFreshInstall = false,
+                welcomeTourPending = false,
+                currentVersionName = "1.0",
+                previousVersionName = "1.0",
+                alreadyShown = false
+            )
+        )
+        assertFalse(
+            com.pocketlauncher.ui.onboarding.shouldShowV10PocketHubPopup(
+                isFreshInstall = false,
+                welcomeTourPending = false,
+                currentVersionName = "1.0",
+                previousVersionName = "0.8",
+                alreadyShown = true
+            )
+        )
+
+        // Header D-Pad navigation helpers (1-screen and 2-screen)
+        val sysActions = com.pocketlauncher.ui.games.GameHubNavigation.systemHeaderActions()
+        assertEquals(
+            listOf(
+                com.pocketlauncher.ui.games.SystemHeaderAction.SHRINK_GRID,
+                com.pocketlauncher.ui.games.SystemHeaderAction.ENLARGE_GRID,
+                com.pocketlauncher.ui.games.SystemHeaderAction.SEARCH,
+                com.pocketlauncher.ui.games.SystemHeaderAction.SETTINGS
+            ),
+            sysActions
+        )
+        assertEquals(
+            com.pocketlauncher.ui.games.SystemHeaderAction.ENLARGE_GRID,
+            com.pocketlauncher.ui.games.GameHubNavigation.moveHeaderFocus(sysActions, com.pocketlauncher.ui.games.SystemHeaderAction.SHRINK_GRID, 1)
+        )
+        assertEquals(
+            com.pocketlauncher.ui.games.SystemHeaderAction.SHRINK_GRID,
+            com.pocketlauncher.ui.games.GameHubNavigation.moveHeaderFocus(sysActions, com.pocketlauncher.ui.games.SystemHeaderAction.SHRINK_GRID, -1)
+        )
+
+        val gridGameActions = com.pocketlauncher.ui.games.GameHubNavigation.gamesHeaderActions(GameHubViewMode.GRID)
+        val listGameActions = com.pocketlauncher.ui.games.GameHubNavigation.gamesHeaderActions(GameHubViewMode.LIST)
+        assertTrue(com.pocketlauncher.ui.games.GamesHeaderAction.SHRINK_GRID in gridGameActions)
+        assertFalse(com.pocketlauncher.ui.games.GamesHeaderAction.SHRINK_GRID in listGameActions)
+        assertEquals(
+            com.pocketlauncher.ui.games.GamesHeaderAction.BACK,
+            com.pocketlauncher.ui.games.GameHubNavigation.headerActionForColumn(listGameActions, 0, 3)
+        )
+        assertEquals(
+            com.pocketlauncher.ui.games.GamesHeaderAction.SETTINGS,
+            com.pocketlauncher.ui.games.GameHubNavigation.headerActionForColumn(listGameActions, 2, 3)
+        )
+
+        // Welcome Tour slides per device mode (<= 6 slides max)
+        val dualSlides = com.pocketlauncher.ui.onboarding.welcomeTourSlidesFor(isDualScreen = true, isPhone = false)
+        assertEquals(6, dualSlides.size)
+        assertTrue(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.DUAL_SCREEN in dualSlides)
+        assertTrue(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.POCKET_HUB in dualSlides)
+
+        val singleSlides = com.pocketlauncher.ui.onboarding.welcomeTourSlidesFor(isDualScreen = false, isPhone = false)
+        assertEquals(5, singleSlides.size)
+        assertFalse(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.DUAL_SCREEN in singleSlides)
+        assertTrue(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.CONTROLLER in singleSlides)
+        assertTrue(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.POCKET_HUB in singleSlides)
+
+        val phoneSlides = com.pocketlauncher.ui.onboarding.welcomeTourSlidesFor(isDualScreen = false, isPhone = true)
+        assertEquals(4, phoneSlides.size)
+        assertFalse(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.CONTROLLER in phoneSlides)
+        assertFalse(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.DUAL_SCREEN in phoneSlides)
+        assertTrue(com.pocketlauncher.ui.onboarding.WelcomeTourSlide.POCKET_HUB in phoneSlides)
+    }
 }

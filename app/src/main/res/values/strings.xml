@@ -468,6 +468,19 @@
     <string name="tour_bottom_hub_body">Adds an extra left page on the bottom screen with a trackpad, media controls, quick notes, timer, and brightness/volume controls.</string>
     <string name="whats_new_08_bottom_hub_title">New in 0.8: Bottom screen hub</string>
     <string name="whats_new_08_bottom_hub_dismiss">Dismiss</string>
+    <string name="whats_new_10_pocket_hub_title">Meet PocketHub in v1.0</string>
+    <string name="whats_new_10_pocket_hub_body">Turn PocketLauncher into a complete retro &amp; Android game frontend with built-in and ES-DE themes, automatic artwork scraping, RetroAchievements, and resizable home widgets.</string>
+    <string name="pocket_hub_pill_library">Library</string>
+    <string name="pocket_hub_pill_themes">Themes</string>
+    <string name="pocket_hub_pill_scraper">Scraper</string>
+    <string name="pocket_hub_pill_achievements">RetroAchievements</string>
+    <string name="pocket_hub_pill_widgets">Widgets</string>
+    <string name="tour_setup_title">Quick setup</string>
+    <string name="tour_setup_body_dual">Set PocketLauncher as your default Home app and enable the accessibility service so both screens stay responsive and screen swapping works smoothly.</string>
+    <string name="tour_setup_body_single">Set PocketLauncher as your default Home app and optionally enable the accessibility service for faster Home navigation.</string>
+    <string name="tour_dual_combined_body">Use both screens independently, swap apps between top and bottom displays, or enable the Bottom Screen Hub for Trackpad, Media, Notes, Stopwatch, and System tools.</string>
+    <string name="tour_pocket_hub_title">PocketHub game library</string>
+    <string name="tour_pocket_hub_body">Enable PocketHub to browse your retro and Android games right from the launcher with custom themes, artwork scraping, RetroAchievements, and desktop widgets. You can turn it on or off anytime in Settings.</string>
     <string name="tour_ready_revisit">You can revisit this tour anytime from System settings.</string>
     <string name="settings_controller_info_hint">Show info</string>
     <string name="settings_controller_info_start">Start</string>
@@ -700,6 +713,8 @@
     <string name="pocket_hub_widget_points_label">Points</string>
     <string name="pocket_hub_widget_recent_achievements">Recent achievements</string>
     <string name="pocket_hub_widget_pts_short">%1$d pts</string>
+    <string name="pocket_hub_widget_pts_tiny">%1$dp</string>
+    <string name="tools_timer_min_short">%1$dm</string>
     <string name="game_hub_settings_favorites_first">Show favorites first</string>
     <string name="game_hub_settings_favorites_first_sub">Always alphabetical, pinning favorite games at the top</string>
     <string name="game_hub_settings_slideshow">Bottom screen slideshow</string>
@@ -798,8 +813,8 @@
     <string name="pocket_hub_bg_theme">Theme</string>
     <string name="pocket_hub_dim_title">Backdrop dim</string>
     <string name="pocket_hub_slideshow_speed">Slideshow interval</string>
-    <string name="pocket_hub_import_theme_zip">Import theme (.zip)</string>
-    <string name="pocket_hub_import_theme_zip_sub">Import a theme ZIP archive for system logos and backgrounds</string>
+    <string name="pocket_hub_import_theme_zip">Import ES-DE theme (.zip)</string>
+    <string name="pocket_hub_import_theme_zip_sub">Import an ES-DE theme ZIP archive for system logos and backgrounds</string>
     <string name="pocket_hub_theme_import_ok">Theme imported: %1$s</string>
     <string name="pocket_hub_theme_import_failed">Could not import ES-DE theme ZIP</string>
     <string name="pocket_hub_amoled_title">AMOLED pure black background</string>
@@ -966,4 +981,13 @@
     <string name="pocket_hub_theme_builtin_fredoka">Pocket Type</string>
     <string name="pocket_hub_theme_builtin_monochrome">Monochrome Classics</string>
     <string name="pocket_hub_theme_builtin_color">Classic Color</string>
+    <string name="pocket_hub_show_hero_section">Show hero showcase</string>
+    <string name="pocket_hub_show_hero_section_sub">Display a top artwork banner with system or game details above the library</string>
+    <string name="pocket_hub_settings_sec_dual_screen">Dual screen</string>
+    <string name="pocket_hub_group_display_mode">PocketHub screens</string>
+    <string name="pocket_hub_display_mode_title">Active screens</string>
+    <string name="pocket_hub_screen_both">Both</string>
+    <string name="pocket_hub_reorder_hint">Reorder</string>
+    <string name="pocket_hub_move_hint">Move</string>
+    <string name="pocket_hub_hero_toggle_hint">Hero</string>
 </resources>

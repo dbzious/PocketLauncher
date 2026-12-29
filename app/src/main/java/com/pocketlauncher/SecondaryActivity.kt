@@ -60,11 +60,11 @@ class SecondaryActivity : ComponentActivity() {
     private lateinit var dualDisplayManager: DualDisplayManager
     private lateinit var widgetHostManager: WidgetHostManager
 
-    private var pendingWidgetOption: WidgetOption? = null
-    private var pendingWidgetAutoMode: Boolean = false
-    private var pendingWidgetPage: Int = 0
-    private var pendingWidgetCell: Pair<Int, Int> = 0 to 0
-    private var pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
+    private val widgetBindDelegate = com.pocketlauncher.widget.WidgetBindDelegate(
+        activity = this,
+        widgetHostManagerProvider = { widgetHostManager },
+        requestConfigureCode = REQUEST_CONFIGURE_WIDGET
+    )
     private var homePressTick by mutableIntStateOf(0)
     private var homePressFromBackground by mutableStateOf(false)
     private var isActivityStarted = false
@@ -73,23 +73,6 @@ class SecondaryActivity : ComponentActivity() {
     private var externalOpenPanel by mutableStateOf<String?>(null)
     private val gamepadDispatcher = GamepadDispatcher()
     private val gamepadInputHandler = GamepadInputHandler()
-
-    private val bindWidgetLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val widgetId = result.data?.getIntExtra(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            pendingWidgetId
-        ) ?: pendingWidgetId
-
-        if (result.resultCode == RESULT_OK && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            configureOrPlacePendingWidget(widgetId)
-        } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            widgetHostManager.deleteWidgetId(widgetId)
-            pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-            pendingWidgetOption = null
-        }
-    }
 
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -182,7 +165,7 @@ class SecondaryActivity : ComponentActivity() {
                                 )
                         )
                     }
-                    if (prefs.gameHubEnabled) {
+                    if (prefs.isPocketHubVisibleOnScreen(isSecondaryScreen = true, hasHardwareDualScreen = true)) {
                         com.pocketlauncher.ui.games.GameHubWindowBackdrop(
                             prefs = prefs,
                             screenKey = SCREEN_KEY,
@@ -567,101 +550,13 @@ class SecondaryActivity : ComponentActivity() {
         page: Int,
         col: Int,
         row: Int
-    ) {
-        val widgetId = widgetHostManager.allocateWidgetId()
-        pendingWidgetOption = option
-        pendingWidgetAutoMode = autoMode
-        pendingWidgetPage = page
-        pendingWidgetCell = col to row
-        pendingWidgetId = widgetId
-
-        val bound = widgetHostManager.bindAppWidgetIdIfAllowed(widgetId, option.providerInfo)
-        if (bound) {
-            configureOrPlacePendingWidget(widgetId)
-        } else {
-            bindWidgetLauncher.launch(widgetHostManager.createBindIntent(widgetId, option.providerInfo))
-        }
-    }
-
-    private fun configureOrPlacePendingWidget(widgetId: Int) {
-        val needsConfig = runCatching {
-            widgetHostManager.startConfigureIfNeeded(
-                this,
-                widgetId,
-                REQUEST_CONFIGURE_WIDGET
-            )
-        }.getOrDefault(false)
-
-        if (!needsConfig) {
-            addPendingWidgetToGrid(widgetId)
-        } else {
-            pendingWidgetId = widgetId
-        }
-    }
-
-    private fun addPendingWidgetToGrid(widgetId: Int) {
-        val screenSettings = LauncherSettings.prefs.value.forScreen(true)
-        val config = GridConfig(screenSettings.gridColumns, screenSettings.gridRows)
-        val option = pendingWidgetOption
-        val colSpan = option?.colSpan ?: 2
-        val rowSpan = option?.rowSpan ?: 2
-
-        if (pendingWidgetAutoMode) {
-            val addedPage = HomeGridRepository.addWidgetAuto(
-                context = applicationContext,
-                screenKey = SCREEN_KEY,
-                appWidgetId = widgetId,
-                preferredPage = pendingWidgetPage,
-                colSpan = colSpan,
-                rowSpan = rowSpan,
-                config = config
-            )
-            if (addedPage == null) {
-                widgetHostManager.deleteWidgetId(widgetId)
-                Toast.makeText(
-                    this,
-                    getString(R.string.error_no_more_space),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        } else {
-            val ok = HomeGridRepository.placeOrMoveWidgetWithDisplacement(
-                context = applicationContext,
-                screenKey = SCREEN_KEY,
-                widgetId = null,
-                appWidgetId = widgetId,
-                page = pendingWidgetPage,
-                col = pendingWidgetCell.first,
-                row = pendingWidgetCell.second,
-                colSpan = colSpan,
-                rowSpan = rowSpan,
-                config = config
-            )
-            if (!ok) {
-                widgetHostManager.deleteWidgetId(widgetId)
-                Toast.makeText(this, getString(R.string.error_no_space_here), Toast.LENGTH_SHORT).show()
-            }
-        }
-        pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-        pendingWidgetOption = null
-    }
+    ) = widgetBindDelegate.startAddWidget(option, SCREEN_KEY, autoMode, page, col, row)
 
     @Deprecated("Required for AppWidgetHost configuration flow")
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CONFIGURE_WIDGET) {
-            val widgetId = data?.getIntExtra(
-                AppWidgetManager.EXTRA_APPWIDGET_ID,
-                pendingWidgetId
-            ) ?: pendingWidgetId
-            if (resultCode == RESULT_OK && widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                addPendingWidgetToGrid(widgetId)
-            } else if (widgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                widgetHostManager.deleteWidgetId(widgetId)
-                pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
-            }
-        }
+        widgetBindDelegate.handleConfigureResult(requestCode, resultCode, data)
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -669,7 +564,13 @@ class SecondaryActivity : ComponentActivity() {
             if (com.pocketlauncher.ui.onboarding.TourDisplayState.onControllerKey?.invoke(event) == true) return true
             if (com.pocketlauncher.input.GamepadButton.fromKeyCode(event.keyCode) != null) return true
         }
-        if (gamepadDispatcher.rawKeyHandler?.invoke(event) == true) { gamepadDispatcher.usingGamepad = true; return true }
+        if (gamepadDispatcher.rawKeyHandler?.invoke(event) == true) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) {
+                gamepadInputHandler.releaseIfStuck(event.keyCode)
+            }
+            gamepadDispatcher.usingGamepad = true
+            return true
+        }
         val handled = gamepadInputHandler.handleKeyEvent(event) { action ->
             gamepadDispatcher.usingGamepad = true
             dispatchMappedGamepadAction(action)
