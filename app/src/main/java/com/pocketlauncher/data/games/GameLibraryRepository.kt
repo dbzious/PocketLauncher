@@ -179,6 +179,12 @@ object GameLibraryRepository {
             _isGameRunningOnTop.value = false
             _companionBackdropUri.value = null
             _companionVideoUri.value = null
+            _primarySingleScreenHero.value = SingleScreenHeroBackdrop()
+            _secondarySingleScreenHero.value = SingleScreenHeroBackdrop()
+            primarySingleScreenHeroBottomPx.floatValue = 0f
+            secondarySingleScreenHeroBottomPx.floatValue = 0f
+            primarySingleScreenHeroRevealFrac.floatValue = 0f
+            secondarySingleScreenHeroRevealFrac.floatValue = 0f
             _focusedCollectionKey.value = null
             _searchOverlayOpen.value = false
             preservedStepName = null
@@ -356,6 +362,67 @@ object GameLibraryRepository {
     fun setCompanionBackdropUri(uri: String?) {
         if (_companionBackdropUri.value != uri) {
             _companionBackdropUri.value = uri
+        }
+    }
+
+    data class SingleScreenHeroBackdrop(
+        val active: Boolean = false,
+        val artUri: String? = null,
+        val videoUri: String? = null
+    )
+
+    private val _primarySingleScreenHero = MutableStateFlow(SingleScreenHeroBackdrop())
+    private val _secondarySingleScreenHero = MutableStateFlow(SingleScreenHeroBackdrop())
+    private val primarySingleScreenHeroBottomPx = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val secondarySingleScreenHeroBottomPx = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val primarySingleScreenHeroRevealFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val secondarySingleScreenHeroRevealFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
+
+    fun singleScreenHeroState(screenKey: String): StateFlow<SingleScreenHeroBackdrop> =
+        if (screenKey == "secondary") _secondarySingleScreenHero.asStateFlow()
+        else _primarySingleScreenHero.asStateFlow()
+
+    fun singleScreenHeroBottomPxState(screenKey: String): androidx.compose.runtime.MutableFloatState =
+        if (screenKey == "secondary") secondarySingleScreenHeroBottomPx
+        else primarySingleScreenHeroBottomPx
+
+    fun singleScreenHeroRevealFracState(screenKey: String): androidx.compose.runtime.MutableFloatState =
+        if (screenKey == "secondary") secondarySingleScreenHeroRevealFrac
+        else primarySingleScreenHeroRevealFrac
+
+    fun setSingleScreenHeroBackdrop(
+        screenKey: String,
+        active: Boolean,
+        artUri: String?,
+        videoUri: String? = null
+    ) {
+        val target = if (screenKey == "secondary") _secondarySingleScreenHero else _primarySingleScreenHero
+        val next = SingleScreenHeroBackdrop(
+            active = active,
+            artUri = if (active) artUri else null,
+            videoUri = if (active) videoUri else null
+        )
+        if (target.value != next) {
+            target.value = next
+        }
+        if (!active) {
+            setSingleScreenHeroRevealFrac(screenKey, 0f)
+        }
+    }
+
+    fun setSingleScreenHeroBottomPx(screenKey: String, bottomPx: Float) {
+        val state = singleScreenHeroBottomPxState(screenKey)
+        val clamped = bottomPx.coerceAtLeast(0f)
+        if (kotlin.math.abs(state.floatValue - clamped) > 0.5f) {
+            state.floatValue = clamped
+        }
+    }
+
+    fun setSingleScreenHeroRevealFrac(screenKey: String, fraction: Float) {
+        val state = singleScreenHeroRevealFracState(screenKey)
+        val clamped = fraction.coerceIn(0f, 1f)
+        if (kotlin.math.abs(state.floatValue - clamped) > 0.005f) {
+            state.floatValue = clamped
         }
     }
 

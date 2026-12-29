@@ -726,39 +726,13 @@ internal fun GameHubSecondaryPreview(
                             }
                         }
 
-                        // Top-End: Gallery switcher pill (Fanart / Screenshot)
-                        if (galleryItems.size > 1) {
-                            Surface(
-                                shape = CircleShape,
-                                color = pillBg,
-                                border = pillBorder,
-                                modifier = Modifier.align(Alignment.TopEnd)
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    modifier = Modifier.padding(3.dp)
-                                ) {
-                                    galleryItems.forEachIndexed { idx, (labelRes, _) ->
-                                        val active = idx == galleryIndex
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (active) colors.primary else Color.Transparent,
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable { galleryIndex = idx }
-                                        ) {
-                                            Text(
-                                                text = stringResource(labelRes),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (active) colors.onPrimary else Color.White.copy(alpha = 0.85f),
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        // Top-End: Gallery switcher pill (Video / Fanart / Screenshot)
+                        HubMediaGalleryPill(
+                            items = galleryItems,
+                            selectedIndex = galleryIndex,
+                            onSelectIndex = { galleryIndex = it },
+                            modifier = Modifier.align(Alignment.TopEnd)
+                        )
 
                         // Bottom-Start: Compact dark glass status capsule (Playtime · Emulator · RetroAchievements)
                         Row(

@@ -4,19 +4,27 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.pocketlauncher.data.LauncherSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
@@ -121,7 +129,13 @@ object RetroAchievementsService {
     private val _scanProgress = MutableStateFlow<RaScanProgress?>(null)
     val scanProgress: StateFlow<RaScanProgress?> = _scanProgress.asStateFlow()
 
+    private val raScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var activeScanJob: Job? = null
+
     fun clearAllCaches() {
+        cancelLibraryScan()
         _summariesByGameId.value = emptyMap()
         _userSummary.value = null
         _loadingGameIds.value = emptySet()
@@ -135,13 +149,54 @@ object RetroAchievementsService {
 
     fun cancelLibraryScan() {
         scanCancelRequested = true
+        val job = activeScanJob
+        if (job != null && job.isActive) {
+            job.cancel()
+        } else {
+            _scanProgress.value = null
+        }
+    }
+
+    /**
+     * Launches a full RetroAchievements library link & sync scan on a process-scoped
+     * IO coroutine so closing Settings does not cancel or stall the scan.
+     */
+    fun launchLibraryScan(context: Context) {
+        if (activeScanJob?.isActive == true) return
+        val appContext = context.applicationContext
+        scanCancelRequested = false
+        val job = raScope.launch {
+            val linked = scanAllLibrary(appContext)
+            val wasCancelled = scanCancelRequested
+            if (!wasCancelled) {
+                runCatching { loadUserSummary(appContext, forceRefresh = true) }
+                val localizedContext = LauncherSettings.localizedContext(appContext)
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        localizedContext,
+                        localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_ra_scan_done, linked),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        activeScanJob = job
+        job.invokeOnCompletion {
+            if (activeScanJob === job) {
+                activeScanJob = null
+            }
+            if (_scanProgress.value != null) {
+                _scanProgress.value = null
+            }
+        }
     }
 
     suspend fun scanAllLibrary(context: Context): Int = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
         val prefs = LauncherSettings.prefs.value
         val username = prefs.gameHubRaUsername?.takeIf { it.isNotBlank() } ?: return@withContext 0
         val apiKey = prefs.gameHubRaApiKey?.takeIf { it.isNotBlank() } ?: return@withContext 0
-        loadCachesIfNeeded(context)
+        loadCachesIfNeeded(appContext)
 
         val candidates = GameLibraryRepository.state.value.games.filter {
             !it.romUri.isNullOrBlank() && it.systemId != GameSystem.ANDROID.id &&
@@ -153,6 +208,8 @@ object RetroAchievementsService {
         val completed = AtomicInteger(0)
         val matched = AtomicInteger(0)
         val updatedSummaries = _summariesByGameId.value.toMutableMap()
+        var hashesDirty = false
+        var summariesDirty = false
 
         _scanProgress.value = RaScanProgress(
             active = true,
@@ -162,91 +219,160 @@ object RetroAchievementsService {
             matchedCount = 0
         )
 
-        // 1. Single fast API call to get user's completion progress (including HighestAwardKind) for all played games
-        val userCompletionByGameId = fetchUserCompletionProgress(username, apiKey)
-
-        // 2. Pre-warm per-console game lists once per console (cached locally, paced to respect RA rate limits)
-        candidates.mapNotNull { GameSystem.fromId(it.systemId)?.raConsoleId }.distinct().forEach { consoleId ->
-            if (!scanCancelRequested) {
-                loadConsoleGameList(context, apiKey, consoleId)
-            }
-        }
-
-        // 3. Match every candidate ROM sequentially with gentle pacing so RA never returns HTTP 429
-        for (game in candidates) {
-            if (scanCancelRequested) break
-            var hash = game.romHash
-            var raGameId = game.raGameId
-            var consoleGame: RaConsoleGame? = null
-            val consoleId = GameSystem.fromId(game.systemId)?.raConsoleId
-            val consoleList = if (consoleId != null) loadConsoleGameList(context, apiKey, consoleId) else emptyList()
-
-            if (raGameId == null && game.systemId in directMd5Systems) {
-                hash = hash ?: computeAndCacheHash(context, game)
-                if (hash != null) {
-                    raGameId = lookupGameIdByHash(hash)
-                    kotlinx.coroutines.delay(180L)
+        try {
+            // 1. Single fast API call to get user's completion progress (including HighestAwardKind) for all played games
+            val userCompletionByGameId = withTimeoutOrNull(25_000L) {
+                try {
+                    fetchUserCompletionProgress(username, apiKey)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    emptyMap()
                 }
-            }
-            if (raGameId == null && consoleList.isNotEmpty()) {
-                raGameId = matchGameIdByTitle(game.cleanTitle, consoleList)
-                    ?: matchGameIdByTitle(GameLibraryUtils.romBaseName(game.fileName), consoleList)
-            }
-            if (raGameId != null) {
-                consoleGame = consoleList.firstOrNull { it.id == raGameId }
-                if (game.romHash != hash || game.raGameId != raGameId) {
-                    GameLibraryRepository.updateGameEntry(context, game.copy(romHash = hash, raGameId = raGameId))
-                }
-                val userProg = userCompletionByGameId[raGameId]
-                val existing = updatedSummaries[game.id]
-                val summary = when {
-                    userProg != null -> {
-                        // Fetch full achievement list for games the user has actually played on RA,
-                        // preserving HighestAwardKind from API_GetUserCompletionProgress (which
-                        // API_GetGameInfoAndUserProgress often omits).
-                        val full = fetchGameProgress(username, apiKey, raGameId)
-                        kotlinx.coroutines.delay(220L)
-                        full?.copy(highestAwardKind = full.highestAwardKind ?: userProg.highestAwardKind) ?: userProg
-                    }
-                    existing != null && existing.gameId == raGameId -> existing
-                    consoleGame != null -> RetroAchievementsSummary(
-                        gameId = raGameId,
-                        title = consoleGame.title,
-                        iconUrl = consoleGame.iconUrl,
-                        numAwarded = 0,
-                        numAwardedHardcore = 0,
-                        numTotal = consoleGame.numAchievements,
-                        pointsEarned = 0,
-                        pointsTotal = consoleGame.points,
-                        completionPercent = 0,
-                        highestAwardKind = null,
-                        achievements = emptyList()
-                    )
-                    else -> {
-                        val full = fetchGameProgress(username, apiKey, raGameId)
-                        kotlinx.coroutines.delay(220L)
-                        full
+            } ?: emptyMap()
+
+            // 2. Pre-warm per-console game lists once per console (cached locally, guarded by timeout)
+            val distinctSystems = candidates
+                .mapNotNull { g -> GameSystem.fromId(g.systemId)?.let { sys -> sys.raConsoleId?.let { id -> id to sys.displayName } } }
+                .distinctBy { it.first }
+            for ((consoleId, sysName) in distinctSystems) {
+                if (scanCancelRequested || !currentCoroutineContext().isActive) break
+                _scanProgress.value = RaScanProgress(
+                    active = true,
+                    currentTitle = sysName,
+                    completed = 0,
+                    total = candidates.size,
+                    matchedCount = 0
+                )
+                withTimeoutOrNull(20_000L) {
+                    try {
+                        loadConsoleGameList(appContext, apiKey, consoleId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        emptyList()
                     }
                 }
-                if (summary != null) {
-                    updatedSummaries[game.id] = summary
-                }
-                matched.incrementAndGet()
             }
-            val done = completed.incrementAndGet()
-            _scanProgress.value = RaScanProgress(
-                active = !scanCancelRequested,
-                currentTitle = game.cleanTitle,
-                completed = done,
-                total = candidates.size,
-                matchedCount = matched.get()
-            )
-        }
 
-        _summariesByGameId.value = updatedSummaries
-        saveRaCache(context, updatedSummaries)
-        _scanProgress.value = null
-        matched.get()
+            // 3. Match every candidate ROM sequentially with gentle pacing & per-game timeout so RA never stalls
+            for (game in candidates) {
+                if (scanCancelRequested || !currentCoroutineContext().isActive) break
+                _scanProgress.value = RaScanProgress(
+                    active = true,
+                    currentTitle = game.cleanTitle,
+                    completed = completed.get(),
+                    total = candidates.size,
+                    matchedCount = matched.get()
+                )
+                val perGameMatched = withTimeoutOrNull(20_000L) {
+                    try {
+                        var hash = game.romHash
+                        var raGameId = game.raGameId
+                        var consoleGame: RaConsoleGame? = null
+                        val consoleId = GameSystem.fromId(game.systemId)?.raConsoleId
+                        val consoleList = if (consoleId != null) {
+                            consoleListCache[consoleId] ?: loadConsoleGameList(appContext, apiKey, consoleId)
+                        } else emptyList()
+
+                        if (raGameId == null && game.systemId in directMd5Systems) {
+                            val prevHash = hash
+                            hash = hash ?: computeAndCacheHash(appContext, game, saveImmediately = false)
+                            if (hash != null && prevHash == null) hashesDirty = true
+                            if (hash != null && !scanCancelRequested) {
+                                raGameId = lookupGameIdByHash(hash)
+                                kotlinx.coroutines.delay(140L)
+                            }
+                        }
+                        if (raGameId == null && consoleList.isNotEmpty() && !scanCancelRequested) {
+                            raGameId = matchGameIdByTitle(game.cleanTitle, consoleList)
+                                ?: matchGameIdByTitle(GameLibraryUtils.romBaseName(game.fileName), consoleList)
+                        }
+                        if (raGameId != null && !scanCancelRequested) {
+                            consoleGame = consoleList.firstOrNull { it.id == raGameId }
+                            if (game.romHash != hash || game.raGameId != raGameId) {
+                                GameLibraryRepository.updateGameEntry(appContext, game.copy(romHash = hash, raGameId = raGameId))
+                            }
+                            val userProg = userCompletionByGameId[raGameId]
+                            val existing = updatedSummaries[game.id]
+                            val summary = when {
+                                userProg != null -> {
+                                    // Fetch full achievement list for games the user has actually played on RA,
+                                    // preserving HighestAwardKind from API_GetUserCompletionProgress (which
+                                    // API_GetGameInfoAndUserProgress often omits).
+                                    val full = fetchGameProgress(username, apiKey, raGameId)
+                                    kotlinx.coroutines.delay(180L)
+                                    full?.copy(highestAwardKind = full.highestAwardKind ?: userProg.highestAwardKind) ?: userProg
+                                }
+                                existing != null && existing.gameId == raGameId -> existing
+                                consoleGame != null -> RetroAchievementsSummary(
+                                    gameId = raGameId,
+                                    title = consoleGame.title,
+                                    iconUrl = consoleGame.iconUrl,
+                                    numAwarded = 0,
+                                    numAwardedHardcore = 0,
+                                    numTotal = consoleGame.numAchievements,
+                                    pointsEarned = 0,
+                                    pointsTotal = consoleGame.points,
+                                    completionPercent = 0,
+                                    highestAwardKind = null,
+                                    achievements = emptyList()
+                                )
+                                else -> {
+                                    val full = fetchGameProgress(username, apiKey, raGameId)
+                                    kotlinx.coroutines.delay(180L)
+                                    full
+                                }
+                            }
+                            if (summary != null) {
+                                updatedSummaries[game.id] = summary
+                                summariesDirty = true
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        false
+                    }
+                } ?: false
+
+                if (perGameMatched) {
+                    val m = matched.incrementAndGet()
+                    if (m % 10 == 0) {
+                        val snapshot = updatedSummaries.toMap()
+                        _summariesByGameId.value = snapshot
+                        runCatching { saveRaCache(appContext, snapshot) }
+                        if (hashesDirty) {
+                            runCatching { saveHashCache(appContext) }
+                            hashesDirty = false
+                        }
+                        summariesDirty = false
+                    }
+                }
+                val done = completed.incrementAndGet()
+                _scanProgress.value = RaScanProgress(
+                    active = !scanCancelRequested,
+                    currentTitle = game.cleanTitle,
+                    completed = done,
+                    total = candidates.size,
+                    matchedCount = matched.get()
+                )
+            }
+            matched.get()
+        } finally {
+            if (summariesDirty || updatedSummaries.size != _summariesByGameId.value.size) {
+                val snapshot = updatedSummaries.toMap()
+                _summariesByGameId.value = snapshot
+                runCatching { saveRaCache(appContext, snapshot) }
+            }
+            if (hashesDirty) {
+                runCatching { saveHashCache(appContext) }
+            }
+            _scanProgress.value = null
+        }
     }
 
     private val hashCache = ConcurrentHashMap<String, String>()
@@ -477,7 +603,7 @@ object RetroAchievementsService {
         }
     }
 
-    private fun computeAndCacheHash(context: Context, game: GameEntry): String? {
+    private fun computeAndCacheHash(context: Context, game: GameEntry, saveImmediately: Boolean = true): String? {
         val uriStr = game.romUri ?: return null
         val uri = Uri.parse(uriStr)
         val size = queryFileSize(context, uri)
@@ -505,7 +631,9 @@ object RetroAchievementsService {
         }.getOrNull() ?: return null
 
         hashCache[cacheKey] = computed
-        saveHashCache(context)
+        if (saveImmediately) {
+            saveHashCache(context)
+        }
         return computed
     }
 
@@ -1181,13 +1309,14 @@ object RetroAchievementsService {
 
     private fun httpGet(urlStr: String): String? {
         if (!urlStr.startsWith("https://")) return null
-        var backoffMs = 1_200L
+        var backoffMs = 1_000L
         repeat(3) { attempt ->
+            if (Thread.currentThread().isInterrupted) return null
             val outcome = runCatching {
                 val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 10_000
-                    readTimeout = 25_000
+                    connectTimeout = 8_000
+                    readTimeout = 15_000
                     setRequestProperty("User-Agent", "PocketLauncher/1.0")
                 }
                 try {
@@ -1199,6 +1328,7 @@ object RetroAchievementsService {
                         var total = 0
                         conn.inputStream.use { stream ->
                             while (true) {
+                                if (Thread.currentThread().isInterrupted) return@runCatching Pair(code, null as String?)
                                 val n = stream.read(buf)
                                 if (n <= 0) break
                                 total += n
@@ -1209,7 +1339,7 @@ object RetroAchievementsService {
                         Pair(code, out.toString(Charsets.UTF_8.name()))
                     } else {
                         val retryAfterSec = conn.getHeaderField("Retry-After")?.toLongOrNull()
-                        if (code == 429 && retryAfterSec != null && retryAfterSec in 1..10) {
+                        if (code == 429 && retryAfterSec != null && retryAfterSec in 1..8) {
                             backoffMs = retryAfterSec * 1_000L
                         }
                         Pair(code, null as String?)
@@ -1221,8 +1351,19 @@ object RetroAchievementsService {
 
             if (outcome.second != null) return outcome.second
             if ((outcome.first == 429 || outcome.first in 500..599) && attempt < 2) {
-                runCatching { Thread.sleep(backoffMs) }
-                backoffMs = (backoffMs * 2).coerceAtMost(6_000L)
+                var remaining = backoffMs
+                while (remaining > 0L) {
+                    if (scanCancelRequested || Thread.currentThread().isInterrupted) return null
+                    val slice = minOf(remaining, 150L)
+                    try {
+                        Thread.sleep(slice)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        return null
+                    }
+                    remaining -= slice
+                }
+                backoffMs = (backoffMs * 2).coerceAtMost(5_000L)
             } else {
                 return null
             }

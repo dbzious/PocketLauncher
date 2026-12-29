@@ -152,7 +152,10 @@ internal fun GameHubSystemSelector(
     usingGamepad: Boolean,
     focusedHeaderAction: SystemHeaderAction? = null,
     reorderingSystemKey: String? = null,
-    heroContent: (@Composable () -> Unit)? = null,
+    heroContent: (@Composable (isExpandedShowcase: Boolean) -> Unit)? = null,
+    heroVisible: Boolean = false,
+    onHeroBottomPxChanged: (Float) -> Unit = {},
+    onHeroRevealFracChanged: (Float) -> Unit = {},
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     carouselState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
@@ -333,17 +336,35 @@ internal fun GameHubSystemSelector(
             !themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, key).isNullOrBlank()
         }
     }
+    val sheetBgColor = when {
+        prefs.gameHubAmoledSurface -> androidx.compose.ui.graphics.Color.Black
+        hasWindowThemeBg -> colors.surface.copy(alpha = 0.92f)
+        else -> surfaceBg
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 selectorRootOrigin = coords.positionInWindow()
             }
-            .background(if (hasWindowThemeBg) androidx.compose.ui.graphics.Color.Transparent else surfaceBg)
+            .background(if (hasWindowThemeBg || heroContent != null) androidx.compose.ui.graphics.Color.Transparent else surfaceBg)
     ) {
-    Column(
-        modifier = Modifier.fillMaxSize()
-    ) {
+    PocketHubHeroSheetContainer(
+        heroSupported = heroContent != null,
+        heroVisible = heroVisible,
+        defaultHeroHeightFraction = 0.28f,
+        minHeroHeight = 112.dp,
+        maxHeroHeight = 188.dp,
+        sheetBgColor = sheetBgColor,
+        transparentSheetWhenFlat = hasWindowThemeBg,
+        bottomInset = bottomContentPadding,
+        hapticEnabled = prefs.hapticEnabled,
+        heroBlurDp = if (contextBlurRadius > 0.1f) contextBlurRadius.dp else 0.dp,
+        headerBlurDp = if (contextBlurRadius > 0.1f) contextBlurRadius.dp else 0.dp,
+        onSheetTopInWindowChanged = onHeroBottomPxChanged,
+        onRevealFractionChanged = onHeroRevealFracChanged,
+        heroContent = heroContent,
+        headerContent = {
         // Slim header bar with Fredoka brand title and squircle action buttons
         val fredoka = remember {
             FontFamily(
@@ -357,7 +378,6 @@ internal fun GameHubSystemSelector(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (contextBlurRadius > 0.1f) Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -456,16 +476,8 @@ internal fun GameHubSystemSelector(
                 )
             }
         }
-
-        if (heroContent != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (contextBlurRadius > 0.1f) Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded) else Modifier)
-            ) {
-                heroContent()
-            }
-        }
+        },
+        bodyContent = {
 
         if (allGames.isEmpty() && collections.none { it is GameHubCollection.System }) {
             Box(
@@ -1045,7 +1057,8 @@ internal fun GameHubSystemSelector(
                 }
             }
         }
-    }
+        }
+    )
 
     val draggedCol = draggingKey?.let { key -> displayCollections.firstOrNull { it.key == key } }
     if (draggedCol != null && dragOverlaySize.width > 0 && dragOverlaySize.height > 0) {

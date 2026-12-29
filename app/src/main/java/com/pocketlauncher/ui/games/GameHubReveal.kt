@@ -1,9 +1,12 @@
 package com.pocketlauncher.ui.games
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,10 +18,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -73,6 +79,14 @@ fun GameHubWindowBackdrop(
     val hubSettingsBlurFracState = remember(screenKey) { GameLibraryRepository.hubSettingsBlurFractionState(screenKey) }
     val hubModalDimFracState = remember(screenKey) { GameLibraryRepository.hubModalDimFractionState(screenKey) }
     val liveBackdropAlphaState = remember(screenKey) { GameLibraryRepository.liveBackdropAlphaState(screenKey) }
+    val singleScreenHero by remember(screenKey) { GameLibraryRepository.singleScreenHeroState(screenKey) }.collectAsState()
+    val singleScreenHeroBottomPxState = remember(screenKey) { GameLibraryRepository.singleScreenHeroBottomPxState(screenKey) }
+    val singleScreenHeroRevealFracState = remember(screenKey) { GameLibraryRepository.singleScreenHeroRevealFracState(screenKey) }
+    val singleHeroAlpha by animateFloatAsState(
+        targetValue = if (singleScreenHero.active) 1f else 0f,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
+        label = "singleScreenHeroBackdropAlpha"
+    )
     val isCompanion = prefs.isPocketHubDualScreen() && (
         prefs.gameHubPreferredHostScreen != screenKey ||
             (activeHost != null && activeHost != screenKey)
@@ -263,6 +277,97 @@ fun GameHubWindowBackdrop(
                 soundEnabled = prefs.gameHubVideoSoundEnabled,
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        // Full-bleed single-screen hero artwork/video extending behind the status bar and behind the
+        // rounded top corners of the drawer-style sheet below. Clipped & scrimmed purely in GPU draw
+        // phase so dragging the sheet never recomposes or re-measures the image.
+        if (!isCompanion && singleHeroAlpha > 0.01f) {
+            val density = LocalDensity.current
+            val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+            val fallbackBandPx = with(density) { statusBarTopPx + 188.dp.toPx() }
+            val extraOverlapPx = with(density) { 40.dp.toPx() }
+            val hubBlurFrac = hubSettingsBlurFracState.floatValue
+            val heroBlurDp = if (hubBlurFrac > 0.01f) (14f * hubBlurFrac).dp else 0.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = singleHeroAlpha
+                        if (animationsEnabled) {
+                            val revealFrac = singleScreenHeroRevealFracState.floatValue.coerceIn(0f, 1f)
+                            val parallaxScale = 1.05f - (0.05f * revealFrac)
+                            scaleX = parallaxScale
+                            scaleY = parallaxScale
+                        }
+                    }
+                    .drawWithContent {
+                        val measured = singleScreenHeroBottomPxState.floatValue
+                        val clipBottom = ((if (measured > 1f) measured else fallbackBandPx) + extraOverlapPx)
+                            .coerceIn(1f, size.height.coerceAtLeast(1f))
+                        clipRect(left = 0f, top = 0f, right = size.width, bottom = clipBottom) {
+                            this@drawWithContent.drawContent()
+                            val revealFrac = singleScreenHeroRevealFracState.floatValue.coerceIn(0f, 1f)
+                            val topAlpha = 0.36f - (0.10f * revealFrac)
+                            val midAlpha = 0.44f - (0.30f * revealFrac)
+                            val bottomAlpha = 0.64f - (0.16f * revealFrac)
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = topAlpha),
+                                    0.48f to Color.Black.copy(alpha = midAlpha),
+                                    1f to Color.Black.copy(alpha = bottomAlpha),
+                                    startY = 0f,
+                                    endY = clipBottom
+                                ),
+                                topLeft = Offset.Zero,
+                                size = Size(size.width, clipBottom)
+                            )
+                        }
+                    }
+                    .then(
+                        if (heroBlurDp > 0.2.dp) {
+                            Modifier.blur(heroBlurDp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                        } else Modifier
+                    )
+            ) {
+                Crossfade(
+                    targetState = singleScreenHero.artUri,
+                    animationSpec = if (animationsEnabled) tween(260) else snap(),
+                    label = "singleScreenHeroWindowArt"
+                ) { uri ->
+                    if (!uri.isNullOrBlank()) {
+                        RemoteOrLocalImage(
+                            uriString = uri,
+                            contentDescription = null,
+                            maxDimension = 960,
+                            contentScale = ContentScale.Crop,
+                            showPlaceholder = false,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            hubColorScheme.primaryContainer.copy(alpha = 0.62f),
+                                            hubColorScheme.surfaceContainerHigh
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                }
+                val activeHeroVideo = singleScreenHero.videoUri
+                if (!activeHeroVideo.isNullOrBlank()) {
+                    GamePreviewVideoLayer(
+                        videoUri = activeHeroVideo,
+                        dimAlpha = 0f,
+                        soundEnabled = prefs.gameHubVideoSoundEnabled,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
         val modalDimFrac = hubModalDimFracState.floatValue
         if (modalDimFrac > 0.005f) {

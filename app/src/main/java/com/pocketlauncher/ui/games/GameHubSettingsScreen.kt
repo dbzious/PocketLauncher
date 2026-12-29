@@ -566,7 +566,7 @@ internal fun GameHubSettingsScreen(
     }
 
     val regions = listOf("eu", "us", "jp", "wor")
-    val scraperProviders = listOf("AUTO", "TGDB", "SCREENSCRAPER", "LIBRETRO")
+    val scraperProviders = listOf("AUTO", "TGDB", "SCREENSCRAPER")
     val densities = listOf("COMPACT", "COMFORTABLE", "LARGE")
     val cornerStyles = listOf("SOFT", "ROUNDED", "EXPRESSIVE")
     val coverFits = listOf("CROP", "FIT")
@@ -789,14 +789,7 @@ internal fun GameHubSettingsScreen(
                 if (prefs.gameHubRaUsername.isNullOrBlank() || prefs.gameHubRaApiKey.isNullOrBlank()) {
                     showRaCredsDialog = true
                 } else if (raScanProgress?.active != true) {
-                    scope.launch {
-                        val linked = RetroAchievementsService.scanAllLibrary(context)
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.pocket_hub_ra_scan_done, linked),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                    RetroAchievementsService.launchLibraryScan(context)
                 }
             }
             HubSettingRow.RaCancelScan -> RetroAchievementsService.cancelLibraryScan()
@@ -816,6 +809,24 @@ internal fun GameHubSettingsScreen(
             }
             GamepadAction.NEXT_PAGE -> {
                 activeSectionIndex = GameHubNavigation.nextTabIndex(activeSectionIndex, sections.size, 1)
+                true
+            }
+            GamepadAction.FIRST_PAGE -> {
+                if (focusInDrawer) activeSectionIndex = 0
+                else if (rows.isNotEmpty()) {
+                    focusedRowIndex = 0
+                    secondaryActionSelected = false
+                    scope.launch { if (prefs.animationsEnabled) contentScrollState.animateScrollTo(0) else contentScrollState.scrollTo(0) }
+                }
+                true
+            }
+            GamepadAction.LAST_PAGE -> {
+                if (focusInDrawer) activeSectionIndex = sections.lastIndex.coerceAtLeast(0)
+                else if (rows.isNotEmpty()) {
+                    focusedRowIndex = rows.lastIndex
+                    secondaryActionSelected = false
+                    scope.launch { if (prefs.animationsEnabled) contentScrollState.animateScrollTo(contentScrollState.maxValue) else contentScrollState.scrollTo(contentScrollState.maxValue) }
+                }
                 true
             }
             GamepadAction.DPAD_UP -> {
@@ -1338,7 +1349,7 @@ private fun SettingsRowsList(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val regions = listOf("eu", "us", "jp", "wor")
-    val scraperProviders = listOf("AUTO", "TGDB", "SCREENSCRAPER", "LIBRETRO")
+    val scraperProviders = listOf("AUTO", "TGDB", "SCREENSCRAPER")
     val totalRows = remember(groups) { groups.sumOf { it.rows.size } }
 
     if (totalRows == 0) {
@@ -1773,15 +1784,14 @@ private fun SettingsRowsList(
                 }
 
                 HubSettingRow.ScraperProvider -> {
-                    val providers = listOf("AUTO", "TGDB", "SCREENSCRAPER", "LIBRETRO")
+                    val providers = listOf("AUTO", "TGDB", "SCREENSCRAPER")
                     val pIdx = providers.indexOfFirst { it.equals(prefs.gameHubScraperProvider, ignoreCase = true) }.coerceAtLeast(0)
                     HubSegmentedCard(
                         title = stringResource(R.string.pocket_hub_scraper_provider_title),
                         options = listOf(
                             stringResource(R.string.pocket_hub_scraper_provider_auto),
                             stringResource(R.string.pocket_hub_scraper_provider_tgdb),
-                            stringResource(R.string.pocket_hub_scraper_provider_ss),
-                            stringResource(R.string.pocket_hub_scraper_provider_libretro)
+                            stringResource(R.string.pocket_hub_scraper_provider_ss)
                         ),
                         selectedIdx = pIdx,
                         focused = focused
@@ -1790,7 +1800,11 @@ private fun SettingsRowsList(
                 HubSettingRow.TgdbApiKey -> HubActionItemCard(
                     icon = Icons.Rounded.Key,
                     title = stringResource(R.string.pocket_hub_tgdb_key_title),
-                    subtitle = if (!prefs.gameHubTgdbApiKey.isNullOrBlank()) stringResource(R.string.pocket_hub_tgdb_key_configured) else stringResource(R.string.pocket_hub_tgdb_key_missing),
+                    subtitle = when {
+                        !prefs.gameHubTgdbApiKey.isNullOrBlank() -> stringResource(R.string.pocket_hub_tgdb_key_configured)
+                        com.pocketlauncher.BuildConfig.TGDB_PUBLIC_API_KEY.isNotBlank() -> stringResource(R.string.pocket_hub_tgdb_key_builtin)
+                        else -> stringResource(R.string.pocket_hub_tgdb_key_missing)
+                    },
                     focused = focused,
                     onPrimaryClick = { onFocusRow(idx); onActivate(row, false) }
                 )

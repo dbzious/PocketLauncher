@@ -1629,14 +1629,18 @@ private fun PocketHubPagerPage(
                     )
                     val hubSettingsOpenScreens by com.pocketlauncher.data.games.GameLibraryRepository.hubSettingsOpenScreens.collectAsState()
                     val isHubSettingsOpen = homeScreenKey in hubSettingsOpenScreens
-                    if (isGameHubHostPage && !showDrawer && !showSettings && !isHubSettingsOpen) {
+                    val canSwipeUpDrawer by remember(homeScreenKey) {
+                        val revealState = com.pocketlauncher.data.games.GameLibraryRepository.singleScreenHeroRevealFracState(homeScreenKey)
+                        androidx.compose.runtime.derivedStateOf { revealState.floatValue < 0.05f }
+                    }
+                    if (isGameHubHostPage && !showDrawer && !showSettings && !isHubSettingsOpen && canSwipeUpDrawer) {
                         val density = androidx.compose.ui.platform.LocalDensity.current
                         val swipeThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(44.dp)
+                                .height(24.dp)
                                 .pointerInput(Unit) {
                                     var totalDy = 0f
                                     var triggered = false
