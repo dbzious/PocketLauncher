@@ -12,7 +12,23 @@ class BackupPreferencesTest {
     }
 
     @Test fun userPreferencesRemainTransferable() {
-        listOf("primary_grid_cols", "secondary_contextual_gamepad_hints", "primary_dynamic_colors", "primary_custom_theme_color", "gamepad_short_bindings", "screen_swap_enabled", "primary_hidden_pkgs").forEach {
+        listOf(
+            "primary_grid_cols",
+            "secondary_contextual_gamepad_hints",
+            "primary_dynamic_colors",
+            "primary_custom_theme_color",
+            "primary_folder_style",
+            "secondary_folder_style",
+            "ui_sound_pack",
+            "ui_sound_volume",
+            "console_status_bar_show_temp",
+            "game_hub_sgdb_api_key",
+            "game_hub_custom_emulators",
+            "bottom_hub_notes_list",
+            "gamepad_short_bindings",
+            "screen_swap_enabled",
+            "primary_hidden_pkgs"
+        ).forEach {
             assertTrue(it, BackupManager.isTransferableSetting(it))
         }
     }

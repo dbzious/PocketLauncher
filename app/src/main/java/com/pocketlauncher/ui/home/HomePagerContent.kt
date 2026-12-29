@@ -1166,10 +1166,13 @@ internal fun HomePagerSection(
                                         fr in item.row until (item.row + item.rowSpan)
                                 } == true
                             val widgetInfo = remember(item.appWidgetId) {
-                                widgetHostManager.getWidgetInfo(item.appWidgetId)
+                                if (item.isUnboundPlaceholder) null
+                                else widgetHostManager.getWidgetInfo(item.appWidgetId)
                             }
-                            val widgetTitle = remember(widgetInfo) {
-                                widgetInfo?.loadLabel(context.packageManager) ?: context.getString(R.string.widget_fallback_label)
+                            val widgetTitle = remember(widgetInfo, item.providerLabel) {
+                                widgetInfo?.loadLabel(context.packageManager)
+                                    ?: item.providerLabel?.takeIf { it.isNotBlank() }
+                                    ?: context.getString(R.string.widget_fallback_label)
                             }
                             var widgetRedrawTick by remember(item.id) { mutableIntStateOf(0) }
                             val widgetBlurRadius = if (!isResizingThis && item.id != focusedPopupItemId) contextBlurRadius else 0f
@@ -1240,6 +1243,67 @@ internal fun HomePagerSection(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
+                                if (item.isUnboundPlaceholder) {
+                                    androidx.compose.material3.Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.5.dp,
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (!homeAux.isEditingUi) {
+                                                        com.pocketlauncher.widget.WidgetBindDelegate.requestRebind(homeScreenKey, item)
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    if (hapticEnabled) {
+                                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                    }
+                                                    homeAux.widgetMenuTargetId = item.id
+                                                    if (!screenSettings.lockLayout) {
+                                                        homeAux.resizingWidgetId = item.id
+                                                    }
+                                                }
+                                            )
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Widgets,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(28.dp)
+                                            )
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.widget_rebind_placeholder_title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.widget_rebind_placeholder_sub, widgetTitle),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                } else {
                                 AndroidView(
                                     factory = { ctx ->
                                         WidgetTouchContainer(ctx).apply {
@@ -1345,6 +1409,7 @@ internal fun HomePagerSection(
                                         .fillMaxSize()
                                         .padding(horizontal = 4.dp)
                                 )
+                                }
                                 if (homeAux.isEditingUi) {
                                     UiEditSelectionOverlay(
                                         selected = item.id in homeAux.selectedItemIds,

@@ -115,8 +115,16 @@ sealed interface HomeItem {
         override val col: Int,
         override val row: Int,
         override val colSpan: Int = 2,
-        override val rowSpan: Int = 2
-    ) : HomeItem
+        override val rowSpan: Int = 2,
+        val providerPackage: String? = null,
+        val providerClass: String? = null,
+        val providerLabel: String? = null
+    ) : HomeItem {
+        val isUnboundPlaceholder: Boolean
+            get() = appWidgetId == android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID &&
+                !providerPackage.isNullOrBlank() &&
+                !providerClass.isNullOrBlank()
+    }
 
     @Immutable
     data class AppPair(
@@ -1721,6 +1729,32 @@ object HomeGridRepository {
         }
     }
 
+    fun rebindPlaceholderWidget(
+        context: Context,
+        screenKey: String,
+        itemId: String,
+        newAppWidgetId: Int,
+        providerPackage: String?,
+        providerClass: String?,
+        providerLabel: String?
+    ): Boolean {
+        val current = _itemsByScreen.value[screenKey] ?: return false
+        var replaced = false
+        val updated = current.map { item ->
+            if (item is HomeItem.Widget && item.id == itemId) {
+                replaced = true
+                item.copy(
+                    appWidgetId = newAppWidgetId,
+                    providerPackage = providerPackage ?: item.providerPackage,
+                    providerClass = providerClass ?: item.providerClass,
+                    providerLabel = providerLabel ?: item.providerLabel
+                )
+            } else item
+        }
+        if (replaced) saveItems(context, screenKey, updated)
+        return replaced
+    }
+
     fun pruneInvalidWidgets(
         context: Context,
         screenKey: String,
@@ -1729,7 +1763,7 @@ object HomeGridRepository {
     ) {
         val current = _itemsByScreen.value[screenKey] ?: return
         val invalidWidgets = current.filterIsInstance<HomeItem.Widget>()
-            .filter { !isValidWidgetId(it.appWidgetId) }
+            .filter { !it.isUnboundPlaceholder && !isValidWidgetId(it.appWidgetId) }
         if (invalidWidgets.isEmpty()) return
         val invalidIds = invalidWidgets.map { it.id }.toSet()
         saveItems(context, screenKey, current.filterNot { it.id in invalidIds })
