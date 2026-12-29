@@ -632,6 +632,9 @@
     <string name="game_hub_scrape_game">Scrape metadata</string>
     <string name="game_hub_scrape_done">Artwork and metadata updated</string>
     <string name="game_hub_scrape_failed">No metadata found for this game</string>
+    <string name="pocket_hub_scrape_already_running">Scraping is already in progress</string>
+    <string name="pocket_hub_scrape_ss_quota">ScreenScraper daily quota exceeded. Try again tomorrow or switch scraper source.</string>
+    <string name="pocket_hub_scrape_ss_auth">ScreenScraper login failed. Check your credentials in Scraper settings.</string>
     <string name="game_hub_gallery_screenshot">Screenshot</string>
     <string name="game_hub_gallery_fanart">Fanart</string>
     <string name="game_hub_gallery_title">Title</string>
@@ -652,7 +655,7 @@
     <string name="settings_game_hub_data_folder_default">Default: %1$s</string>
     <string name="settings_game_hub_restore_default">Restore default</string>
     <string name="settings_game_hub_scraper_section">Scraper &amp; ScreenScraper</string>
-    <string name="settings_game_hub_scraper_sub">Optional ScreenScraper account for higher quota and richer art. Libretro thumbnails are used as fallback.</string>
+    <string name="settings_game_hub_scraper_sub">Download only missing metadata and artwork for selected systems</string>
     <string name="settings_game_hub_ss_user">ScreenScraper user</string>
     <string name="settings_game_hub_ss_password">Password</string>
     <string name="settings_game_hub_scrape_system">Scrape system</string>
@@ -780,10 +783,10 @@
     <string name="pocket_hub_scraper_provider_auto">Auto</string>
     <string name="pocket_hub_scraper_provider_tgdb">TheGamesDB</string>
     <string name="pocket_hub_scraper_provider_ss">ScreenScraper</string>
-    <string name="pocket_hub_scraper_provider_libretro">Libretro</string>
     <string name="pocket_hub_tgdb_key_title">TheGamesDB API Key</string>
-    <string name="pocket_hub_tgdb_key_hint">Public API key from TheGamesDB</string>
-    <string name="pocket_hub_tgdb_key_configured">API key configured</string>
+    <string name="pocket_hub_tgdb_key_hint">Custom API key (optional)</string>
+    <string name="pocket_hub_tgdb_key_configured">Custom API key configured</string>
+    <string name="pocket_hub_tgdb_key_builtin">Built-in public key active (optional override)</string>
     <string name="pocket_hub_tgdb_key_missing">Not configured (required for TheGamesDB)</string>
     <string name="pocket_hub_ra_scan_library">Scan &amp; link library</string>
     <string name="pocket_hub_ra_scan_library_sub">Match all ROMs with RetroAchievements and sync progress</string>

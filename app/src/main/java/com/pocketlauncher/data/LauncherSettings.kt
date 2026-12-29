@@ -226,7 +226,7 @@ data class LauncherPrefs(
     val gameHubThemeColor: Int = -1, // -1 = Material You dynamic, 0..11 = themeColorChoices index
     val gameHubThemeBgVariant: String? = null,
     val gameHubSystemCardGameArt: Boolean = true,
-    val gameHubScraperProvider: String = "AUTO", // AUTO, TGDB, SCREENSCRAPER, LIBRETRO
+    val gameHubScraperProvider: String = "AUTO", // AUTO, TGDB, SCREENSCRAPER
     val gameHubTgdbApiKey: String? = null,
     val gameHubScrapeMetadata: Boolean = true,
     val gameHubScrapeCovers: Boolean = true,
@@ -588,7 +588,10 @@ object LauncherSettings {
             gameHubThemeColor = sp.getInt(KEY_GAME_HUB_THEME_COLOR, -1),
             gameHubThemeBgVariant = sp.getString(KEY_GAME_HUB_THEME_BG_VARIANT, null),
             gameHubSystemCardGameArt = sp.getBoolean(KEY_GAME_HUB_SYSTEM_CARD_GAME_ART, true),
-            gameHubScraperProvider = sp.getString(KEY_GAME_HUB_SCRAPER_PROVIDER, "AUTO") ?: "AUTO",
+            gameHubScraperProvider = when (val raw = sp.getString(KEY_GAME_HUB_SCRAPER_PROVIDER, "AUTO")?.uppercase()) {
+                "TGDB", "SCREENSCRAPER", "AUTO" -> raw
+                else -> "AUTO"
+            },
             gameHubTgdbApiKey = sp.getString(KEY_GAME_HUB_TGDB_API_KEY, null),
             gameHubScrapeMetadata = sp.getBoolean(KEY_GAME_HUB_SCRAPE_METADATA, true),
             gameHubScrapeCovers = sp.getBoolean(KEY_GAME_HUB_SCRAPE_COVERS, true),
@@ -1474,9 +1477,13 @@ object LauncherSettings {
     }
 
     fun setGameHubScraperProvider(context: Context, provider: String) {
-        _prefs.value = _prefs.value.copy(gameHubScraperProvider = provider)
+        val normalized = when (provider.uppercase()) {
+            "TGDB", "SCREENSCRAPER", "AUTO" -> provider.uppercase()
+            else -> "AUTO"
+        }
+        _prefs.value = _prefs.value.copy(gameHubScraperProvider = normalized)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_GAME_HUB_SCRAPER_PROVIDER, provider).apply()
+            .putString(KEY_GAME_HUB_SCRAPER_PROVIDER, normalized).apply()
     }
 
     fun setGameHubTgdbApiKey(context: Context, apiKey: String?) {

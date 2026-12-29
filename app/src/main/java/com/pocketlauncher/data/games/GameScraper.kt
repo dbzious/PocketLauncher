@@ -41,6 +41,7 @@ data class ScrapedGameData(
     val titlescreenUrl: String? = null,
     val fanartUrl: String? = null,
     val marqueeUrl: String? = null,
+    val marqueeFallbackUrls: List<String> = emptyList(),
     val physicalMediaUrl: String? = null,
     val box3dUrl: String? = null,
     val miximageUrl: String? = null,
@@ -58,8 +59,13 @@ data class ScrapeProgress(
 
 object GameScraper {
     private const val USER_AGENT = "PocketLauncher/1.0"
-    private const val CONNECT_TIMEOUT_MS = 5_000
-    private const val READ_TIMEOUT_MS = 8_000
+    private const val CONNECT_TIMEOUT_MS = 10_000
+    private const val READ_TIMEOUT_MS = 20_000
+
+    internal enum class ScreenScraperError { NONE, QUOTA_EXCEEDED, AUTH_FAILED }
+
+    @Volatile
+    private var lastScreenScraperError: ScreenScraperError = ScreenScraperError.NONE
 
     private val _progress = MutableStateFlow<ScrapeProgress?>(null)
     val progress: StateFlow<ScrapeProgress?> = _progress.asStateFlow()
@@ -67,19 +73,32 @@ object GameScraper {
     private val scraperScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun launchSingleGameScrape(context: Context, game: GameEntry) {
-        if (_progress.value?.active == true) return
         val appContext = context.applicationContext
-        scraperScope.launch {
-            val ok = scrapeGame(appContext, game)
+        if (_progress.value?.active == true) {
             val localizedContext = LauncherSettings.localizedContext(appContext)
+            android.widget.Toast.makeText(
+                localizedContext,
+                localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_scrape_already_running),
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        scraperScope.launch {
+            lastScreenScraperError = ScreenScraperError.NONE
+            val ok = scrapeGame(appContext, game)
+            val ssErr = lastScreenScraperError
+            val localizedContext = LauncherSettings.localizedContext(appContext)
+            val msgRes = when {
+                ssErr == ScreenScraperError.QUOTA_EXCEEDED -> com.pocketlauncher.R.string.pocket_hub_scrape_ss_quota
+                ssErr == ScreenScraperError.AUTH_FAILED -> com.pocketlauncher.R.string.pocket_hub_scrape_ss_auth
+                ok -> com.pocketlauncher.R.string.game_hub_scrape_done
+                else -> com.pocketlauncher.R.string.game_hub_scrape_failed
+            }
             withContext(Dispatchers.Main) {
                 android.widget.Toast.makeText(
                     localizedContext,
-                    localizedContext.getString(
-                        if (ok) com.pocketlauncher.R.string.game_hub_scrape_done
-                        else com.pocketlauncher.R.string.game_hub_scrape_failed
-                    ),
-                    android.widget.Toast.LENGTH_SHORT
+                    localizedContext.getString(msgRes),
+                    if (ssErr != ScreenScraperError.NONE) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
         }
@@ -91,20 +110,38 @@ object GameScraper {
         onlyMissing: Boolean,
         label: String
     ) {
-        if (_progress.value?.active == true) return
         val appContext = context.applicationContext
+        if (_progress.value?.active == true) {
+            val localizedContext = LauncherSettings.localizedContext(appContext)
+            android.widget.Toast.makeText(
+                localizedContext,
+                localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_scrape_already_running),
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         scraperScope.launch {
+            lastScreenScraperError = ScreenScraperError.NONE
             val count = scrapeSystems(appContext, systemIds, onlyMissing = onlyMissing)
+            val ssErr = lastScreenScraperError
             val localizedContext = LauncherSettings.localizedContext(appContext)
             withContext(Dispatchers.Main) {
+                val msg = when {
+                    count == 0 && ssErr == ScreenScraperError.QUOTA_EXCEEDED ->
+                        localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_scrape_ss_quota)
+                    count == 0 && ssErr == ScreenScraperError.AUTH_FAILED ->
+                        localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_scrape_ss_auth)
+                    else ->
+                        localizedContext.getString(
+                            com.pocketlauncher.R.string.settings_game_hub_scrape_system_done,
+                            count,
+                            label
+                        )
+                }
                 android.widget.Toast.makeText(
                     localizedContext,
-                    localizedContext.getString(
-                        com.pocketlauncher.R.string.settings_game_hub_scrape_system_done,
-                        count,
-                        label
-                    ),
-                    android.widget.Toast.LENGTH_SHORT
+                    msg,
+                    if (ssErr != ScreenScraperError.NONE) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT
                 ).show()
             }
         }
@@ -121,6 +158,21 @@ object GameScraper {
 
     private val libretroIndexCache = java.util.concurrent.ConcurrentHashMap<String, LibretroSystemIndex>()
     private val indexLoadMutex = Mutex()
+    // ScreenScraper free accounts enforce 1 simultaneous thread (HTTP 429/430 if exceeded).
+    // Serialize all *.screenscraper.fr calls through this gate so media downloads never drop.
+    private val screenScraperGate = Semaphore(1)
+
+    internal fun isGameMissingEnabledScrapeAssets(
+        game: GameEntry,
+        prefs: com.pocketlauncher.data.LauncherPrefs
+    ): Boolean =
+        (prefs.gameHubScrapeMetadata && game.description.isNullOrBlank()) ||
+            (prefs.gameHubScrapeCovers && game.coverUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapeScreenshots && game.screenshotUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapeFanart && game.fanartUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapeMarquees && game.marqueeUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapePhysicalMedia && game.physicalMediaUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapeVideos && game.videoUri.isNullOrBlank())
 
     fun cancelActiveScrape() {
         cancelRequested = true
@@ -139,7 +191,7 @@ object GameScraper {
             updatedCount = 0
         )
         try {
-            val perGameTimeoutMs = if (LauncherSettings.prefs.value.gameHubScrapeVideos) 90_000L else 45_000L
+            val perGameTimeoutMs = if (LauncherSettings.prefs.value.gameHubScrapeVideos) 150_000L else 90_000L
             withTimeoutOrNull(perGameTimeoutMs) {
                 try {
                     scrapeSingleInternal(context, game, system, onlyMissing = false)
@@ -167,19 +219,22 @@ object GameScraper {
             .filter { it != GameSystem.ANDROID }
         if (validSystems.isEmpty()) return@withContext 0
 
+        val prefs = LauncherSettings.prefs.value
         val validIds = validSystems.map { it.id }.toSet()
         val allGames = GameLibraryRepository.state.value.games.filter { it.systemId in validIds }
         val games = if (onlyMissing) {
-            allGames.filter { it.coverUri.isNullOrBlank() || it.description.isNullOrBlank() }
+            allGames.filter { isGameMissingEnabledScrapeAssets(it, prefs) }
         } else allGames
         if (games.isEmpty()) return@withContext 0
 
         cancelRequested = false
-        val prefs = LauncherSettings.prefs.value
-        val hasScreenScraper = !prefs.gameHubScreenScraperUser.isNullOrBlank() && !prefs.gameHubScreenScraperPassword.isNullOrBlank()
-        val perGameTimeoutMs = if (prefs.gameHubScrapeVideos) 90_000L else 45_000L
-        // ScreenScraper free accounts allow limited parallel threads; Libretro CDN handles higher concurrency well
-        val concurrency = if (hasScreenScraper) 2 else 4
+        val provider = prefs.gameHubScraperProvider.uppercase(Locale.ROOT)
+        val hasScreenScraper = (provider == "AUTO" || provider == "SCREENSCRAPER") &&
+            !prefs.gameHubScreenScraperUser.isNullOrBlank() &&
+            !prefs.gameHubScreenScraperPassword.isNullOrBlank()
+        val perGameTimeoutMs = if (prefs.gameHubScrapeVideos) 150_000L else 90_000L
+        // ScreenScraper free accounts enforce 1 active thread; serialize games to avoid HTTP 429/430 & timeout starvation
+        val concurrency = if (hasScreenScraper) 1 else 4
         val semaphore = Semaphore(concurrency)
         val completedCount = AtomicInteger(0)
         val updatedCount = AtomicInteger(0)
@@ -303,8 +358,9 @@ object GameScraper {
             )
         }
 
-        // 2. Try TheGamesDB when selected (or AUTO fallback) and API key is configured
-        val tgdbKey = prefs.gameHubTgdbApiKey
+            // 2. Try TheGamesDB when selected (or AUTO fallback) using user override key or built-in public key
+        val tgdbKey = prefs.gameHubTgdbApiKey?.takeIf { it.isNotBlank() }
+            ?: com.pocketlauncher.BuildConfig.TGDB_PUBLIC_API_KEY.takeIf { it.isNotBlank() }
         if (scraped == null &&
             (provider == "TGDB" || provider == "AUTO") &&
             !tgdbKey.isNullOrBlank() && system.tgdbPlatformId != null
@@ -316,8 +372,9 @@ object GameScraper {
             )
         }
 
-        // 3. Fallback to Libretro Thumbnails (GitHub raw CDN + cached system tree index) for missing art
-        val libretroFallback = if (system.libretroSystemName != null) {
+        // 3. Last-resort fallback to Libretro Thumbnails only in AUTO mode when both ScreenScraper and TheGamesDB
+        // returned nothing (never override an explicit TGDB or SCREENSCRAPER choice).
+        val libretroFallback = if (provider == "AUTO" && scraped == null && system.libretroSystemName != null) {
             val index = loadLibretroIndex(context, customDataUri, system)
             buildLibretroFallback(
                 libretroSystemName = system.libretroSystemName,
@@ -329,37 +386,50 @@ object GameScraper {
 
         val merged = mergeScrapedData(scraped, libretroFallback) ?: return null
 
-        suspend fun downloadIfNeeded(
+        suspend fun downloadFirstValid(
             enabled: Boolean,
-            url: String?,
+            urls: List<String>,
             existingUri: String?,
             mediaType: String,
             isVideo: Boolean = false
         ): String? {
-            if (!enabled || url.isNullOrBlank()) return null
+            if (!enabled || urls.isEmpty()) return null
             if (onlyMissing && !existingUri.isNullOrBlank()) return null
-            val bytes = downloadBytes(url, if (isVideo) MAX_HTTP_VIDEO_BYTES else MAX_HTTP_IMAGE_BYTES) ?: return null
-            if (bytes.size < 256) return null
-            val ext = if (isVideo) guessVideoExtension(url) else guessImageExtension(url, bytes)
-            return GameHubStorage.saveMediaBytes(
-                context = context,
-                customTreeUri = customDataUri,
-                systemId = system.id,
-                mediaType = mediaType,
-                baseName = baseName,
-                extension = ext,
-                bytes = bytes
-            )
+            for (rawUrl in urls) {
+                if (cancelRequested) return null
+                val url = normalizeScraperUrl(rawUrl) ?: continue
+                val bytes = downloadBytesSuspend(url, if (isVideo) MAX_HTTP_VIDEO_BYTES else MAX_HTTP_IMAGE_BYTES) ?: continue
+                if (bytes.size < 256) continue
+                val ext = if (isVideo) guessVideoExtension(url) else guessImageExtension(url, bytes)
+                val saved = GameHubStorage.saveMediaBytes(
+                    context = context,
+                    customTreeUri = customDataUri,
+                    systemId = system.id,
+                    mediaType = mediaType,
+                    baseName = baseName,
+                    extension = ext,
+                    bytes = bytes
+                )
+                if (saved != null) return saved
+            }
+            return null
         }
 
-        // Download only media assets actually used in PocketHub and enabled by user settings
+        val marqueeUrls = buildList {
+            merged.marqueeUrl?.takeIf { it.isNotBlank() }?.let { add(it) }
+            merged.marqueeFallbackUrls.forEach { if (it.isNotBlank() && it !in this) add(it) }
+        }
+
+        // Download only media assets actually used in PocketHub and enabled by user settings.
+        // ScreenScraper media URLs are serialized through screenScraperGate inside downloadBytesSuspend
+        // so we never trigger HTTP 429/430 thread-limit errors on marquee/physical/fanart downloads.
         val downloaded = coroutineScope {
-            val coverDef = async { downloadIfNeeded(prefs.gameHubScrapeCovers, merged.coverUrl, game.coverUri, GameHubStorage.MEDIA_COVERS) }
-            val shotDef = async { downloadIfNeeded(prefs.gameHubScrapeScreenshots, merged.screenshotUrl, game.screenshotUri, GameHubStorage.MEDIA_SCREENSHOTS) }
-            val fanartDef = async { downloadIfNeeded(prefs.gameHubScrapeFanart, merged.fanartUrl, game.fanartUri, GameHubStorage.MEDIA_FANART) }
-            val marqueeDef = async { downloadIfNeeded(prefs.gameHubScrapeMarquees, merged.marqueeUrl, game.marqueeUri, GameHubStorage.MEDIA_MARQUEES) }
-            val physicalDef = async { downloadIfNeeded(prefs.gameHubScrapePhysicalMedia, merged.physicalMediaUrl, game.physicalMediaUri, GameHubStorage.MEDIA_PHYSICAL) }
-            val videoDef = async { downloadIfNeeded(prefs.gameHubScrapeVideos, merged.videoUrl, game.videoUri, GameHubStorage.MEDIA_VIDEOS, isVideo = true) }
+            val coverDef = async { downloadFirstValid(prefs.gameHubScrapeCovers, listOfNotNull(merged.coverUrl), game.coverUri, GameHubStorage.MEDIA_COVERS) }
+            val marqueeDef = async { downloadFirstValid(prefs.gameHubScrapeMarquees, marqueeUrls, game.marqueeUri, GameHubStorage.MEDIA_MARQUEES) }
+            val shotDef = async { downloadFirstValid(prefs.gameHubScrapeScreenshots, listOfNotNull(merged.screenshotUrl), game.screenshotUri, GameHubStorage.MEDIA_SCREENSHOTS) }
+            val fanartDef = async { downloadFirstValid(prefs.gameHubScrapeFanart, listOfNotNull(merged.fanartUrl), game.fanartUri, GameHubStorage.MEDIA_FANART) }
+            val physicalDef = async { downloadFirstValid(prefs.gameHubScrapePhysicalMedia, listOfNotNull(merged.physicalMediaUrl), game.physicalMediaUri, GameHubStorage.MEDIA_PHYSICAL) }
+            val videoDef = async { downloadFirstValid(prefs.gameHubScrapeVideos, listOfNotNull(merged.videoUrl), game.videoUri, GameHubStorage.MEDIA_VIDEOS, isVideo = true) }
             listOf(
                 coverDef.await(),
                 shotDef.await(),
@@ -433,7 +503,7 @@ object GameScraper {
         )
     }
 
-    private fun fetchFromScreenScraper(
+    private suspend fun fetchFromScreenScraper(
         game: GameEntry,
         systemId: Int,
         user: String,
@@ -443,7 +513,7 @@ object GameScraper {
     ): ScrapedGameData? {
         val devId = com.pocketlauncher.BuildConfig.SCREENSCRAPER_DEV_ID
         val devPassword = com.pocketlauncher.BuildConfig.SCREENSCRAPER_DEV_PASSWORD
-        val params = buildList {
+        val commonParams = buildList {
             if (devId.isNotBlank() && devPassword.isNotBlank()) {
                 add("devid=${encode(devId)}")
                 add("devpassword=${encode(devPassword)}")
@@ -452,19 +522,51 @@ object GameScraper {
             add("output=json")
             add("ssid=${encode(user)}")
             add("sspassword=${encode(pass)}")
-            add("romtype=rom")
             add("systemeid=$systemId")
+        }
+        val infoParams = buildList {
+            addAll(commonParams)
+            add("romtype=rom")
             add("romnom=${encode(game.fileName)}")
             if (!game.romHash.isNullOrBlank()) {
                 add("md5=${encode(game.romHash)}")
             }
         }
-        val url = "https://api.screenscraper.fr/api2/jeuInfos.php?${params.joinToString("&")}"
-        val body = httpGetText(url) ?: return null
-        return parseScreenScraperResponse(body, lang, preferredRegion)
+        val infoUrl = "https://api.screenscraper.fr/api2/jeuInfos.php?${infoParams.joinToString("&")}"
+        val (infoCode, infoBody) = httpGetTextWithStatus(infoUrl)
+        recordScreenScraperStatus(infoCode, "jeuInfos", game.fileName)
+        if (infoCode == 401 || infoCode == 403 || infoCode == 430 || infoCode == 431) {
+            return null
+        }
+        val direct = infoBody?.let { parseScreenScraperResponse(it, lang, preferredRegion) }
+        if (direct != null) return direct
+
+        // Fallback: search by clean game title (and raw ROM base name if different) via jeuRecherche.php
+        val searchQueries = buildList {
+            val clean = game.cleanTitle.trim()
+            val base = GameLibraryUtils.romBaseName(game.fileName).trim()
+            if (clean.length >= 2) add(clean)
+            if (base.length >= 2 && !base.equals(clean, ignoreCase = true)) add(base)
+        }
+        for (queryTitle in searchQueries) {
+            if (cancelRequested) return null
+            val searchParams = buildList {
+                addAll(commonParams)
+                add("recherche=${encode(queryTitle)}")
+            }
+            val searchUrl = "https://api.screenscraper.fr/api2/jeuRecherche.php?${searchParams.joinToString("&")}"
+            val (searchCode, searchBody) = httpGetTextWithStatus(searchUrl)
+            recordScreenScraperStatus(searchCode, "jeuRecherche", queryTitle)
+            if (searchCode == 401 || searchCode == 403 || searchCode == 430 || searchCode == 431) {
+                return null
+            }
+            val parsed = searchBody?.let { parseScreenScraperSearchResponse(it, queryTitle, lang, preferredRegion) }
+            if (parsed != null) return parsed
+        }
+        return null
     }
 
-    private fun fetchFromTheGamesDb(
+    private suspend fun fetchFromTheGamesDb(
         game: GameEntry,
         platformId: Int,
         apiKey: String
@@ -476,14 +578,37 @@ object GameScraper {
             "&filter[platform]=$platformId" +
             "&fields=players,publishers,genres,overview,rating" +
             "&include=boxart"
-        val body = httpGetText(url) ?: return null
-        return parseTheGamesDbResponse(body, queryName)
+        val (code, body) = httpGetTextWithStatus(url)
+        if (body == null) {
+            runCatching { android.util.Log.w("GameScraper", "TheGamesDB ByGameName HTTP $code for $queryName") }
+            return null
+        }
+        val (gameId, baseData) = parseTheGamesDbResponseWithId(body, queryName) ?: return null
+        if (gameId == null || cancelRequested) return baseData
+
+        // Fetch full image set (clearlogo, banner, fanart, screenshot, boxart) via /v1/Games/Images
+        val imagesUrl = "https://api.thegamesdb.net/v1/Games/Images" +
+            "?apikey=${encode(apiKey)}" +
+            "&games_id=$gameId" +
+            "&filter[type]=boxart,fanart,screenshot,clearlogo,banner"
+        val (imgCode, imgBody) = httpGetTextWithStatus(imagesUrl)
+        if (imgBody == null) {
+            runCatching { android.util.Log.w("GameScraper", "TheGamesDB Images HTTP $imgCode for gameId=$gameId") }
+            return baseData
+        }
+        val extraImages = parseTheGamesDbImagesResponse(imgBody, gameId) ?: return baseData
+        return mergeScrapedData(baseData, extraImages)
     }
 
     internal fun parseTheGamesDbResponse(
         jsonText: String,
         targetTitle: String
-    ): ScrapedGameData? = runCatching {
+    ): ScrapedGameData? = parseTheGamesDbResponseWithId(jsonText, targetTitle)?.second
+
+    private fun parseTheGamesDbResponseWithId(
+        jsonText: String,
+        targetTitle: String
+    ): Pair<String?, ScrapedGameData>? = runCatching {
         val root = JSONObject(jsonText)
         val data = root.optJSONObject("data") ?: return null
         val gamesArr = data.optJSONArray("games") ?: return null
@@ -514,112 +639,203 @@ object GameScraper {
         val releaseYear = GameLibraryUtils.extractYear(chosen.optString("release_date"))
         val players = chosen.optInt("players", 0).takeIf { it > 0 }?.toString()
 
-        // Extract images from include.boxart
-        var coverUrl: String? = null
-        var screenshotUrl: String? = null
-        var fanartUrl: String? = null
-        var marqueeUrl: String? = null
-
         val boxartInc = root.optJSONObject("include")?.optJSONObject("boxart")
-        val baseUrlObj = boxartInc?.optJSONObject("base_url")
-        val baseUrl = baseUrlObj?.optString("large")?.takeIf { it.isNotBlank() }
-            ?: baseUrlObj?.optString("medium")?.takeIf { it.isNotBlank() }
-            ?: baseUrlObj?.optString("original")?.takeIf { it.isNotBlank() }
-        val imagesForGame = gameIdStr?.let { boxartInc?.optJSONObject("data")?.optJSONArray(it) }
-        if (!baseUrl.isNullOrBlank() && imagesForGame != null) {
-            for (i in 0 until imagesForGame.length()) {
-                val img = imagesForGame.optJSONObject(i) ?: continue
-                val type = img.optString("type").lowercase(Locale.ROOT)
-                val side = img.optString("side").lowercase(Locale.ROOT)
-                val file = img.optString("filename").trim().takeIf { it.isNotBlank() } ?: continue
-                val full = "$baseUrl$file"
-                when {
-                    type == "boxart" && (side == "front" || coverUrl == null) -> coverUrl = full
-                    type == "screenshot" && screenshotUrl == null -> screenshotUrl = full
-                    type == "fanart" && fanartUrl == null -> fanartUrl = full
-                    type == "clearlogo" && marqueeUrl == null -> marqueeUrl = full
-                }
-            }
-        }
+        val extracted = extractTgdbImages(
+            baseUrlObj = boxartInc?.optJSONObject("base_url"),
+            imagesForGame = gameIdStr?.let { boxartInc?.optJSONObject("data")?.optJSONArray(it) }
+        )
 
-        ScrapedGameData(
+        gameIdStr to ScrapedGameData(
             title = title,
             description = overview,
             releaseYear = releaseYear,
             players = players,
+            coverUrl = extracted.coverUrl,
+            screenshotUrl = extracted.screenshotUrl,
+            fanartUrl = extracted.fanartUrl,
+            marqueeUrl = extracted.marqueeUrl,
+            marqueeFallbackUrls = extracted.marqueeFallbackUrls
+        )
+    }.getOrNull()
+
+    internal fun parseTheGamesDbImagesResponse(
+        jsonText: String,
+        gameId: String
+    ): ScrapedGameData? = runCatching {
+        val root = JSONObject(jsonText)
+        val data = root.optJSONObject("data") ?: return null
+        val baseUrlObj = data.optJSONObject("base_url")
+        val imagesArr = data.optJSONObject("images")?.optJSONArray(gameId) ?: return null
+        extractTgdbImages(baseUrlObj, imagesArr)
+    }.getOrNull()
+
+    private fun extractTgdbImages(
+        baseUrlObj: JSONObject?,
+        imagesForGame: JSONArray?
+    ): ScrapedGameData {
+        val largeBase = baseUrlObj?.optString("large")?.takeIf { it.isNotBlank() }
+            ?: baseUrlObj?.optString("medium")?.takeIf { it.isNotBlank() }
+            ?: baseUrlObj?.optString("original")?.takeIf { it.isNotBlank() }
+        val originalBase = baseUrlObj?.optString("original")?.takeIf { it.isNotBlank() } ?: largeBase
+        if (largeBase.isNullOrBlank() || imagesForGame == null) return ScrapedGameData()
+
+        var coverUrl: String? = null
+        var screenshotUrl: String? = null
+        var fanartUrl: String? = null
+        var clearLogoUrl: String? = null
+        var bannerUrl: String? = null
+
+        for (i in 0 until imagesForGame.length()) {
+            val img = imagesForGame.optJSONObject(i) ?: continue
+            val type = img.optString("type").lowercase(Locale.ROOT)
+            val side = img.optString("side").lowercase(Locale.ROOT)
+            val file = img.optString("filename").trim().takeIf { it.isNotBlank() } ?: continue
+            when {
+                type == "boxart" && (side == "front" || coverUrl == null) -> coverUrl = "$largeBase$file"
+                type == "screenshot" && screenshotUrl == null -> screenshotUrl = "$largeBase$file"
+                type == "fanart" && fanartUrl == null -> fanartUrl = "$largeBase$file"
+                type == "clearlogo" && clearLogoUrl == null -> clearLogoUrl = "${originalBase ?: largeBase}$file"
+                type == "banner" && bannerUrl == null -> bannerUrl = "$largeBase$file"
+            }
+        }
+        val resolvedMarquee = clearLogoUrl ?: bannerUrl
+        val marqueeFallbacks = listOfNotNull(bannerUrl).filter { it != resolvedMarquee }
+        return ScrapedGameData(
             coverUrl = coverUrl,
             screenshotUrl = screenshotUrl,
             fanartUrl = fanartUrl,
-            marqueeUrl = marqueeUrl
+            marqueeUrl = resolvedMarquee,
+            marqueeFallbackUrls = marqueeFallbacks
         )
-    }.getOrNull()
+    }
 
     internal fun parseScreenScraperResponse(
         jsonText: String,
         preferredLang: String = "en",
         preferredRegion: String = "us"
-    ): ScrapedGameData? {
-        return runCatching {
-            val root = JSONObject(jsonText)
-            val jeu = root.optJSONObject("response")?.optJSONObject("jeu") ?: return null
-            val regionOrder = listOf(preferredRegion.lowercase(Locale.ROOT), "us", "eu", "wor", "ss", "jp", "").distinct()
+    ): ScrapedGameData? = runCatching {
+        val root = JSONObject(jsonText)
+        val jeu = root.optJSONObject("response")?.optJSONObject("jeu") ?: return null
+        parseScreenScraperJeu(jeu, preferredLang, preferredRegion)
+    }.getOrNull()
 
-            val title = pickLocalizedText(jeu.optJSONArray("noms"), "region", regionOrder)
-            val description = pickLocalizedText(
-                jeu.optJSONArray("synopsis"),
-                "langue",
-                listOf(preferredLang, "en", "es", "fr")
-            )
-            val developer = jeu.optJSONObject("developpeur")?.optString("text")?.takeIf { it.isNotBlank() }
-            val publisher = jeu.optJSONObject("editeur")?.optString("text")?.takeIf { it.isNotBlank() }
-            val players = jeu.optJSONObject("joueurs")?.optString("text")?.takeIf { it.isNotBlank() }
-            val rating = GameLibraryUtils.normalizeRating(
-                jeu.optJSONObject("note")?.optString("text")?.toFloatOrNull()
-            )
-            val releaseYear = GameLibraryUtils.extractYear(
-                pickLocalizedText(jeu.optJSONArray("dates"), "region", regionOrder)
-            )
-            val genre = extractFirstGenre(jeu.optJSONArray("genres"), preferredLang)
-
-            val medias = jeu.optJSONArray("medias")
-            fun pickMedia(vararg types: String): String? {
-                if (medias == null) return null
-                for (type in types) {
-                    val matches = mutableListOf<Pair<String, String>>()
-                    for (i in 0 until medias.length()) {
-                        val m = medias.optJSONObject(i) ?: continue
-                        if (!m.optString("type").equals(type, ignoreCase = true)) continue
-                        val url = m.optString("url").takeIf { it.isNotBlank() } ?: continue
-                        val region = m.optString("region").lowercase(Locale.ROOT)
-                        matches += region to url
-                    }
-                    if (matches.isNotEmpty()) {
-                        for (reg in regionOrder) {
-                            matches.firstOrNull { it.first == reg }?.let { return it.second }
-                        }
-                        return matches.first().second
+    internal fun parseScreenScraperSearchResponse(
+        jsonText: String,
+        targetTitle: String,
+        preferredLang: String = "en",
+        preferredRegion: String = "us"
+    ): ScrapedGameData? = runCatching {
+        val root = JSONObject(jsonText)
+        val jeux = root.optJSONObject("response")?.optJSONArray("jeux") ?: return null
+        if (jeux.length() == 0) return null
+        val targetKey = normalizeMatchKey(targetTitle)
+        val regionOrder = listOf(preferredRegion.lowercase(Locale.ROOT), "us", "eu", "wor", "ss", "jp", "").distinct()
+        var bestJeu: JSONObject? = null
+        var bestScore = Int.MIN_VALUE
+        for (i in 0 until jeux.length()) {
+            val j = jeux.optJSONObject(i) ?: continue
+            val noms = j.optJSONArray("noms")
+            val candidateTitles = buildList {
+                if (noms != null) {
+                    for (k in 0 until noms.length()) {
+                        noms.optJSONObject(k)?.optString("text")?.trim()?.takeIf { it.isNotBlank() }?.let { add(it) }
                     }
                 }
-                return null
             }
+            val score = candidateTitles.maxOfOrNull { t ->
+                val k = normalizeMatchKey(t)
+                when {
+                    k == targetKey -> 1000
+                    k.startsWith(targetKey) || targetKey.startsWith(k) -> 500 - kotlin.math.abs(k.length - targetKey.length)
+                    else -> -kotlin.math.abs(k.length - targetKey.length)
+                }
+            } ?: Int.MIN_VALUE
+            if (score > bestScore) {
+                bestScore = score
+                bestJeu = j
+            }
+        }
+        // Only accept confident matches so we don't attach unrelated game banners
+        if (bestJeu == null || bestScore < 400) return null
+        parseScreenScraperJeu(bestJeu, preferredLang, preferredRegion)
+    }.getOrNull()
 
-            ScrapedGameData(
-                title = title,
-                description = description,
-                developer = developer,
-                publisher = publisher,
-                genre = genre,
-                releaseYear = releaseYear,
-                players = players,
-                rating = rating,
-                coverUrl = pickMedia("box-2D", "box-3D", "mixrbv2"),
-                screenshotUrl = pickMedia("ss", "sstitle"),
-                fanartUrl = pickMedia("fanart"),
-                marqueeUrl = pickMedia("wheel-hd", "wheel", "marquee"),
-                physicalMediaUrl = pickMedia("support-2D", "support-texture"),
-                videoUrl = pickMedia("video-normalized", "video")
-            )
-        }.getOrNull()
+    private fun parseScreenScraperJeu(
+        jeu: JSONObject,
+        preferredLang: String,
+        preferredRegion: String
+    ): ScrapedGameData {
+        val regionOrder = listOf(preferredRegion.lowercase(Locale.ROOT), "us", "eu", "wor", "ss", "jp", "").distinct()
+
+        val title = pickLocalizedText(jeu.optJSONArray("noms"), "region", regionOrder)
+        val description = pickLocalizedText(
+            jeu.optJSONArray("synopsis"),
+            "langue",
+            listOf(preferredLang, "en", "es", "fr")
+        )
+        val developer = jeu.optJSONObject("developpeur")?.optString("text")?.takeIf { it.isNotBlank() }
+        val publisher = jeu.optJSONObject("editeur")?.optString("text")?.takeIf { it.isNotBlank() }
+        val players = jeu.optJSONObject("joueurs")?.optString("text")?.takeIf { it.isNotBlank() }
+        val rating = GameLibraryUtils.normalizeRating(
+            jeu.optJSONObject("note")?.optString("text")?.toFloatOrNull()
+        )
+        val releaseYear = GameLibraryUtils.extractYear(
+            pickLocalizedText(jeu.optJSONArray("dates"), "region", regionOrder)
+        )
+        val genre = extractFirstGenre(jeu.optJSONArray("genres"), preferredLang)
+
+        val medias = jeu.optJSONArray("medias")
+        fun pickMediaCandidates(vararg types: String): List<String> {
+            if (medias == null) return emptyList()
+            val out = LinkedHashSet<String>()
+            for (type in types) {
+                val matches = mutableListOf<Pair<String, String>>()
+                for (i in 0 until medias.length()) {
+                    val m = medias.optJSONObject(i) ?: continue
+                    if (!m.optString("type").equals(type, ignoreCase = true)) continue
+                    val rawUrl = m.optString("url").takeIf { it.isNotBlank() } ?: continue
+                    val url = normalizeScraperUrl(rawUrl) ?: continue
+                    val region = m.optString("region").lowercase(Locale.ROOT)
+                    matches += region to url
+                }
+                if (matches.isNotEmpty()) {
+                    for (reg in regionOrder) {
+                        matches.firstOrNull { it.first == reg }?.let { out.add(it.second) }
+                    }
+                    matches.forEach { out.add(it.second) }
+                }
+            }
+            return out.toList()
+        }
+        fun pickMedia(vararg types: String): String? = pickMediaCandidates(*types).firstOrNull()
+
+        val marqueeCandidates = pickMediaCandidates(
+            "wheel-hd",
+            "wheel",
+            "wheel-carbon",
+            "wheel-steel",
+            "screenmarquee",
+            "screenmarqueesmall",
+            "marquee"
+        )
+
+        return ScrapedGameData(
+            title = title,
+            description = description,
+            developer = developer,
+            publisher = publisher,
+            genre = genre,
+            releaseYear = releaseYear,
+            players = players,
+            rating = rating,
+            coverUrl = pickMedia("box-2D", "box-3D", "mixrbv2"),
+            screenshotUrl = pickMedia("ss", "sstitle"),
+            fanartUrl = pickMedia("fanart"),
+            marqueeUrl = marqueeCandidates.firstOrNull(),
+            marqueeFallbackUrls = marqueeCandidates.drop(1),
+            physicalMediaUrl = pickMedia("support-2D", "support-texture"),
+            videoUrl = pickMedia("video-normalized", "video")
+        )
     }
 
     private suspend fun loadLibretroIndex(
@@ -640,7 +856,7 @@ object GameScraper {
             }
 
             val apiUrl = "https://api.github.com/repos/libretro-thumbnails/$repoName/git/trees/master?recursive=1"
-            val rawTree = httpGetText(apiUrl) ?: return@withLock null
+            val rawTree = httpGetTextSuspend(apiUrl) ?: return@withLock null
             val parsed = parseLibretroGitTree(rawTree) ?: return@withLock null
             libretroIndexCache[system.id] = parsed
             runCatching {
@@ -802,6 +1018,7 @@ object GameScraper {
             titlescreenUrl = primary.titlescreenUrl ?: fallback.titlescreenUrl,
             fanartUrl = primary.fanartUrl ?: fallback.fanartUrl,
             marqueeUrl = primary.marqueeUrl ?: fallback.marqueeUrl,
+            marqueeFallbackUrls = primary.marqueeFallbackUrls.ifEmpty { fallback.marqueeFallbackUrls },
             physicalMediaUrl = primary.physicalMediaUrl ?: fallback.physicalMediaUrl,
             box3dUrl = primary.box3dUrl ?: fallback.box3dUrl,
             miximageUrl = primary.miximageUrl ?: fallback.miximageUrl,
@@ -831,10 +1048,26 @@ object GameScraper {
         return pickLocalizedText(first.optJSONArray("noms"), "langue", listOf(preferredLang, "en", "es"))
     }
 
-    private fun isSafeHttpsUrl(urlStr: String): Boolean {
-        val lower = urlStr.trim().lowercase(Locale.ROOT)
-        return lower.startsWith("https://")
+    internal fun normalizeScraperUrl(urlStr: String): String? {
+        val trimmed = urlStr.trim()
+        if (trimmed.isBlank()) return null
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (lower.startsWith("https://")) return trimmed
+        if (lower.startsWith("http://")) {
+            val host = runCatching { URL(trimmed).host.lowercase(Locale.ROOT) }.getOrNull() ?: return null
+            if (host.endsWith("screenscraper.fr") ||
+                host.endsWith("thegamesdb.net") ||
+                host.endsWith("github.com") ||
+                host.endsWith("githubusercontent.com")
+            ) {
+                return "https://" + trimmed.substring("http://".length)
+            }
+        }
+        return null
     }
+
+    private fun isScreenScraperHost(urlStr: String): Boolean =
+        runCatching { URL(urlStr).host.lowercase(Locale.ROOT).endsWith("screenscraper.fr") }.getOrDefault(false)
 
     private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray? {
         val out = java.io.ByteArrayOutputStream()
@@ -850,8 +1083,57 @@ object GameScraper {
         return out.toByteArray()
     }
 
-    private fun httpGetText(urlStr: String): String? = runCatching {
-        if (!isSafeHttpsUrl(urlStr)) return@runCatching null
+    private fun recordScreenScraperStatus(code: Int, endpoint: String, label: String) {
+        when (code) {
+            in 200..299 -> Unit
+            430, 431 -> {
+                lastScreenScraperError = ScreenScraperError.QUOTA_EXCEEDED
+                runCatching { android.util.Log.w("GameScraper", "ScreenScraper $endpoint HTTP $code (quota exceeded) for $label") }
+            }
+            401, 403 -> {
+                lastScreenScraperError = ScreenScraperError.AUTH_FAILED
+                runCatching { android.util.Log.w("GameScraper", "ScreenScraper $endpoint HTTP $code (auth failed) for $label") }
+            }
+            else -> {
+                runCatching { android.util.Log.w("GameScraper", "ScreenScraper $endpoint HTTP $code for $label") }
+            }
+        }
+    }
+
+    private suspend fun httpGetTextSuspend(urlStr: String): String? = httpGetTextWithStatus(urlStr).second
+
+    private suspend fun httpGetTextWithStatus(urlStr: String): Pair<Int, String?> {
+        val safeUrl = normalizeScraperUrl(urlStr) ?: return -1 to null
+        val isSs = isScreenScraperHost(safeUrl)
+        var backoffMs = 1_200L
+        var lastCode = -1
+        repeat(3) { attempt ->
+            if (cancelRequested) return lastCode to null
+            val (code, text) = if (isSs) {
+                screenScraperGate.withPermit {
+                    val res = executeHttpGetText(safeUrl)
+                    kotlinx.coroutines.delay(140L)
+                    res
+                }
+            } else {
+                executeHttpGetText(safeUrl)
+            }
+            lastCode = code
+            if (text != null) return code to text
+            // Retry on transient timeout/network error (-1), 429 rate-limit, and 5xx server errors;
+            // never retry permanent 401/403/404/430/431 responses.
+            val retryable = code == -1 || code == 429 || code in 500..599
+            if (retryable && attempt < 2 && !cancelRequested) {
+                kotlinx.coroutines.delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(4_800L)
+            } else {
+                return code to null
+            }
+        }
+        return lastCode to null
+    }
+
+    private fun executeHttpGetText(urlStr: String): Pair<Int, String?> = runCatching {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -859,18 +1141,51 @@ object GameScraper {
             setRequestProperty("User-Agent", USER_AGENT)
         }
         try {
-            if (conn.responseCode in 200..299) {
-                if (conn.contentLengthLong > MAX_HTTP_TEXT_BYTES) return@runCatching null
-                val bytes = conn.inputStream.use { readBoundedBytes(it, MAX_HTTP_TEXT_BYTES) } ?: return@runCatching null
-                bytes.toString(Charsets.UTF_8)
-            } else null
+            val code = conn.responseCode
+            if (code in 200..299) {
+                if (conn.contentLengthLong > MAX_HTTP_TEXT_BYTES) return@runCatching code to null
+                val bytes = conn.inputStream.use { readBoundedBytes(it, MAX_HTTP_TEXT_BYTES) }
+                code to bytes?.toString(Charsets.UTF_8)
+            } else {
+                code to null
+            }
         } finally {
             conn.disconnect()
         }
-    }.getOrNull()
+    }.getOrDefault(-1 to null)
 
-    private fun downloadBytes(urlStr: String, maxBytes: Int = MAX_HTTP_IMAGE_BYTES): ByteArray? = runCatching {
-        if (!isSafeHttpsUrl(urlStr)) return@runCatching null
+    private suspend fun downloadBytesSuspend(urlStr: String, maxBytes: Int = MAX_HTTP_IMAGE_BYTES): ByteArray? {
+        val safeUrl = normalizeScraperUrl(urlStr) ?: return null
+        val isSs = isScreenScraperHost(safeUrl)
+        var backoffMs = 1_200L
+        repeat(3) { attempt ->
+            if (cancelRequested) return null
+            val (code, bytes) = if (isSs) {
+                screenScraperGate.withPermit {
+                    val res = executeDownloadBytes(safeUrl, maxBytes)
+                    kotlinx.coroutines.delay(140L)
+                    res
+                }
+            } else {
+                executeDownloadBytes(safeUrl, maxBytes)
+            }
+            if (bytes != null) return bytes
+            if (isSs && (code == 430 || code == 431)) {
+                recordScreenScraperStatus(code, "mediaJeu", "media")
+                return null
+            }
+            val retryable = code == -1 || code == 429 || code in 500..599
+            if (retryable && attempt < 2 && !cancelRequested) {
+                kotlinx.coroutines.delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(4_800L)
+            } else {
+                return null
+            }
+        }
+        return null
+    }
+
+    private fun executeDownloadBytes(urlStr: String, maxBytes: Int): Pair<Int, ByteArray?> = runCatching {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
@@ -879,14 +1194,17 @@ object GameScraper {
             setRequestProperty("User-Agent", USER_AGENT)
         }
         try {
-            if (conn.responseCode in 200..299) {
-                if (conn.contentLengthLong > maxBytes) return@runCatching null
-                conn.inputStream.use { readBoundedBytes(it, maxBytes) }
-            } else null
+            val code = conn.responseCode
+            if (code in 200..299) {
+                if (conn.contentLengthLong > maxBytes) return@runCatching code to null
+                code to conn.inputStream.use { readBoundedBytes(it, maxBytes) }
+            } else {
+                code to null
+            }
         } finally {
             conn.disconnect()
         }
-    }.getOrNull()
+    }.getOrDefault(-1 to null)
 
     private fun guessVideoExtension(url: String): String {
         val lower = url.substringBefore('?').lowercase(Locale.ROOT)

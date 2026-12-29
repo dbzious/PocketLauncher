@@ -632,6 +632,9 @@
     <string name="game_hub_scrape_game">Scrapear metadatos</string>
     <string name="game_hub_scrape_done">Medios y metadatos actualizados</string>
     <string name="game_hub_scrape_failed">No se encontraron metadatos para este juego</string>
+    <string name="pocket_hub_scrape_already_running">Ya hay un scrapeo en curso</string>
+    <string name="pocket_hub_scrape_ss_quota">Cuota diaria de ScreenScraper superada. Inténtalo mañana o cambia de fuente.</string>
+    <string name="pocket_hub_scrape_ss_auth">Error de sesión en ScreenScraper. Revisa tus credenciales en ajustes del Scraper.</string>
     <string name="game_hub_gallery_screenshot">Captura</string>
     <string name="game_hub_gallery_fanart">Fanart</string>
     <string name="game_hub_gallery_title">Título</string>
@@ -652,7 +655,7 @@
     <string name="settings_game_hub_data_folder_default">Por defecto: %1$s</string>
     <string name="settings_game_hub_restore_default">Restaurar por defecto</string>
     <string name="settings_game_hub_scraper_section">Scraper y ScreenScraper</string>
-    <string name="settings_game_hub_scraper_sub">Cuenta opcional de ScreenScraper para mayor velocidad y medios completos. Usa Libretro Thumbnails como respaldo.</string>
+    <string name="settings_game_hub_scraper_sub">Descarga solo los metadatos y medios que faltan en los sistemas elegidos</string>
     <string name="settings_game_hub_ss_user">Usuario ScreenScraper</string>
     <string name="settings_game_hub_ss_password">Contraseña</string>
     <string name="settings_game_hub_scrape_system">Scrapear sistema</string>
@@ -780,10 +783,10 @@
     <string name="pocket_hub_scraper_provider_auto">Auto</string>
     <string name="pocket_hub_scraper_provider_tgdb">TheGamesDB</string>
     <string name="pocket_hub_scraper_provider_ss">ScreenScraper</string>
-    <string name="pocket_hub_scraper_provider_libretro">Libretro</string>
     <string name="pocket_hub_tgdb_key_title">Clave API de TheGamesDB</string>
-    <string name="pocket_hub_tgdb_key_hint">Clave API pública de TheGamesDB</string>
-    <string name="pocket_hub_tgdb_key_configured">Clave API configurada</string>
+    <string name="pocket_hub_tgdb_key_hint">Clave API personalizada (opcional)</string>
+    <string name="pocket_hub_tgdb_key_configured">Clave API personalizada configurada</string>
+    <string name="pocket_hub_tgdb_key_builtin">Clave pública integrada activa (opcional)</string>
     <string name="pocket_hub_tgdb_key_missing">Sin configurar (necesaria para TheGamesDB)</string>
     <string name="pocket_hub_ra_scan_library">Escanear y enlazar biblioteca</string>
     <string name="pocket_hub_ra_scan_library_sub">Enlaza todas tus ROMs con RetroAchievements y sincroniza el progreso</string>

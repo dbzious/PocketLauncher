@@ -30,6 +30,7 @@ android {
 
         val ssDevId = signingProp("SCREENSCRAPER_DEV_ID").orEmpty()
         val ssDevPassword = signingProp("SCREENSCRAPER_DEV_PASSWORD").orEmpty()
+        val tgdbPublicKey = signingProp("TGDB_PUBLIC_API_KEY").orEmpty()
         buildConfigField(
             "String",
             "SCREENSCRAPER_DEV_ID",
@@ -39,6 +40,11 @@ android {
             "String",
             "SCREENSCRAPER_DEV_PASSWORD",
             "\"${ssDevPassword.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        )
+        buildConfigField(
+            "String",
+            "TGDB_PUBLIC_API_KEY",
+            "\"${tgdbPublicKey.replace("\\", "\\\\").replace("\"", "\\\"")}\""
         )
     }
 
