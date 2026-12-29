@@ -58,6 +58,7 @@ internal fun TourFrame(
     wallpaperDim: Float,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    illustration: (@Composable (Modifier) -> Unit)? = null,
     title: @Composable (Int) -> Unit,
     content: @Composable ColumnScope.(Int) -> Unit,
     footer: @Composable RowScope.() -> Unit
@@ -100,24 +101,35 @@ internal fun TourFrame(
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().weight(1f)) {
                         if (wide) {
-                            TourIllustration(page, lastPage, isDualPage, Modifier.weight(.42f).fillMaxHeight().padding(12.dp))
+                            val illMod = Modifier.weight(.42f).fillMaxHeight().padding(12.dp)
+                            if (illustration != null) {
+                                illustration(illMod)
+                            } else {
+                                TourIllustration(page, lastPage, isDualPage, illMod)
+                            }
                         }
                         Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (wide) 12.dp else 20.dp, end = 20.dp, top = 18.dp)) {
                             if (!wide) {
-                                TourIllustration(page, lastPage, isDualPage, Modifier.fillMaxWidth().height(if (availableHeight < 500.dp) 72.dp else 116.dp))
+                                val illMod = Modifier.fillMaxWidth().height(if (availableHeight < 500.dp) 72.dp else 116.dp)
+                                if (illustration != null) {
+                                    illustration(illMod)
+                                } else {
+                                    TourIllustration(page, lastPage, isDualPage, illMod)
+                                }
                                 Spacer(Modifier.height(14.dp))
                             }
+                            val anims = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 repeat(lastPage + 1) { index ->
                                     val selected = index == page
                                     val dotWidth by animateDpAsState(
                                         targetValue = if (selected) 20.dp else 6.dp,
-                                        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.fastSpatialSpec()),
                                         label = "tourDotW_$index"
                                     )
                                     val dotColor by animateColorAsState(
                                         targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.fastEffectsSpec()),
                                         label = "tourDotC_$index"
                                     )
                                     Box(Modifier.size(width = dotWidth, height = 6.dp).background(dotColor, CircleShape))
@@ -126,7 +138,6 @@ internal fun TourFrame(
                                 Text(stringResource(R.string.tour_progress, page + 1, lastPage + 1), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Spacer(Modifier.height(12.dp))
-                            val anims = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
                             AnimatedContent(targetState = page, transitionSpec = {
                                 if (anims) (fadeIn(tween(200)) togetherWith fadeOut(tween(160))) using SizeTransform(clip = false) { _, _ -> snap() }
                                 else androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
