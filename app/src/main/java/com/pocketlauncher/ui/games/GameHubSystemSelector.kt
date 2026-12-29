@@ -338,7 +338,7 @@ internal fun GameHubSystemSelector(
     }
     val sheetBgColor = when {
         prefs.gameHubAmoledSurface -> androidx.compose.ui.graphics.Color.Black
-        hasWindowThemeBg -> colors.surface.copy(alpha = 0.92f)
+        hasWindowThemeBg -> colors.surface.copy(alpha = 0.16f)
         else -> surfaceBg
     }
     Box(
@@ -567,7 +567,7 @@ internal fun GameHubSystemSelector(
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
                                     backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                                    backdropBlur = prefs.gameHubBackdropBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -778,7 +778,7 @@ internal fun GameHubSystemSelector(
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
                                     backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                                    backdropBlur = prefs.gameHubBackdropBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -1039,7 +1039,7 @@ internal fun GameHubSystemSelector(
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
                                     backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                                    backdropBlur = prefs.gameHubBackdropBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -1095,7 +1095,7 @@ internal fun GameHubSystemSelector(
                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                     themeBgUri = null,
                     backdropDim = prefs.gameHubBackdropDim,
-                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                    backdropBlur = prefs.gameHubBackdropBlur,
                     cornerStyle = prefs.gameHubCornerRadius,
                     showSystemName = prefs.gameHubShowSystemNames,
                     isFocused = false,
@@ -1110,7 +1110,7 @@ internal fun GameHubSystemSelector(
                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                     themeBgUri = null,
                     backdropDim = prefs.gameHubBackdropDim,
-                    backdropBlurDp = prefs.gameHubBackdropBlurDp,
+                    backdropBlur = prefs.gameHubBackdropBlur,
                     cornerStyle = prefs.gameHubCornerRadius,
                     showSystemName = prefs.gameHubShowSystemNames,
                     isFocused = false,
@@ -1161,7 +1161,7 @@ private fun SystemSelectorCard(
     themeLogoUri: String? = null,
     themeBgUri: String? = null,
     backdropDim: Float = 0.55f,
-    backdropBlurDp: Int = 0,
+    backdropBlur: Float = 0f,
     cornerStyle: String = "ROUNDED",
     showSystemName: Boolean = true,
     isFocused: Boolean,
@@ -1233,6 +1233,10 @@ private fun SystemSelectorCard(
             // Theme background or representative game art backdrop
             val artUri = themeBgUri ?: previewGame?.fanartUri ?: previewGame?.screenshotUri ?: previewGame?.coverUri
             if (!artUri.isNullOrBlank()) {
+                val cardBlurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
+                    backdropBlur,
+                    LocalDensity.current.density
+                )
                 RemoteOrLocalImage(
                     uriString = artUri,
                     contentDescription = null,
@@ -1241,8 +1245,8 @@ private fun SystemSelectorCard(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (backdropBlurDp > 0) {
-                                Modifier.blur(backdropBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                            if (cardBlurDp > 0.2f) {
+                                Modifier.blur(cardBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                             } else Modifier
                         )
                         .alpha(if (isFocused) (1f - backdropDim * 0.65f).coerceIn(0.20f, 0.90f) else 0.34f)
@@ -1343,7 +1347,7 @@ private fun SystemSelectorListRow(
     themeLogoUri: String? = null,
     themeBgUri: String? = null,
     backdropDim: Float = 0.55f,
-    backdropBlurDp: Int = 0,
+    backdropBlur: Float = 0f,
     cornerStyle: String = "ROUNDED",
     showSystemName: Boolean = true,
     isFocused: Boolean,
@@ -1383,6 +1387,10 @@ private fun SystemSelectorListRow(
         Box(modifier = Modifier.fillMaxSize()) {
             val artUri = themeBgUri ?: previewGame?.fanartUri ?: previewGame?.screenshotUri ?: previewGame?.coverUri
             if (!artUri.isNullOrBlank()) {
+                val rowBlurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
+                    backdropBlur,
+                    LocalDensity.current.density
+                )
                 RemoteOrLocalImage(
                     uriString = artUri,
                     contentDescription = null,
@@ -1391,8 +1399,8 @@ private fun SystemSelectorListRow(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (backdropBlurDp > 0) {
-                                Modifier.blur(backdropBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                            if (rowBlurDp > 0.2f) {
+                                Modifier.blur(rowBlurDp.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                             } else Modifier
                         )
                         .alpha(if (isFocused) (1f - backdropDim * 0.65f).coerceIn(0.18f, 0.65f) else 0.18f)

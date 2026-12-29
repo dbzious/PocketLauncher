@@ -481,6 +481,22 @@ fun GameHubScreen(
         }
     }
 
+    fun triggerDualSwap() {
+        val target = if (screenKey == "secondary") "primary" else "secondary"
+        if (GameLibraryRepository.requestSwapToOpposite(
+                currentScreenKey = screenKey,
+                stepName = currentStep.name,
+                collectionKey = activeCollection.key,
+                gameId = filteredGames.getOrNull(safeGameIndex)?.id
+            )
+        ) {
+            LauncherSettings.setGameHubPreferredHostScreen(context, target)
+            if (prefs.hapticEnabled) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+    }
+
     SideEffect {
         if (isActivePage && gamepadDispatcher != null) {
             gamepadDispatcher.rawKeyHandler = { event ->
@@ -495,7 +511,17 @@ fun GameHubScreen(
                     (isDualScreenActive || !modalOpen) && event.keyCode == KeyEvent.KEYCODE_BUTTON_Y -> {
                         when (event.action) {
                             KeyEvent.ACTION_DOWN -> {
-                                if (event.repeatCount == 0) yDownInHubHolder[0] = true
+                                if (event.repeatCount == 0) {
+                                    yDownInHubHolder[0] = true
+                                    if (isDualScreenActive) {
+                                        triggerDualSwap()
+                                    } else {
+                                        LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
+                                        if (prefs.hapticEnabled) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        }
+                                    }
+                                }
                                 true
                             }
                             KeyEvent.ACTION_UP -> {
@@ -503,19 +529,6 @@ fun GameHubScreen(
                                     false
                                 } else {
                                     yDownInHubHolder[0] = false
-                                    if (isDualScreenActive) {
-                                        GameLibraryRepository.requestSwapToOpposite(
-                                            currentScreenKey = screenKey,
-                                            stepName = currentStep.name,
-                                            collectionKey = activeCollection.key,
-                                            gameId = filteredGames.getOrNull(safeGameIndex)?.id
-                                        )
-                                    } else {
-                                        LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
-                                        if (prefs.hapticEnabled) {
-                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        }
-                                    }
                                     true
                                 }
                             }
@@ -916,12 +929,7 @@ fun GameHubScreen(
                             }
                             GamepadAction.CONTEXT_MENU -> {
                                 if (isDualScreenActive) {
-                                    GameLibraryRepository.requestSwapToOpposite(
-                                        currentScreenKey = screenKey,
-                                        stepName = currentStep.name,
-                                        collectionKey = activeCollection.key,
-                                        gameId = filteredGames.getOrNull(safeGameIndex)?.id
-                                    )
+                                    triggerDualSwap()
                                 } else {
                                     LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
                                 }
@@ -1225,12 +1233,7 @@ fun GameHubScreen(
                             }
                             GamepadAction.CONTEXT_MENU -> {
                                 if (isDualScreenActive) {
-                                    GameLibraryRepository.requestSwapToOpposite(
-                                        currentScreenKey = screenKey,
-                                        stepName = currentStep.name,
-                                        collectionKey = activeCollection.key,
-                                        gameId = filteredGames.getOrNull(safeGameIndex)?.id
-                                    )
+                                    triggerDualSwap()
                                 } else {
                                     LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
                                 }

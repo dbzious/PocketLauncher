@@ -1431,7 +1431,51 @@ class GameHubFeaturesTest {
         assertTrue(defaults.gameHubAutoDimBottomOnLaunch)
         assertTrue(defaults.gameHubShowSingleScreenHero)
         assertEquals("BOTH", defaults.gameHubDisplayMode)
-        assertEquals(12, defaults.gameHubBackdropBlurDp)
+        assertEquals(0f, defaults.gameHubBackdropBlur, 0.0001f)
+        assertEquals(0.80f, defaults.gameHubBackdropDim, 0.0001f)
+        assertEquals(0f, defaults.gameHubCompanionBlur, 0.0001f)
+        assertEquals(0.25f, defaults.gameHubCompanionDim, 0.0001f)
+        assertEquals(0.45f, defaults.gameHubHeroDim, 0.0001f)
+        assertEquals(0f, defaults.gameHubHeroBlur, 0.0001f)
+        listOf(
+            defaults.gameHubBackdropBlur,
+            defaults.gameHubBackdropDim,
+            defaults.gameHubCompanionBlur,
+            defaults.gameHubCompanionDim,
+            defaults.gameHubHeroDim,
+            defaults.gameHubHeroBlur
+        ).forEach { pct ->
+            assertEquals(pct, com.pocketlauncher.ui.settings.snapPercentage(pct), 0.0001f)
+        }
+
+        // 1:1 blur radius parity with Launcher's 0%..100% -> 0..150px scale + legacy dp migration
+        assertEquals(0f, com.pocketlauncher.data.LauncherSettings.blurFractionToWindowRadius(0f), 0.0001f)
+        assertEquals(67.5f, com.pocketlauncher.data.LauncherSettings.blurFractionToWindowRadius(0.45f), 0.0001f)
+        assertEquals(150f, com.pocketlauncher.data.LauncherSettings.blurFractionToWindowRadius(1f), 0.0001f)
+        assertEquals(0f, com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(0f, 2f), 0.0001f)
+        assertTrue(
+            com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(1f, 2f) >
+                com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(0.45f, 2f)
+        )
+        assertEquals(0f, com.pocketlauncher.data.LauncherSettings.migrateLegacyBlurDpToFraction(0), 0.0001f)
+        assertEquals(0.50f, com.pocketlauncher.data.LauncherSettings.migrateLegacyBlurDpToFraction(12), 0.0001f)
+        assertEquals(1.0f, com.pocketlauncher.data.LauncherSettings.migrateLegacyBlurDpToFraction(24), 0.0001f)
+
+        // Resettable keys include new percentage blur & hero preferences
+        val resettable = com.pocketlauncher.data.LauncherSettings.pocketHubResettableKeys(
+            setOf(
+                "game_hub_enabled",
+                "game_hub_backdrop_blur_pct",
+                "game_hub_companion_blur_pct",
+                "game_hub_hero_dim",
+                "game_hub_hero_blur_pct"
+            )
+        )
+        assertFalse("game_hub_enabled" in resettable)
+        assertTrue("game_hub_backdrop_blur_pct" in resettable)
+        assertTrue("game_hub_companion_blur_pct" in resettable)
+        assertTrue("game_hub_hero_dim" in resettable)
+        assertTrue("game_hub_hero_blur_pct" in resettable)
 
         // Dual-screen PocketHub display mode visibility rules (BOTTOM / BOTH / TOP)
         val dualBoth = defaults.copy(

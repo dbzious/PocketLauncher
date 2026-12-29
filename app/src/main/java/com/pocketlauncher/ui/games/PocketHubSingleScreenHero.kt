@@ -305,10 +305,12 @@ internal fun PocketHubHeroSheetContainer(
             (containerHeightPx - safeRestTopPx + overdragLimitPx).coerceAtLeast(headerChromeHeightPx).toDp()
         }
         val effectiveSheetColor = if (!isRounded && transparentSheetWhenFlat) Color.Transparent else sheetBgColor
+        val sheetIsTranslucent = isRounded && transparentSheetWhenFlat
         Surface(
             shape = RoundedCornerShape(topStart = safeTopCorner, topEnd = safeTopCorner),
             color = effectiveSheetColor,
-            shadowElevation = if (isRounded) 12.dp else 0.dp,
+            border = if (sheetIsTranslucent) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.34f)) else null,
+            shadowElevation = if (isRounded && !sheetIsTranslucent) 12.dp else 0.dp,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
