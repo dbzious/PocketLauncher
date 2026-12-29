@@ -33,9 +33,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -389,8 +389,9 @@ internal fun GameOptionsDialog(
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
                             GameOptionItem.PlayOpposite -> OptionActionRow(
-                                icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                label = stringResource(R.string.gamepad_hint_opposite),
+                                icon = Icons.Rounded.ArrowDownward,
+                                label = stringResource(R.string.menu_open_bottom_screen),
+                                accent = true,
                                 focused = isFocused,
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
@@ -401,7 +402,7 @@ internal fun GameOptionsDialog(
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
                             GameOptionItem.AddToHome -> OptionActionRow(
-                                icon = Icons.Rounded.AddToHomeScreen,
+                                icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
                                 label = stringResource(R.string.pocket_hub_add_to_home),
                                 focused = isFocused,
                                 onClick = { focusedIdx = idx; executeItem(item) }
@@ -812,6 +813,7 @@ private fun OptionActionRow(
     label: String,
     focused: Boolean,
     destructive: Boolean = false,
+    accent: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -825,6 +827,7 @@ private fun OptionActionRow(
         focused && destructive -> colors.onErrorContainer
         destructive -> colors.error
         focused -> colors.onSecondaryContainer
+        accent -> colors.primary
         else -> colors.onSurface
     }
     Row(
@@ -1110,7 +1113,7 @@ internal fun SystemContextMenuDialog(
                                     onClick = { focusedIdx = idx; execute(opt) }
                                 )
                                 SystemContextOption.AddToHome -> OptionActionRow(
-                                    icon = Icons.Rounded.AddToHomeScreen,
+                                    icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
                                     label = stringResource(R.string.pocket_hub_add_to_home),
                                     focused = isFocused,
                                     onClick = { focusedIdx = idx; execute(opt) }

@@ -1,19 +1,14 @@
 package com.pocketlauncher.ui.drawer
 
-import java.text.Normalizer
-
 internal data class AlphabetSection(
     val letter: String,
     val firstIndex: Int
 )
 
-private val COMBINING_MARKS_REGEX = Regex("\\p{M}+")
-
 internal fun normalizeInitialLetter(label: String): String {
     val trimmed = label.trim()
     if (trimmed.isEmpty()) return "#"
-    val normalized = Normalizer.normalize(trimmed, Normalizer.Form.NFD)
-    val stripped = COMBINING_MARKS_REGEX.replace(normalized, "")
+    val stripped = com.pocketlauncher.util.TextNormalization.stripDiacritics(trimmed)
     val firstChar = stripped.firstOrNull { !it.isWhitespace() } ?: return "#"
     val upper = firstChar.uppercaseChar()
     return if (upper in 'A'..'Z') upper.toString() else "#"

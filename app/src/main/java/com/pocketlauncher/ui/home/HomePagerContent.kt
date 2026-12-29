@@ -1147,8 +1147,17 @@ internal fun HomePagerSection(
                             val isSelectedInEdit = homeAux.isEditingUi && item.id in homeAux.selectedItemIds
                             val isResizingThis = item.id == homeAux.resizingWidgetId
                             val displacedByShortcut = tempDisplacements?.get(item.id)
-                            val widgetCol by animateFloatAsState((displacedByShortcut?.first ?: item.col).toFloat(), animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), label = "widgetMoveCol")
-                            val widgetRow by animateFloatAsState((displacedByShortcut?.second ?: item.row).toFloat(), animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), label = "widgetMoveRow")
+                            val animEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+                            val widgetCol by animateFloatAsState(
+                                (displacedByShortcut?.first ?: item.col).toFloat(),
+                                animationSpec = if (animEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+                                label = "widgetMoveCol"
+                            )
+                            val widgetRow by animateFloatAsState(
+                                (displacedByShortcut?.second ?: item.row).toFloat(),
+                                animationSpec = if (animEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+                                label = "widgetMoveRow"
+                            )
                             val isBeingDragged = homeAux.draggingHomeItem?.id == item.id
                             val isFocusedWidget = homeAux.openFolderId == null &&
                                 activeGridPage == page &&
@@ -1167,7 +1176,7 @@ internal fun HomePagerSection(
 
                             Box(
                                 modifier = Modifier
-                                    .zIndex(if (isResizingThis) 10f else 0f)
+                                    .zIndex(if (isResizingThis || item.id == focusedPopupItemId) 10f else 0f)
                                     .offset(x = cellWidthDp * widgetCol, y = cellHeightDp * widgetRow)
                                     .graphicsLayer {
                                         if (homeDrag.incomingTransferItemId == item.id) {
@@ -1349,113 +1358,28 @@ internal fun HomePagerSection(
                                     )
                                 }
                                 if (isResizingThis) {
-                                    val latestWidget by rememberUpdatedState(item)
-                                    val handleColor = MaterialTheme.colorScheme.primary
-                                    listOf(
-                                        ResizeCorner.TOP_START,
-                                        ResizeCorner.TOP_END,
-                                        ResizeCorner.BOTTOM_START,
-                                        ResizeCorner.BOTTOM_END
-                                    ).forEach { corner ->
-                                        val isLeft = corner == ResizeCorner.TOP_START || corner == ResizeCorner.BOTTOM_START
-                                        val isTop = corner == ResizeCorner.TOP_START || corner == ResizeCorner.TOP_END
-                                        val alignment = when (corner) {
-                                            ResizeCorner.TOP_START -> Alignment.TopStart
-                                            ResizeCorner.TOP_END -> Alignment.TopEnd
-                                            ResizeCorner.BOTTOM_START -> Alignment.BottomStart
-                                            ResizeCorner.BOTTOM_END -> Alignment.BottomEnd
+                                    ResizableTileResizeHandles(
+                                        item = item,
+                                        gridConfig = gridConfig,
+                                        cellWidthDp = cellWidthDp,
+                                        cellHeightDp = cellHeightDp,
+                                        cellWidthPx = homeGeometry.cellWidthPx,
+                                        cellHeightPx = homeGeometry.cellHeightPx,
+                                        cardInsetDp = 0.dp,
+                                        cardCornerDp = 14.dp,
+                                        is1x1IconOnly = false,
+                                        hapticEnabled = hapticEnabled,
+                                        view = view,
+                                        onDragStart = {
+                                            homeAux.resizeHandleDragging = true
+                                            homeAux.widgetMenuTargetId = null
+                                        },
+                                        onDragEnd = { homeAux.resizeHandleDragging = false },
+                                        onResizeWidgetBounds = onResizeWidgetBounds,
+                                        onBlockedBounce = { _, _ ->
+                                            if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.REJECT)
                                         }
-                                        Box(
-                                            modifier = Modifier
-                                                .align(alignment)
-                                                .offset(x = if (isLeft) (-3).dp else 3.dp, y = if (isTop) (-3).dp else 3.dp)
-                                                .size(88.dp)
-                                                .pointerInput(item.id, corner, homeGeometry.cellWidthPx, homeGeometry.cellHeightPx, gridConfig) {
-                                                    var accDx = 0f
-                                                    var accDy = 0f
-                                                    detectDragGestures(
-                                                        onDragStart = {
-                                                            homeAux.resizeHandleDragging = true
-                                                            accDx = 0f
-                                                            accDy = 0f
-                                                            homeAux.widgetMenuTargetId = null
-                                                        },
-                                                        onDragEnd = { homeAux.resizeHandleDragging = false },
-                                                        onDragCancel = { homeAux.resizeHandleDragging = false },
-                                                        onDrag = { change, dragAmount ->
-                                                            change.consume()
-                                                            accDx += dragAmount.x
-                                                            accDy += dragAmount.y
-                                                            val cw = homeGeometry.cellWidthPx.coerceAtLeast(1f)
-                                                            val ch = homeGeometry.cellHeightPx.coerceAtLeast(1f)
-                                                            val deltaCols = (accDx / cw).roundToInt()
-                                                            val deltaRows = (accDy / ch).roundToInt()
-                                                            if (deltaCols != 0 || deltaRows != 0) {
-                                                                val cur = latestWidget
-                                                                val rightEdge = cur.col + cur.colSpan
-                                                                val bottomEdge = cur.row + cur.rowSpan
-                                                                val newCol = if (isLeft) (cur.col + deltaCols).coerceIn(0, rightEdge - 1) else cur.col
-                                                                val newRow = if (isTop) (cur.row + deltaRows).coerceIn(0, bottomEdge - 1) else cur.row
-                                                                val newColSpan = if (isLeft) (rightEdge - newCol).coerceAtLeast(1)
-                                                                else (cur.colSpan + deltaCols).coerceIn(1, (gridConfig.columns - cur.col).coerceAtLeast(1))
-                                                                val newRowSpan = if (isTop) (bottomEdge - newRow).coerceAtLeast(1)
-                                                                else (cur.rowSpan + deltaRows).coerceIn(1, (gridConfig.rows - cur.row).coerceAtLeast(1))
-                                                                if (newCol != cur.col || newRow != cur.row || newColSpan != cur.colSpan || newRowSpan != cur.rowSpan) {
-                                                                    val ok = onResizeWidgetBounds(cur.id, newCol, newRow, newColSpan, newRowSpan)
-                                                                    if (ok) {
-                                                                        accDx -= (if (isLeft) newCol - cur.col else newColSpan - cur.colSpan) * cw
-                                                                        accDy -= (if (isTop) newRow - cur.row else newRowSpan - cur.rowSpan) * ch
-                                                                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    )
-                                                },
-                                            contentAlignment = alignment
-                                        ) {
-                                            androidx.compose.foundation.Canvas(modifier = Modifier.size(48.dp)) {
-                                                val w = size.width
-                                                val h = size.height
-                                                val pad = 4.dp.toPx()
-                                                val r = 13.dp.toPx()
-                                                val arm = 22.dp.toPx()
-                                                val path = androidx.compose.ui.graphics.Path().apply {
-                                                    when (corner) {
-                                                        ResizeCorner.TOP_START -> {
-                                                            moveTo(pad, pad + r + arm)
-                                                            lineTo(pad, pad + r)
-                                                            arcTo(androidx.compose.ui.geometry.Rect(pad, pad, pad + r * 2f, pad + r * 2f), 180f, 90f, false)
-                                                            lineTo(pad + r + arm, pad)
-                                                        }
-                                                        ResizeCorner.TOP_END -> {
-                                                            moveTo(w - pad - r - arm, pad)
-                                                            lineTo(w - pad - r, pad)
-                                                            arcTo(androidx.compose.ui.geometry.Rect(w - pad - r * 2f, pad, w - pad, pad + r * 2f), 270f, 90f, false)
-                                                            lineTo(w - pad, pad + r + arm)
-                                                        }
-                                                        ResizeCorner.BOTTOM_END -> {
-                                                            moveTo(w - pad - r - arm, h - pad)
-                                                            lineTo(w - pad - r, h - pad)
-                                                            arcTo(androidx.compose.ui.geometry.Rect(w - pad - r * 2f, h - pad - r * 2f, w - pad, h - pad), 90f, -90f, false)
-                                                            lineTo(w - pad, h - pad - r - arm)
-                                                        }
-                                                        ResizeCorner.BOTTOM_START -> {
-                                                            moveTo(pad + r + arm, h - pad)
-                                                            lineTo(pad + r, h - pad)
-                                                            arcTo(androidx.compose.ui.geometry.Rect(pad, h - pad - r * 2f, pad + r * 2f, h - pad), 90f, 90f, false)
-                                                            lineTo(pad, h - pad - r - arm)
-                                                        }
-                                                    }
-                                                }
-                                                drawPath(
-                                                    path = path,
-                                                    color = handleColor,
-                                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                                                )
-                                            }
-                                        }
-                                    }
+                                    )
                                 }
                                 if (homeAux.widgetMenuTargetId == item.id) {
                                     WidgetPopupMenu(

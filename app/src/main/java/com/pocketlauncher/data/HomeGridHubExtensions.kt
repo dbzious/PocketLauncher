@@ -8,7 +8,7 @@ enum class HubWidgetType(
 ) {
     LAST_PLAYED(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 1),
     RECENTS(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 2),
-    ACHIEVEMENTS(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 2),
+    ACHIEVEMENTS(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 1),
     FAVORITES(defaultColSpan = 4, defaultRowSpan = 2, minColSpan = 2, minRowSpan = 2);
 
     companion object {

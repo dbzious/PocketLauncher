@@ -91,16 +91,90 @@ import androidx.compose.ui.window.PopupProperties
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 private fun Modifier.popupEnterAnimation(): Modifier = composed {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
+    val animEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+    var shown by remember { mutableStateOf(!animEnabled) }
+    LaunchedEffect(animEnabled) { shown = true }
     val scale by animateFloatAsState(
         targetValue = if (shown) 1f else 0.94f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        animationSpec = if (animEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else androidx.compose.animation.core.snap(),
         label = "popupScale"
     )
     graphicsLayer {
         scaleX = scale
         scaleY = scale
+    }
+}
+
+/**
+ * Unified anchored Material 3 Expressive context menu shell shared across desktop shortcuts,
+ * folders, widgets, PocketHub tiles, app pairs, and app drawer menus.
+ */
+@Composable
+fun AnchoredContextMenu(
+    title: String,
+    width: androidx.compose.ui.unit.Dp = 244.dp,
+    explicitAnchor: IntRect? = null,
+    gamepadFocus: Boolean = false,
+    showDivider: Boolean = true,
+    headerTrailing: (@Composable () -> Unit)? = null,
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    val positionProvider = rememberAnchoredPositionProvider(explicitAnchor)
+    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 24)
+        .coerceAtLeast(180).dp
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = gamepadFocus)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .popupEnterAnimation()
+                .width(width)
+                .heightIn(max = maxPopupHeight)
+                .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .popupStickVerticalScroll()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 16.dp,
+                            end = if (headerTrailing != null) 6.dp else 16.dp,
+                            top = if (headerTrailing != null) 8.dp else 12.dp,
+                            bottom = if (headerTrailing != null) 8.dp else 12.dp
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    headerTrailing?.invoke()
+                }
+                if (showDivider) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                }
+                content()
+            }
+        }
     }
 }
 
@@ -124,66 +198,28 @@ fun ShortcutPopupMenu(
     onUninstallApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val positionProvider = rememberAnchoredPositionProvider()
-    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 24)
-        .coerceAtLeast(180).dp
-
-    Popup(
-        popupPositionProvider = positionProvider,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = gamepadFocus)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .popupEnterAnimation()
-                .width(248.dp)
-                .heightIn(max = maxPopupHeight)
-                .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .popupStickVerticalScroll()
+    AnchoredContextMenu(
+        title = appLabel,
+        width = 248.dp,
+        gamepadFocus = gamepadFocus,
+        onDismiss = onDismiss,
+        headerTrailing = {
+            IconButton(
+                onClick = {
+                    onOpenAppInfo()
+                    onDismiss()
+                },
+                modifier = Modifier.size(36.dp)
             ) {
-                // Header: App Name + Info (i) icon
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = appLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = {
-                            onOpenAppInfo()
-                            onDismiss()
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = stringResource(R.string.cd_app_info),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = stringResource(R.string.cd_app_info),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
+            }
+        }
+    ) {
 
                 if (nativeShortcuts.isNotEmpty()) {
                     nativeShortcuts.forEach { sc ->
@@ -264,17 +300,15 @@ fun ShortcutPopupMenu(
                     )
                 }
 
-                MenuActionRow(
-                    icon = Icons.Rounded.DeleteForever,
-                    label = stringResource(R.string.menu_uninstall),
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = {
-                        onUninstallApp()
-                        onDismiss()
-                    }
-                )
+        MenuActionRow(
+            icon = Icons.Rounded.DeleteForever,
+            label = stringResource(R.string.menu_uninstall),
+            tint = MaterialTheme.colorScheme.error,
+            onClick = {
+                onUninstallApp()
+                onDismiss()
             }
-        }
+        )
     }
 }
 
@@ -366,66 +400,29 @@ fun DrawerAppPopupMenu(
     onHideApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val positionProvider = rememberAnchoredPositionProvider(anchorRect)
-
-    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 32)
-        .coerceAtLeast(180).dp
-
-    Popup(
-        popupPositionProvider = positionProvider,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .popupEnterAnimation()
-                .width(248.dp)
-                .heightIn(max = maxPopupHeight)
-                .popupInitialDirectionalFocus()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .popupStickVerticalScroll()
+    AnchoredContextMenu(
+        title = appLabel,
+        width = 248.dp,
+        explicitAnchor = anchorRect,
+        gamepadFocus = true,
+        onDismiss = onDismiss,
+        headerTrailing = {
+            IconButton(
+                onClick = {
+                    onOpenAppInfo()
+                    onDismiss()
+                },
+                modifier = Modifier.size(36.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = appLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = {
-                            onOpenAppInfo()
-                            onDismiss()
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = stringResource(R.string.cd_app_info),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = stringResource(R.string.cd_app_info),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
+            }
+        }
+    ) {
 
                 if (nativeShortcuts.isNotEmpty()) {
                     nativeShortcuts.forEach { sc ->
@@ -529,8 +526,6 @@ fun DrawerAppPopupMenu(
                         }
                     )
                 }
-            }
-        }
     }
 }
 
@@ -543,58 +538,30 @@ fun FolderPopupMenu(
     onDeleteFolder: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val positionProvider = rememberAnchoredPositionProvider()
-    Popup(
-        popupPositionProvider = positionProvider,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = gamepadFocus)
+    AnchoredContextMenu(
+        title = folderTitle,
+        width = 232.dp,
+        gamepadFocus = gamepadFocus,
+        onDismiss = onDismiss
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .popupEnterAnimation().width(232.dp).then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = folderTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        if (!lockLayout) {
+            if (onConvertToRegular != null) {
+                MenuActionRow(
+                    icon = Icons.Rounded.Folder,
+                    label = stringResource(R.string.smart_folder_convert),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = { onConvertToRegular(); onDismiss() }
                 )
-                if (!lockLayout) {
-                    if (onConvertToRegular != null) {
-                        MenuActionRow(
-                            icon = Icons.Rounded.Folder,
-                            label = stringResource(R.string.smart_folder_convert),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            onClick = { onConvertToRegular(); onDismiss() }
-                        )
-                    }
-                    MenuActionRow(
-                        icon = Icons.Rounded.DeleteOutline,
-                        label = stringResource(R.string.menu_delete_folder),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            onDeleteFolder()
-                            onDismiss()
-                        }
-                    )
-                }
             }
+            MenuActionRow(
+                icon = Icons.Rounded.DeleteOutline,
+                label = stringResource(R.string.menu_delete_folder),
+                tint = MaterialTheme.colorScheme.error,
+                onClick = {
+                    onDeleteFolder()
+                    onDismiss()
+                }
+            )
         }
     }
 }
@@ -608,75 +575,38 @@ fun WidgetPopupMenu(
     onDeleteWidget: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val positionProvider = rememberAnchoredPositionProvider()
-    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 24)
-        .coerceAtLeast(180).dp
-    Popup(
-        popupPositionProvider = positionProvider,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = gamepadFocus)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .popupEnterAnimation()
-                .width(240.dp)
-                .heightIn(max = maxPopupHeight)
-                .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .popupStickVerticalScroll()
+    AnchoredContextMenu(
+        title = widgetTitle,
+        width = 240.dp,
+        gamepadFocus = gamepadFocus,
+        onDismiss = onDismiss,
+        headerTrailing = {
+            IconButton(
+                onClick = {
+                    onOpenAppInfo()
+                    onDismiss()
+                },
+                modifier = Modifier.size(36.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = widgetTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = {
-                            onOpenAppInfo()
-                            onDismiss()
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = stringResource(R.string.cd_app_info),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = stringResource(R.string.cd_app_info),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
-                if (!lockLayout) {
-                    MenuActionRow(
-                        icon = Icons.Rounded.DeleteOutline,
-                        label = stringResource(R.string.menu_remove_widget),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            onDeleteWidget()
-                            onDismiss()
-                        }
-                    )
-                }
             }
+        }
+    ) {
+        if (!lockLayout) {
+            MenuActionRow(
+                icon = Icons.Rounded.DeleteOutline,
+                label = stringResource(R.string.menu_remove_widget),
+                tint = MaterialTheme.colorScheme.error,
+                onClick = {
+                    onDeleteWidget()
+                    onDismiss()
+                }
+            )
         }
     }
 }
@@ -696,69 +626,31 @@ fun HubTilePopupMenu(
     gamepadFocus: Boolean = false,
     onDismiss: () -> Unit
 ) {
-    val positionProvider = rememberAnchoredPositionProvider()
-    val maxPopupHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - 24)
-        .coerceAtLeast(180).dp
-    Popup(
-        popupPositionProvider = positionProvider,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = gamepadFocus)
+    AnchoredContextMenu(
+        title = title,
+        width = 240.dp,
+        gamepadFocus = gamepadFocus,
+        onDismiss = onDismiss
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .popupEnterAnimation()
-                .width(240.dp)
-                .heightIn(max = maxPopupHeight)
-                .then(if (gamepadFocus) Modifier.popupInitialDirectionalFocus() else Modifier)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .popupStickVerticalScroll()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+        actions.forEachIndexed { idx, action ->
+            if (action.destructive && idx > 0) {
                 HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 )
-                actions.forEachIndexed { idx, action ->
-                    if (action.destructive && idx > 0) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                        )
-                    }
-                    MenuActionRow(
-                        icon = action.icon,
-                        label = action.label,
-                        tint = when {
-                            action.destructive -> MaterialTheme.colorScheme.error
-                            action.accent -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
-                        onClick = {
-                            onDismiss()
-                            action.onClick()
-                        }
-                    )
-                }
             }
+            MenuActionRow(
+                icon = action.icon,
+                label = action.label,
+                tint = when {
+                    action.destructive -> MaterialTheme.colorScheme.error
+                    action.accent -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+                onClick = {
+                    onDismiss()
+                    action.onClick()
+                }
+            )
         }
     }
 }
@@ -767,206 +659,36 @@ fun HubTilePopupMenu(
 fun AppPairPopupMenu(
     pairLabel: String,
     lockLayout: Boolean = false,
+    gamepadFocus: Boolean = true,
     onEditPair: (() -> Unit)? = null,
     onRemovePair: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val positionProvider = rememberAnchoredPositionProvider()
-    Popup(
-        popupPositionProvider = positionProvider,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
+    AnchoredContextMenu(
+        title = pairLabel,
+        width = 232.dp,
+        gamepadFocus = gamepadFocus,
+        showDivider = !lockLayout,
+        onDismiss = onDismiss
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .popupEnterAnimation().width(232.dp).popupInitialDirectionalFocus()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = pairLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (!lockLayout) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-                    if (onEditPair != null) MenuActionRow(
-                        icon = Icons.Rounded.Edit, label = stringResource(R.string.app_pair_edit_title),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        onClick = { onDismiss(); onEditPair() }
-                    )
-                    MenuActionRow(
-                        icon = Icons.Rounded.DeleteOutline,
-                        label = stringResource(R.string.menu_remove_icon),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            onRemovePair()
-                            onDismiss()
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun EmptyCellPopupMenu(
-    screenTitle: String,
-    canDeletePage: Boolean,
-    showSecondaryPreviewOption: Boolean,
-    isPreviewMode: Boolean,
-    lockLayout: Boolean = false,
-    showAppPairOption: Boolean = false,
-    onAddWidget: () -> Unit,
-    onAddAppPair: () -> Unit = {},
-    onOpenSettings: () -> Unit,
-    onEditUi: () -> Unit,
-    onDeletePage: () -> Unit,
-    onTogglePreview: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val positionProvider = rememberAnchoredPositionProvider()
-    Popup(
-        popupPositionProvider = positionProvider,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .popupEnterAnimation().width(248.dp).popupInitialDirectionalFocus()
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = screenTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
-                if (!lockLayout) {
-                    MenuActionRow(
-                        icon = Icons.Rounded.Widgets,
-                        label = stringResource(R.string.menu_add_widget),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        onClick = {
-                            onAddWidget()
-                            onDismiss()
-                        }
-                    )
-                    if (showAppPairOption) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onAddAppPair()
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.size(19.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 14.dp, height = 8.dp)
-                                        .border(
-                                            width = 1.5.dp,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            shape = RoundedCornerShape(2.dp)
-                                        )
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 11.dp, height = 8.dp)
-                                        .border(
-                                            width = 1.5.dp,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            shape = RoundedCornerShape(2.dp)
-                                        )
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = stringResource(R.string.menu_add_app_pair),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
+        if (!lockLayout) {
+            if (onEditPair != null) {
                 MenuActionRow(
-                    icon = Icons.Rounded.Settings,
-                    label = stringResource(R.string.menu_app_settings),
+                    icon = Icons.Rounded.Edit,
+                    label = stringResource(R.string.app_pair_edit_title),
                     tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = {
-                        onOpenSettings()
-                        onDismiss()
-                    }
+                    onClick = { onDismiss(); onEditPair() }
                 )
-                if (!lockLayout) {
-                    MenuActionRow(
-                        icon = Icons.Rounded.OpenWith,
-                        label = stringResource(R.string.menu_edit_ui),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        onClick = {
-                            onEditUi()
-                            onDismiss()
-                        }
-                    )
-                }
-                if (showSecondaryPreviewOption) {
-                    MenuActionRow(
-                        icon = Icons.Rounded.TabletAndroid,
-                        label = stringResource(if (isPreviewMode) R.string.menu_back_to_screen_1 else R.string.menu_simulate_screen_2),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        onClick = {
-                            onTogglePreview()
-                            onDismiss()
-                        }
-                    )
-                }
-                if (canDeletePage && !lockLayout) {
-                    MenuActionRow(
-                        icon = Icons.Rounded.DeleteSweep,
-                        label = stringResource(R.string.menu_delete_screen),
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            onDeletePage()
-                            onDismiss()
-                        }
-                    )
-                }
             }
+            MenuActionRow(
+                icon = Icons.Rounded.DeleteOutline,
+                label = stringResource(R.string.menu_remove_icon),
+                tint = MaterialTheme.colorScheme.error,
+                onClick = {
+                    onDismiss()
+                    onRemovePair()
+                }
+            )
         }
     }
 }

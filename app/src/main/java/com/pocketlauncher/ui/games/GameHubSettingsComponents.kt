@@ -246,174 +246,31 @@ internal fun HubSegmentedCard(
     onSelect: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
     val shape = RoundedCornerShape(14.dp)
 
-    BoxWithConstraints(
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .clip(shape)
             .background(if (focused) colors.secondaryContainer else Color.Transparent)
             .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
-        val innerWidthDp = (maxWidth.value - 20f).coerceAtLeast(160f)
-        val estimatedConnectedWidth = options.sumOf { it.length } * 7.5f + options.size * 34f
-        val useConnectedBar = options.size in 2..4 && estimatedConnectedWidth <= innerWidthDp
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (focused) colors.onSecondaryContainer else colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (useConnectedBar) {
-                // Pure Material 3 Expressive Connected Button Group:
-                // Outer ends pill-rounded, inner seams tight (5.dp), active segment morphs into a full pill with checkmark.
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    options.forEachIndexed { idx, label ->
-                        val isSelected = idx == selectedIdx
-                        val isFirst = idx == 0
-                        val isLast = idx == options.lastIndex
-                        val targetStartCorner = if (isSelected || isFirst) 20.dp else 5.dp
-                        val targetEndCorner = if (isSelected || isLast) 20.dp else 5.dp
-                        val startCorner by animateDpAsState(
-                            targetValue = targetStartCorner,
-                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
-                            label = "segStartCorner"
-                        )
-                        val endCorner by animateDpAsState(
-                            targetValue = targetEndCorner,
-                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
-                            label = "segEndCorner"
-                        )
-                        val bgColor by animateColorAsState(
-                            targetValue = when {
-                                isSelected -> colors.primary
-                                focused -> colors.surfaceContainerHigh
-                                else -> colors.surfaceContainerHighest
-                            },
-                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
-                            label = "segBg"
-                        )
-                        val fgColor by animateColorAsState(
-                            targetValue = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
-                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
-                            label = "segFg"
-                        )
-                        val segShape = RoundedCornerShape(
-                            topStart = startCorner,
-                            bottomStart = startCorner,
-                            topEnd = endCorner,
-                            bottomEnd = endCorner
-                        )
-
-                        Surface(
-                            shape = segShape,
-                            color = bgColor,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clip(segShape)
-                                .clickable { onSelect(idx) }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp)
-                            ) {
-                                AnimatedVisibility(
-                                    visible = isSelected,
-                                    enter = if (animationsEnabled) fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) else androidx.compose.animation.EnterTransition.None,
-                                    exit = if (animationsEnabled) fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) else androidx.compose.animation.ExitTransition.None
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = fgColor,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                    }
-                                }
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = fgColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Multi-row Expressive pill group for wide/many options
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    options.forEachIndexed { idx, label ->
-                        val isSelected = idx == selectedIdx
-                        val corner by animateDpAsState(
-                            targetValue = if (isSelected) 20.dp else 11.dp,
-                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
-                            label = "flowSegCorner"
-                        )
-                        val chipShape = RoundedCornerShape(corner)
-                        Surface(
-                            shape = chipShape,
-                            color = if (isSelected) colors.primary else colors.surfaceContainerHighest,
-                            modifier = Modifier
-                                .height(34.dp)
-                                .clip(chipShape)
-                                .clickable { onSelect(idx) }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp)
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = colors.onPrimary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = if (focused) colors.onSecondaryContainer else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        com.pocketlauncher.ui.components.ExpressiveSegmentedControl(
+            options = options.mapIndexed { idx, label -> idx to label },
+            selected = selectedIdx,
+            onSelect = onSelect
+        )
     }
 }
 

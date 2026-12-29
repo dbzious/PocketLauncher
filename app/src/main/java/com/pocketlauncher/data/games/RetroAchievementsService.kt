@@ -709,12 +709,7 @@ object RetroAchievementsService {
                 // Skip pure hack/subset/prototype entries unless no retail title exists
                 val lower = title.lowercase(Locale.ROOT)
                 if (lower.contains("[subset")) continue
-                val rawIcon = obj.optString("ImageIcon").takeIf { it.isNotBlank() }
-                val iconUrl = rawIcon?.let {
-                    if (it.startsWith("https://")) it
-                    else if (it.startsWith("/")) "https://media.retroachievements.org$it"
-                    else "https://media.retroachievements.org/$it"
-                }
+                val iconUrl = RetroAchievementsUrls.resolveMediaUrl(obj.optString("ImageIcon"))
                 add(
                     RaConsoleGame(
                         id = id,
@@ -729,19 +724,8 @@ object RetroAchievementsService {
         }
     }.getOrDefault(emptyList())
 
-    internal fun normalizeRaTitle(raw: String): String {
-        val noAccents = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
-            .replace(RA_ACCENTS_REGEX, "")
-        return noAccents
-            .replace(RA_TILDE_REGEX, " ")
-            .replace(RA_PAREN_REGEX, " ")
-            .replace(RA_BRACKET_REGEX, " ")
-            .lowercase(Locale.ROOT)
-            .replace("&", " and ")
-            .replace(RA_NON_ALNUM_REGEX, " ")
-            .replace(RA_MULTI_SPACE_REGEX, " ")
-            .trim()
-    }
+    internal fun normalizeRaTitle(raw: String): String =
+        com.pocketlauncher.util.TextNormalization.normalizeTitleKey(raw, stripMetadataTags = true)
 
     internal fun matchGameIdByTitle(rawTitle: String, consoleGames: List<RaConsoleGame>): Int? {
         if (consoleGames.isEmpty()) return null
@@ -798,12 +782,7 @@ object RetroAchievementsService {
             val obj = JSONObject(jsonText)
             val gameId = obj.optInt("ID", fallbackGameId).takeIf { it > 0 } ?: return null
             val title = obj.optString("Title").ifBlank { return null }
-            val rawIcon = obj.optString("ImageIcon").takeIf { it.isNotBlank() }
-            val iconUrl = rawIcon?.let {
-                if (it.startsWith("https://")) it
-                else if (it.startsWith("/")) "https://media.retroachievements.org$it"
-                else null
-            }
+            val iconUrl = RetroAchievementsUrls.resolveMediaUrl(obj.optString("ImageIcon"))
             val numTotal = obj.optInt("NumAchievements", 0)
             val numAwarded = obj.optInt("NumAwardedToUser", 0)
             val numAwardedHardcore = obj.optInt("NumAwardedToUserHardcore", 0)
@@ -830,15 +809,12 @@ object RetroAchievementsService {
                 }
                 pointsTotal += points
                 if (earned) pointsEarned += points
-                val rawBadge = a.optString("BadgeName").replace(RA_BADGE_UNSAFE_REGEX, "")
-                val badgeName = rawBadge.ifBlank { "00000" }
-                val badgeSuffix = if (earned) "" else "_lock"
                 achievements += RetroAchievementItem(
                     id = a.optInt("ID", 0),
                     title = a.optString("Title"),
                     description = a.optString("Description"),
                     points = points,
-                    badgeUrl = "https://media.retroachievements.org/Badge/$badgeName$badgeSuffix.png",
+                    badgeUrl = RetroAchievementsUrls.badgeUrl(a.optString("BadgeName"), earned),
                     earned = earned,
                     earnedHardcore = earnedHardcore,
                     dateEarned = dateHardcore ?: dateSoftcore
@@ -965,8 +941,8 @@ object RetroAchievementsService {
         }.sortedByDescending { it.dateAwarded }
 
         val resolvedUser = root.optString("User").takeIf { it.isNotBlank() } ?: username
-        val resolvedPic = raMediaUrl(root.optString("UserPic"))
-            ?: "https://media.retroachievements.org/UserPic/${URLEncoder.encode(resolvedUser, "UTF-8")}.png"
+        val resolvedPic = RetroAchievementsUrls.resolveMediaUrl(root.optString("UserPic"))
+            ?: RetroAchievementsUrls.userPicUrl(resolvedUser)
         RaUserSummary(
             username = resolvedUser,
             userPicUrl = resolvedPic,

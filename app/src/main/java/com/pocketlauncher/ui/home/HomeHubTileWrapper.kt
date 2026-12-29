@@ -128,24 +128,40 @@ internal fun HomeHubTileWrapper(
     val isResizingThis = item.id == homeAux.resizingWidgetId
     val isBeingDragged = homeAux.draggingHomeItem?.id == item.id
     val displaced = tempDisplacements?.get(item.id)
+    val smoothResizeTween = androidx.compose.animation.core.tween<Float>(
+        durationMillis = 150,
+        easing = androidx.compose.animation.core.FastOutSlowInEasing
+    )
+    val smoothResizeDpTween = androidx.compose.animation.core.tween<Dp>(
+        durationMillis = 150,
+        easing = androidx.compose.animation.core.FastOutSlowInEasing
+    )
     val tileCol by animateFloatAsState(
         (displaced?.first ?: item.col).toFloat(),
-        animationSpec = if (animEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+        animationSpec = when {
+            !animEnabled -> snap()
+            isResizingThis -> smoothResizeTween
+            else -> MaterialTheme.motionScheme.defaultSpatialSpec()
+        },
         label = "hubTileCol"
     )
     val tileRow by animateFloatAsState(
         (displaced?.second ?: item.row).toFloat(),
-        animationSpec = if (animEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+        animationSpec = when {
+            !animEnabled -> snap()
+            isResizingThis -> smoothResizeTween
+            else -> MaterialTheme.motionScheme.defaultSpatialSpec()
+        },
         label = "hubTileRow"
     )
     val animW by animateDpAsState(
         targetValue = cellWidthDp * item.colSpan,
-        animationSpec = if (animEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+        animationSpec = if (animEnabled) smoothResizeDpTween else snap(),
         label = "hubTileW"
     )
     val animH by animateDpAsState(
         targetValue = cellHeightDp * item.rowSpan,
-        animationSpec = if (animEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+        animationSpec = if (animEnabled) smoothResizeDpTween else snap(),
         label = "hubTileH"
     )
     val isFocusedTile = homeAux.openFolderId == null &&
@@ -437,172 +453,28 @@ internal fun HomeHubTileWrapper(
             )
         }
 
-        // 4-corner resize handles: aligned directly to the card border, tracked in root coordinates
+        // 4-corner resize handles shared identically with Android system widgets
         if (isResizingThis) {
-            val handleColor = MaterialTheme.colorScheme.primary
-            val latestTile = rememberUpdatedState(item)
-            val latestCellW = rememberUpdatedState(homeGeometry.cellWidthPx)
-            val latestCellH = rememberUpdatedState(homeGeometry.cellHeightPx)
-            val handleHitW = (cellWidthDp * item.colSpan * 0.44f).coerceIn(34.dp, 84.dp)
-            val handleHitH = (cellHeightDp * item.rowSpan * 0.44f).coerceIn(34.dp, 84.dp)
-            val drawSize = if (item.colSpan == 1 || item.rowSpan == 1) 36.dp else 50.dp
-            val handleOffset = if (is1x1IconOnly) 2.dp else 1.dp
-
-            listOf(
-                ResizeCorner.TOP_START to Alignment.TopStart,
-                ResizeCorner.TOP_END to Alignment.TopEnd,
-                ResizeCorner.BOTTOM_START to Alignment.BottomStart,
-                ResizeCorner.BOTTOM_END to Alignment.BottomEnd
-            ).forEach { (corner, alignment) ->
-                val isLeft = corner == ResizeCorner.TOP_START || corner == ResizeCorner.BOTTOM_START
-                val isTop = corner == ResizeCorner.TOP_START || corner == ResizeCorner.TOP_END
-                var handleOriginInRoot by remember(item.id, corner) { mutableStateOf(Offset.Zero) }
-                val latestHandleOrigin by rememberUpdatedState(handleOriginInRoot)
-
-                Box(
-                    modifier = Modifier
-                        .align(alignment)
-                        .padding(cardInsetDp)
-                        .offset(
-                            x = if (isLeft) -handleOffset else handleOffset,
-                            y = if (isTop) -handleOffset else handleOffset
-                        )
-                        .size(width = handleHitW, height = handleHitH)
-                        .onGloballyPositioned { handleOriginInRoot = it.positionInRoot() }
-                        .pointerInput(item.id, corner) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                down.consume()
-                                homeAux.resizeHandleDragging = true
-                                clearContextPopups()
-
-                                val startTile = latestTile.value
-                                val startCol = startTile.col
-                                val startRow = startTile.row
-                                val startColSpan = startTile.colSpan
-                                val startRowSpan = startTile.rowSpan
-                                val startRightEdge = startCol + startColSpan
-                                val startBottomEdge = startRow + startRowSpan
-                                val startRoot = latestHandleOrigin + down.position
-                                var snappedDeltaCols = 0
-                                var snappedDeltaRows = 0
-                                var lastBlockedDelta: Pair<Int, Int>? = null
-
-                                try {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id }
-                                        if (change == null || !change.pressed) break
-                                        change.consume()
-
-                                        val curRoot = latestHandleOrigin + change.position
-                                        val cw = latestCellW.value.coerceAtLeast(1f)
-                                        val ch = latestCellH.value.coerceAtLeast(1f)
-                                        val rawCols = (curRoot.x - startRoot.x) / cw
-                                        val rawRows = (curRoot.y - startRoot.y) / ch
-                                        // Hysteresis deadband (0.62) prevents midpoint oscillation & haptic chatter
-                                        while (rawCols >= snappedDeltaCols + 0.62f) snappedDeltaCols++
-                                        while (rawCols <= snappedDeltaCols - 0.62f) snappedDeltaCols--
-                                        while (rawRows >= snappedDeltaRows + 0.62f) snappedDeltaRows++
-                                        while (rawRows <= snappedDeltaRows - 0.62f) snappedDeltaRows--
-                                        val deltaCols = snappedDeltaCols
-                                        val deltaRows = snappedDeltaRows
-
-                                        val cur = latestTile.value
-                                        val cfg = latestGridConfig
-                                        val (minC, minR) = cur.minResizeSpan()
-
-                                        val rawCol = if (isLeft) startCol + deltaCols else startCol
-                                        val rawRow = if (isTop) startRow + deltaRows else startRow
-                                        val newCol = if (isLeft) rawCol.coerceIn(0, (startRightEdge - minC).coerceAtLeast(0)) else startCol
-                                        val newRow = if (isTop) rawRow.coerceIn(0, (startBottomEdge - minR).coerceAtLeast(0)) else startRow
-                                        val rawColSpan = if (isLeft) startRightEdge - rawCol else startColSpan + deltaCols
-                                        val rawRowSpan = if (isTop) startBottomEdge - rawRow else startRowSpan + deltaRows
-                                        val newColSpan = if (isLeft) (startRightEdge - newCol).coerceAtLeast(minC)
-                                        else rawColSpan.coerceIn(minC, (cfg.columns - startCol).coerceAtLeast(minC))
-                                        val newRowSpan = if (isTop) (startBottomEdge - newRow).coerceAtLeast(minR)
-                                        else rawRowSpan.coerceIn(minR, (cfg.rows - startRow).coerceAtLeast(minR))
-
-                                        val wantsChange = newCol != cur.col || newRow != cur.row ||
-                                            newColSpan != cur.colSpan || newRowSpan != cur.rowSpan
-                                        if (wantsChange) {
-                                            var applied = onResizeWidgetBounds(cur.id, newCol, newRow, newColSpan, newRowSpan)
-                                            // If diagonal resize hit an obstacle on one axis, allow the free axis to resize
-                                            if (!applied && (newCol != cur.col || newColSpan != cur.colSpan) &&
-                                                (newRow != cur.row || newRowSpan != cur.rowSpan)
-                                            ) {
-                                                applied = onResizeWidgetBounds(cur.id, newCol, cur.row, newColSpan, cur.rowSpan) ||
-                                                    onResizeWidgetBounds(cur.id, cur.col, newRow, cur.colSpan, newRowSpan)
-                                            }
-                                            if (applied) {
-                                                lastBlockedDelta = null
-                                                if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                            } else if (lastBlockedDelta != (deltaCols to deltaRows)) {
-                                                lastBlockedDelta = deltaCols to deltaRows
-                                                triggerBlockedBounce(
-                                                    dx = (newCol - cur.col) + (newColSpan - cur.colSpan),
-                                                    dy = (newRow - cur.row) + (newRowSpan - cur.rowSpan)
-                                                )
-                                            }
-                                        } else {
-                                            val hitBoundary = rawCol != newCol || rawRow != newRow ||
-                                                rawColSpan != newColSpan || rawRowSpan != newRowSpan
-                                            if (hitBoundary && (deltaCols != 0 || deltaRows != 0) &&
-                                                lastBlockedDelta != (deltaCols to deltaRows)
-                                            ) {
-                                                lastBlockedDelta = deltaCols to deltaRows
-                                                triggerBlockedBounce(
-                                                    dx = if (rawCol != newCol || rawColSpan != newColSpan) deltaCols else 0,
-                                                    dy = if (rawRow != newRow || rawRowSpan != newRowSpan) deltaRows else 0
-                                                )
-                                            }
-                                        }
-                                    }
-                                } finally {
-                                    homeAux.resizeHandleDragging = false
-                                }
-                            }
-                        },
-                    contentAlignment = alignment
-                ) {
-                    Canvas(modifier = Modifier.size(drawSize)) {
-                        val w = size.width
-                        val h = size.height
-                        val pad = 2.dp.toPx()
-                        val r = (if (is1x1IconOnly) 12.dp else (cardCornerDp - 4.dp)).toPx()
-                        val arm = (if (drawSize < 40.dp) 12.dp else 18.dp).toPx()
-                        val path = Path().apply {
-                            when (corner) {
-                                ResizeCorner.TOP_START -> {
-                                    moveTo(pad, pad + r + arm); lineTo(pad, pad + r)
-                                    arcTo(Rect(pad, pad, pad + r * 2f, pad + r * 2f), 180f, 90f, false)
-                                    lineTo(pad + r + arm, pad)
-                                }
-                                ResizeCorner.TOP_END -> {
-                                    moveTo(w - pad - r - arm, pad); lineTo(w - pad - r, pad)
-                                    arcTo(Rect(w - pad - r * 2f, pad, w - pad, pad + r * 2f), 270f, 90f, false)
-                                    lineTo(w - pad, pad + r + arm)
-                                }
-                                ResizeCorner.BOTTOM_END -> {
-                                    moveTo(w - pad - r - arm, h - pad); lineTo(w - pad - r, h - pad)
-                                    arcTo(Rect(w - pad - r * 2f, h - pad - r * 2f, w - pad, h - pad), 90f, -90f, false)
-                                    lineTo(w - pad, h - pad - r - arm)
-                                }
-                                ResizeCorner.BOTTOM_START -> {
-                                    moveTo(pad + r + arm, h - pad); lineTo(pad + r, h - pad)
-                                    arcTo(Rect(pad, h - pad - r * 2f, pad + r * 2f, h - pad), 90f, 90f, false)
-                                    lineTo(pad, h - pad - r - arm)
-                                }
-                            }
-                        }
-                        drawPath(
-                            path = path,
-                            color = handleColor,
-                            style = Stroke(width = 6.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-                }
-            }
+            ResizableTileResizeHandles(
+                item = item,
+                gridConfig = gridConfig,
+                cellWidthDp = cellWidthDp,
+                cellHeightDp = cellHeightDp,
+                cellWidthPx = homeGeometry.cellWidthPx,
+                cellHeightPx = homeGeometry.cellHeightPx,
+                cardInsetDp = cardInsetDp,
+                cardCornerDp = cardCornerDp,
+                is1x1IconOnly = is1x1IconOnly,
+                hapticEnabled = hapticEnabled,
+                view = view,
+                onDragStart = {
+                    homeAux.resizeHandleDragging = true
+                    clearContextPopups()
+                },
+                onDragEnd = { homeAux.resizeHandleDragging = false },
+                onResizeWidgetBounds = onResizeWidgetBounds,
+                onBlockedBounce = { dx, dy -> triggerBlockedBounce(dx, dy) }
+            )
         }
 
         // Anchored popup menus identical to WidgetPopupMenu (blurring all other desktop elements!)
@@ -761,7 +633,7 @@ internal fun HomeHubTileWrapper(
                     }
                 }
                 HubTilePopupMenu(
-                    title = "PocketHub",
+                    title = stringResource(R.string.game_hub_title),
                     actions = actions,
                     gamepadFocus = usingGamepad,
                     onDismiss = { homeAux.hubWidgetMenuTargetId = null }

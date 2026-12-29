@@ -716,17 +716,8 @@ object GameScraper {
     private const val MAX_HTTP_IMAGE_BYTES = 10 * 1024 * 1024
     private const val MAX_HTTP_VIDEO_BYTES = 40 * 1024 * 1024
 
-    internal fun normalizeMatchKey(raw: String): String {
-        val noAccents = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
-            .replace(ACCENTS_REGEX, "")
-        return noAccents
-            .replace(PAREN_REGEX, " ")
-            .replace(BRACKET_REGEX, " ")
-            .lowercase(Locale.ROOT)
-            .replace(NON_ALNUM_REGEX, " ")
-            .replace(MULTI_SPACE_REGEX, " ")
-            .trim()
-    }
+    internal fun normalizeMatchKey(raw: String): String =
+        com.pocketlauncher.util.TextNormalization.normalizeTitleKey(raw, stripMetadataTags = true)
 
     internal fun pickBestLibretroMatch(
         candidates: List<String>,
