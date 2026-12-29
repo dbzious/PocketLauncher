@@ -192,6 +192,20 @@ class GamepadInputHandler {
         stopDpadRepeat()
     }
 
+    /** Clears stuck press state for a key whose ACTION_UP was consumed by a rawKeyHandler. */
+    fun releaseIfStuck(keyCode: Int) {
+        val button = GamepadButton.fromKeyCode(keyCode) ?: return
+        val state = buttonStates[button] ?: return
+        state.runnable?.let { handler.removeCallbacks(it) }
+        state.runnable = null
+        state.isDown = false
+        state.longFired = false
+        state.immediateShortFired = false
+        if (!checkSwapComboAnyDown()) {
+            swapComboActive = false
+        }
+    }
+
     private var activeDpadAction: GamepadAction? = null
     private var dpadRepeatRunnable: Runnable? = null
 

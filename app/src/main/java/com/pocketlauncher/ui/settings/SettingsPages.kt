@@ -964,41 +964,15 @@ internal fun SettingsControllerPage(
                             }
 
                             if (isDualScreenActive && prefs.r3ShortcutComponent != null) {
-                                SingleChoiceSegmentedButtonRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsFocusable(
-                                            onLeft = {
-                                                com.pocketlauncher.data.LauncherSettings
-                                                    .setR3ShortcutSecondary(context, false)
-                                            },
-                                            onRight = {
-                                                com.pocketlauncher.data.LauncherSettings
-                                                    .setR3ShortcutSecondary(context, true)
-                                            }
-                                        )
-                                ) {
-                                    SegmentedButton(
-                                        selected = !prefs.r3ShortcutSecondary,
-                                        onClick = {
-                                            com.pocketlauncher.data.LauncherSettings
-                                                .setR3ShortcutSecondary(context, false)
-                                        },
-                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                                    ) {
-                                        Text(topScreenLabel, maxLines = 1, softWrap = false)
-                                    }
-                                    SegmentedButton(
-                                        selected = prefs.r3ShortcutSecondary,
-                                        onClick = {
-                                            com.pocketlauncher.data.LauncherSettings
-                                                .setR3ShortcutSecondary(context, true)
-                                        },
-                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                                    ) {
-                                        Text(bottomScreenLabel, maxLines = 1, softWrap = false)
-                                    }
-                                }
+                                com.pocketlauncher.ui.components.ExpressiveSegmentedControl(
+                                    options = listOf(false to topScreenLabel, true to bottomScreenLabel),
+                                    selected = prefs.r3ShortcutSecondary,
+                                    onSelect = { com.pocketlauncher.data.LauncherSettings.setR3ShortcutSecondary(context, it) },
+                                    modifier = Modifier.settingsFocusable(
+                                        onLeft = { com.pocketlauncher.data.LauncherSettings.setR3ShortcutSecondary(context, false) },
+                                        onRight = { com.pocketlauncher.data.LauncherSettings.setR3ShortcutSecondary(context, true) }
+                                    )
+                                )
                             }
                         }
 
@@ -1046,41 +1020,15 @@ internal fun SettingsControllerPage(
                             }
 
                             if (isDualScreenActive && prefs.l3ShortcutComponent != null) {
-                                SingleChoiceSegmentedButtonRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .settingsFocusable(
-                                            onLeft = {
-                                                com.pocketlauncher.data.LauncherSettings
-                                                    .setL3ShortcutSecondary(context, false)
-                                            },
-                                            onRight = {
-                                                com.pocketlauncher.data.LauncherSettings
-                                                    .setL3ShortcutSecondary(context, true)
-                                            }
-                                        )
-                                ) {
-                                    SegmentedButton(
-                                        selected = !prefs.l3ShortcutSecondary,
-                                        onClick = {
-                                            com.pocketlauncher.data.LauncherSettings
-                                                .setL3ShortcutSecondary(context, false)
-                                        },
-                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                                    ) {
-                                        Text(topScreenLabel, maxLines = 1, softWrap = false)
-                                    }
-                                    SegmentedButton(
-                                        selected = prefs.l3ShortcutSecondary,
-                                        onClick = {
-                                            com.pocketlauncher.data.LauncherSettings
-                                                .setL3ShortcutSecondary(context, true)
-                                        },
-                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                                    ) {
-                                        Text(bottomScreenLabel, maxLines = 1, softWrap = false)
-                                    }
-                                }
+                                com.pocketlauncher.ui.components.ExpressiveSegmentedControl(
+                                    options = listOf(false to topScreenLabel, true to bottomScreenLabel),
+                                    selected = prefs.l3ShortcutSecondary,
+                                    onSelect = { com.pocketlauncher.data.LauncherSettings.setL3ShortcutSecondary(context, it) },
+                                    modifier = Modifier.settingsFocusable(
+                                        onLeft = { com.pocketlauncher.data.LauncherSettings.setL3ShortcutSecondary(context, false) },
+                                        onRight = { com.pocketlauncher.data.LauncherSettings.setL3ShortcutSecondary(context, true) }
+                                    )
+                                )
                             }
                         }
 

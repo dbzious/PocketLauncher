@@ -893,15 +893,13 @@ fun SettingsScreen(
                                     onRight = { applySetting(isDiffering = dockStyleDiff) { it.copy(dockStyle = com.pocketlauncher.data.DockStyle.PHONE) } }
                                 ), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(stringResource(R.string.settings_dock_style), style = MaterialTheme.typography.bodyLarge)
-                                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                        com.pocketlauncher.data.DockStyle.entries.forEachIndexed { index, style ->
-                                            SegmentedButton(selected = screenSettings.dockStyle == style, onClick = {
-                                                applySetting(isDiffering = dockStyleDiff) { it.copy(dockStyle = style) }
-                                            }, shape = SegmentedButtonDefaults.itemShape(index, com.pocketlauncher.data.DockStyle.entries.size)) {
-                                                Text(stringResource(style.labelRes))
-                                            }
+                                    com.pocketlauncher.ui.components.ExpressiveSegmentedControl(
+                                        options = com.pocketlauncher.data.DockStyle.entries.map { it to stringResource(it.labelRes) },
+                                        selected = screenSettings.dockStyle,
+                                        onSelect = { style ->
+                                            applySetting(isDiffering = dockStyleDiff) { it.copy(dockStyle = style) }
                                         }
-                                    }
+                                    )
                                 }
                             }
                             AnimatedVisibility(visible = screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.CONSOLE) {
@@ -931,24 +929,13 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                                        DockPosition.entries.forEachIndexed { idx, pos ->
-                                            SegmentedButton(
-                                                selected = screenSettings.dockPosition == pos,
-                                                onClick = {
-                                                    applySetting(isDiffering = dockPosDiff) {
-                                                        it.copy(dockPosition = pos)
-                                                    }
-                                                },
-                                                shape = SegmentedButtonDefaults.itemShape(
-                                                    index = idx,
-                                                    count = DockPosition.entries.size
-                                                )
-                                            ) {
-                                                Text(stringResource(pos.shortLabelRes))
-                                            }
+                                    com.pocketlauncher.ui.components.ExpressiveSegmentedControl(
+                                        options = DockPosition.entries.map { it to stringResource(it.shortLabelRes) },
+                                        selected = screenSettings.dockPosition,
+                                        onSelect = { pos ->
+                                            applySetting(isDiffering = dockPosDiff) { it.copy(dockPosition = pos) }
                                         }
-                                    }
+                                    )
                                 }
                             }
                             }
@@ -1906,6 +1893,8 @@ fun SettingsScreen(
         showGamepadLegendDialog = showGamepadLegendDialog,
         onDismissGamepadLegend = { showGamepadLegendDialog = false },
         showButtonMappingDialog = showButtonMappingDialog,
+        usingGamepad = gamepadDispatcher?.usingGamepad == true,
+        onRegisterPopupGamepadHandler = { popupGamepadHandler = it },
         onDismissButtonMapping = { showButtonMappingDialog = false },
         confirmClearMappings = confirmClearMappings,
         onOpenClearMappings = { confirmClearMappings = true },
