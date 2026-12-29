@@ -20,7 +20,7 @@ object BackupManager {
             "device_type", "dual_screen_mode_enabled", "defaults_version",
             "new_install_defaults", "default_home_pending",
             "prompted_default_home", "prompted_categories", "prompted_accessibility",
-            "last_seen_app_version", "v08_bottom_hub_popup_shown"
+            "last_seen_app_version", "v08_bottom_hub_popup_shown", "v10_pocket_hub_popup_shown"
         )
 
     private fun identity(context: Context): String {
@@ -66,6 +66,9 @@ object BackupManager {
         if (!dual) {
             settings.keys.removeAll { it.startsWith("secondary_") }
             settings["preferred_screen_map"] = "{}"
+            settings["game_hub_game_preferred_screens"] = "{}"
+            settings.remove("game_hub_display_mode")
+            settings.remove("game_hub_preferred_host_screen")
             grid.keys.removeAll { it.endsWith("_secondary") }
             settings["sync_screens"] = false
             settings["r3_shortcut_secondary"] = false

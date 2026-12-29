@@ -157,7 +157,10 @@ fun LauncherScreen(
     val hasToolsPage = isSecondaryScreen && prefs.isDualScreenActive() && displayState.hasSecondaryDisplay && prefs.bottomScreenToolsEnabled
     val toolsPageOffset = if (hasToolsPage) 1 else 0
     var homeEditPageEnabled by remember { mutableStateOf(false) }
-    val hasPocketHubPage = prefs.gameHubEnabled && !homeEditPageEnabled
+    val isHardwareDualScreen = prefs.isDualScreenActive(displayState.hasSecondaryDisplay)
+    val isHubDualScreen = prefs.isPocketHubDualScreen(displayState.hasSecondaryDisplay)
+    val hasPocketHubOnThisScreen = prefs.isPocketHubVisibleOnScreen(isSecondaryScreen, displayState.hasSecondaryDisplay)
+    val hasPocketHubPage = hasPocketHubOnThisScreen && !homeEditPageEnabled
     val pagerLayout = com.pocketlauncher.ui.home.HomePagerLayout(
         hasToolsPage = hasToolsPage,
         gridPageCount = pageCount,
@@ -194,7 +197,7 @@ fun LauncherScreen(
     var showSettings by remember { mutableStateOf(false) }
     var openDrawerSettingsFromDrawer by remember { mutableStateOf(false) }
     val showGameHub = pagerLayout.isPocketHubPage(horizontalPagerState.currentPage)
-    val dualForHubSwap = prefs.isDualScreenActive(displayState.hasSecondaryDisplay)
+    val dualForHubSwap = isHubDualScreen
     val isHostScreenForHub = !dualForHubSwap || prefs.gameHubPreferredHostScreen == homeScreenKey
     val oppositeScreenKey = if (homeScreenKey == "secondary") "primary" else "secondary"
     var openGameHubSettingsFromHub by remember { mutableStateOf(false) }
@@ -223,7 +226,8 @@ fun LauncherScreen(
         }
     }
     fun openPocketHubPage(animate: Boolean = true, syncOpposite: Boolean = true) {
-        if (!com.pocketlauncher.data.LauncherSettings.prefs.value.gameHubEnabled) return
+        val currentPrefs = com.pocketlauncher.data.LauncherSettings.prefs.value
+        if (!currentPrefs.isPocketHubVisibleOnScreen(isSecondaryScreen, displayState.hasSecondaryDisplay)) return
         val targetIdx = pagerLayout.pocketHubPageIndex ?: return
         val settled = horizontalPagerState.settledPage
         if (!pagerLayout.isPocketHubPage(settled) && settled in toolsPageOffset..pagerLayout.lastGridPageIndex) {
@@ -305,7 +309,7 @@ fun LauncherScreen(
         homePressFromBackground = homePressFromBackground,
         showGameHub = showGameHub,
         hasOpenOverlays = showDrawer || showSettings || showWidgetPicker || isFolderOpen || isHomeContextMenuOpen,
-        pocketHubEnabled = prefs.gameHubEnabled,
+        pocketHubEnabled = hasPocketHubOnThisScreen,
         dualForHubSwap = dualForHubSwap,
         oppositeScreenKey = oppositeScreenKey,
         onClearOverlays = {
@@ -663,19 +667,19 @@ fun LauncherScreen(
 
     val homeAlpha by animateFloatAsState(
         targetValue = if (isFullOverlayOpen) 0f else 1f,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultEffectsSpec()),
         label = "home_alpha"
     )
 
     val homeScale by animateFloatAsState(
         targetValue = if (isFullOverlayOpen) 0.95f else 1f,
-        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultSpatialSpec()),
         label = "home_scale"
     )
 
     val homeBlurDp by animateDpAsState(
         targetValue = if (isFullOverlayOpen) 6.dp else 0.dp,
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultEffectsSpec()),
         label = "home_blur"
     )
     val showGamepadHints = !suppressGamepadHints &&
@@ -760,7 +764,7 @@ fun LauncherScreen(
             hasToolsPage = hasToolsPage,
             hasPocketHubPage = hasPocketHubPage,
             pocketHubLiveOnOtherScreen = com.pocketlauncher.data.games.PocketHubDualScreenPolicy.shouldShowLiveCompanionIndicator(
-                isDualScreenActive = isDualScreenActive,
+                isDualScreenActive = isHubDualScreen,
                 activeHostScreen = activeGameHubHost,
                 currentScreenKey = homeScreenKey,
                 isGameRunningOnTop = isGameRunningOnTop,
@@ -773,7 +777,8 @@ fun LauncherScreen(
                         drawerTransparency = screenSettings.drawerTransparency,
                         homeScreenKey = homeScreenKey,
                         isSecondaryScreen = isSecondaryScreen,
-                        isDualScreenActive = isDualScreenActive,
+                        isDualScreenActive = isHubDualScreen,
+                        isHardwareDualScreen = isHardwareDualScreen,
                         isHostScreenForHub = isHostScreenForHub,
                         isGameHubHostPage = showGameHub,
                         showDrawer = showDrawer,
@@ -1252,11 +1257,20 @@ fun LauncherScreen(
             )
         }
     }
-        if (!isSecondaryScreen) {
+        val hostSearchOnThisScreen = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM") {
+            isSecondaryScreen
+        } else {
+            !isSecondaryScreen
+        }
+        if (hostSearchOnThisScreen) {
             PocketHubTopScreenSearchHost(
                 prefs = prefs,
-                isDualScreenActive = isDualScreenActive,
-                primaryDisplayId = displayState.primaryDisplayId,
+                isDualScreenActive = isHubDualScreen,
+                primaryDisplayId = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM" && displayState.secondaryDisplayId != null) {
+                    displayState.secondaryDisplayId
+                } else {
+                    displayState.primaryDisplayId
+                },
                 secondaryDisplayId = displayState.secondaryDisplayId,
                 usingGamepad = gamepadDispatcher?.usingGamepad == true,
                 legendBottomInset = legendBottomInset
@@ -1536,6 +1550,7 @@ private fun PocketHubPagerPage(
     homeScreenKey: String,
     isSecondaryScreen: Boolean,
     isDualScreenActive: Boolean,
+    isHardwareDualScreen: Boolean,
     isHostScreenForHub: Boolean,
     isGameHubHostPage: Boolean,
     showDrawer: Boolean,
@@ -1582,6 +1597,7 @@ private fun PocketHubPagerPage(
                         prefs = prefs,
                         screenKey = homeScreenKey,
                         isDualScreenActive = isDualScreenActive,
+                        isHardwareDualScreen = isHardwareDualScreen,
                         primaryDisplayId = primaryDisplayId,
                         secondaryDisplayId = secondaryDisplayId,
                         gamepadHintBottomInset = legendBottomInset,

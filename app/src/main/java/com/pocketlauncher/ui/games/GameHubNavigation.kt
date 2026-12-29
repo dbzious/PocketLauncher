@@ -133,6 +133,24 @@ internal enum class PlayersFilter {
     MULTIPLAYER
 }
 
+internal enum class SystemHeaderAction {
+    SHRINK_GRID,
+    ENLARGE_GRID,
+    SEARCH,
+    SETTINGS
+}
+
+internal enum class GamesHeaderAction {
+    BACK,
+    PREV_COLLECTION,
+    NEXT_COLLECTION,
+    SHRINK_GRID,
+    ENLARGE_GRID,
+    FILTERS,
+    FAVORITES_FIRST,
+    SETTINGS
+}
+
 internal data class GameHubFilterState(
     val nameQuery: String = "",
     val genre: String? = null,
@@ -159,6 +177,35 @@ internal object GameHubNavigation {
     const val RECENT_GAMES_LIMIT = 15
     const val SEARCH_MIN_QUERY_LENGTH = 2
 
+    fun systemHeaderActions(): List<SystemHeaderAction> = SystemHeaderAction.entries
+
+    fun gamesHeaderActions(gamesViewMode: GameHubViewMode): List<GamesHeaderAction> = buildList {
+        add(GamesHeaderAction.BACK)
+        add(GamesHeaderAction.PREV_COLLECTION)
+        add(GamesHeaderAction.NEXT_COLLECTION)
+        if (gamesViewMode == GameHubViewMode.GRID) {
+            add(GamesHeaderAction.SHRINK_GRID)
+            add(GamesHeaderAction.ENLARGE_GRID)
+        }
+        add(GamesHeaderAction.FILTERS)
+        add(GamesHeaderAction.FAVORITES_FIRST)
+        add(GamesHeaderAction.SETTINGS)
+    }
+
+    fun <T> moveHeaderFocus(actions: List<T>, current: T, delta: Int): T {
+        if (actions.isEmpty()) return current
+        val idx = actions.indexOf(current).let { if (it >= 0) it else 0 }
+        return actions[(idx + delta).coerceIn(0, actions.lastIndex)]
+    }
+
+    fun <T> headerActionForColumn(actions: List<T>, column: Int, totalColumns: Int): T {
+        require(actions.isNotEmpty())
+        if (totalColumns <= 1) return actions.first()
+        val fraction = column.coerceIn(0, totalColumns - 1).toFloat() / (totalColumns - 1).toFloat()
+        val targetIdx = kotlin.math.round(fraction * actions.lastIndex).toInt().coerceIn(0, actions.lastIndex)
+        return actions[targetIdx]
+    }
+
     fun recentGames(visibleGames: List<GameEntry>, limit: Int = RECENT_GAMES_LIMIT): List<GameEntry> =
         visibleGames
             .filter { it.lastPlayedMs > 0L }
@@ -170,14 +217,11 @@ internal object GameHubNavigation {
 
     private val SEARCH_PUNCTUATION_REGEX = Regex("[^\\p{L}\\p{N}]+")
 
-    fun normalizeForSearch(input: String): String {
-        val decomposed = java.text.Normalizer.normalize(input, java.text.Normalizer.Form.NFD)
-        return decomposed
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+    fun normalizeForSearch(input: String): String =
+        com.pocketlauncher.util.TextNormalization.stripDiacritics(input)
             .lowercase(java.util.Locale.ROOT)
             .replace(SEARCH_PUNCTUATION_REGEX, " ")
             .trim()
-    }
 
     /**
      * Dynamic multi-token search for PocketHub:

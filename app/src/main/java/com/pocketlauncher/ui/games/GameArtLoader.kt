@@ -251,10 +251,15 @@ internal fun RemoteOrLocalImage(
     val context = LocalContext.current
     val cacheKey = uriString?.takeIf { it.isNotBlank() }?.let { "$it@$maxDimension" }
     var image by remember(cacheKey) { mutableStateOf(cacheKey?.let { GameArtCache.get(it) }) }
+    var loadFinished by remember(cacheKey) { mutableStateOf(image != null || cacheKey == null) }
 
     LaunchedEffect(cacheKey) {
-        if (image != null || cacheKey == null || uriString.isNullOrBlank()) return@LaunchedEffect
+        if (image != null || cacheKey == null || uriString.isNullOrBlank()) {
+            loadFinished = true
+            return@LaunchedEffect
+        }
         image = loadUriImageBitmap(context, uriString, maxDimension)
+        loadFinished = true
     }
 
     if (image != null) {
@@ -265,7 +270,7 @@ internal fun RemoteOrLocalImage(
             colorFilter = colorFilter,
             modifier = modifier
         )
-    } else if (showPlaceholder) {
+    } else if (showPlaceholder && loadFinished) {
         Box(
             modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center
@@ -328,14 +333,19 @@ internal fun GameArtImage(
         else -> null
     }
     var image by remember(cacheKey) { mutableStateOf(cacheKey?.let { GameArtCache.get(it) }) }
+    var loadFinished by remember(cacheKey) { mutableStateOf(image != null || cacheKey == null) }
 
     LaunchedEffect(cacheKey) {
-        if (image != null || cacheKey == null) return@LaunchedEffect
+        if (image != null || cacheKey == null) {
+            loadFinished = true
+            return@LaunchedEffect
+        }
         image = if (!preferredUri.isNullOrBlank()) {
             loadUriImageBitmap(context, preferredUri, maxDimension)
         } else if (!game.androidComponentName.isNullOrBlank()) {
             loadAndroidAppArt(context, game.androidComponentName)
         } else null
+        loadFinished = true
     }
 
     if (image != null) {
@@ -358,7 +368,7 @@ internal fun GameArtImage(
                 }
             )
         )
-    } else if (showPlaceholder) {
+    } else if (showPlaceholder && loadFinished) {
         val colors = MaterialTheme.colorScheme
         val system = GameSystem.fromId(game.systemId)
         Box(

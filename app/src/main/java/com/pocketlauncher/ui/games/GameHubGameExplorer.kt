@@ -18,6 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -50,6 +51,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -59,6 +61,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -122,6 +125,8 @@ internal fun GameHubGameExplorer(
     prefs: LauncherPrefs,
     isDualScreenActive: Boolean,
     usingGamepad: Boolean,
+    focusedHeaderAction: GamesHeaderAction? = null,
+    heroContent: (@Composable () -> Unit)? = null,
     rightStickY: Float = 0f,
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     canSwitchPrev: Boolean,
@@ -135,6 +140,7 @@ internal fun GameHubGameExplorer(
     onPlayGame: (GameEntry) -> Unit,
     onOpenGameOptions: (GameEntry) -> Unit,
     onToggleFavorite: (GameEntry) -> Unit,
+    onShowAchievements: (GameEntry) -> Unit = {},
     onScrapeGame: (GameEntry) -> Unit,
     onBackToSystems: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -142,6 +148,7 @@ internal fun GameHubGameExplorer(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    val itemFocusActive = usingGamepad && focusedHeaderAction == null
     val context = LocalContext.current
     val explorerAnimationsEnabled = LocalAnimationsEnabled.current
     val gamesViewMode = remember(prefs.gameHubGamesViewMode) {
@@ -156,9 +163,13 @@ internal fun GameHubGameExplorer(
     // Ultra-smooth critically damped spring scroll (preserves momentum during continuous D-Pad hold)
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 220f) }
     var didInitialSnap by remember(activeCollection.key, gamesViewMode) { mutableStateOf(false) }
-    LaunchedEffect(activeCollection.key, focusedIndex, gamesViewMode) {
+    var lastScrolledFocusIndex by remember(activeCollection.key, gamesViewMode) { mutableStateOf(-1) }
+    val focusedGameId = selectedGame?.id
+    LaunchedEffect(activeCollection.key, focusedIndex, focusedGameId, gamesViewMode) {
         if (gamesViewMode != GameHubViewMode.LIST) return@LaunchedEffect
         if (games.isEmpty() || focusedIndex !in games.indices) return@LaunchedEffect
+        val indexUnchangedListReordered = didInitialSnap && lastScrolledFocusIndex == focusedIndex
+        lastScrolledFocusIndex = focusedIndex
         if (!didInitialSnap) {
             if (listState.layoutInfo.visibleItemsInfo.isEmpty()) {
                 snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
@@ -176,7 +187,7 @@ internal fun GameHubGameExplorer(
         val viewportHeight = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
         val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2
         val item = visible.firstOrNull { it.index == focusedIndex }
-        if (item == null) {
+        if (item == null || indexUnchangedListReordered) {
             val estItemHeight = visible.firstOrNull()?.size ?: 48
             val centerOffset = -((viewportHeight - estItemHeight) / 2).coerceAtLeast(0)
             listState.scrollToItem(focusedIndex, centerOffset)
@@ -256,6 +267,14 @@ internal fun GameHubGameExplorer(
         modifier = Modifier.fillMaxSize()
     ) {
         // Slim compact header bar
+        val backFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.BACK
+        val prevFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.PREV_COLLECTION
+        val nextFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.NEXT_COLLECTION
+        val shrinkFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SHRINK_GRID
+        val enlargeFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.ENLARGE_GRID
+        val filtersFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.FILTERS
+        val favFirstFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.FAVORITES_FIRST
+        val settingsFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SETTINGS
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -265,7 +284,15 @@ internal fun GameHubGameExplorer(
         ) {
             IconButton(
                 onClick = onBackToSystems,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier
+                    .size(36.dp)
+                    .then(
+                        if (backFocused) {
+                            Modifier
+                                .background(colors.primaryContainer.copy(alpha = 0.65f), CircleShape)
+                                .border(2.dp, colors.primary, CircleShape)
+                        } else Modifier
+                    )
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -288,7 +315,15 @@ internal fun GameHubGameExplorer(
                     IconButton(
                         onClick = onSwitchPrevCollection,
                         enabled = canSwitchPrev,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .size(28.dp)
+                            .then(
+                                if (prevFocused) {
+                                    Modifier
+                                        .background(colors.primaryContainer.copy(alpha = 0.65f), CircleShape)
+                                        .border(2.dp, colors.primary, CircleShape)
+                                } else Modifier
+                            )
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ChevronLeft,
@@ -323,7 +358,15 @@ internal fun GameHubGameExplorer(
                     IconButton(
                         onClick = onSwitchNextCollection,
                         enabled = canSwitchNext,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .size(28.dp)
+                            .then(
+                                if (nextFocused) {
+                                    Modifier
+                                        .background(colors.primaryContainer.copy(alpha = 0.65f), CircleShape)
+                                        .border(2.dp, colors.primary, CircleShape)
+                                } else Modifier
+                            )
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
@@ -353,6 +396,7 @@ internal fun GameHubGameExplorer(
                         GridSizeIconButton(
                             cellsPerSide = 3,
                             enabled = currentDensityIdx > 0,
+                            focused = shrinkFocused,
                             contentDescription = stringResource(R.string.pocket_hub_density_compact),
                             onClick = {
                                 val next = densityLevels[(currentDensityIdx - 1).coerceAtLeast(0)]
@@ -362,6 +406,7 @@ internal fun GameHubGameExplorer(
                         GridSizeIconButton(
                             cellsPerSide = 2,
                             enabled = currentDensityIdx < densityLevels.lastIndex,
+                            focused = enlargeFocused,
                             contentDescription = stringResource(R.string.pocket_hub_density_large),
                             onClick = {
                                 val next = densityLevels[(currentDensityIdx + 1).coerceAtMost(densityLevels.lastIndex)]
@@ -376,7 +421,11 @@ internal fun GameHubGameExplorer(
             Surface(
                 shape = squircleShape,
                 color = if (activeFilterCount > 0) colors.primaryContainer else colors.surfaceContainerHigh,
-                border = if (activeFilterCount > 0) BorderStroke(1.dp, colors.primary.copy(alpha = 0.6f)) else null,
+                border = when {
+                    filtersFocused -> BorderStroke(2.dp, colors.primary)
+                    activeFilterCount > 0 -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.6f))
+                    else -> null
+                },
                 modifier = Modifier
                     .height(36.dp)
                     .clip(squircleShape)
@@ -421,19 +470,33 @@ internal fun GameHubGameExplorer(
                 checked = favoritesFirst,
                 onCheckedChange = onFavoritesFirstChange,
                 shape = squircleShape,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier
+                    .size(36.dp)
+                    .then(if (favFirstFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
             ) {
-                Icon(
-                    imageVector = if (favoritesFirst) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    contentDescription = stringResource(R.string.game_hub_settings_favorites_first),
-                    modifier = Modifier.size(19.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowUpward,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Icon(
+                        imageVector = if (favoritesFirst) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = stringResource(R.string.game_hub_settings_favorites_first),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
 
             FilledTonalIconButton(
                 onClick = onOpenSettings,
                 shape = squircleShape,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier
+                    .size(36.dp)
+                    .then(if (settingsFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
@@ -442,6 +505,8 @@ internal fun GameHubGameExplorer(
                 )
             }
         }
+
+        heroContent?.invoke()
 
         // Main Split Explorer
         if (games.isEmpty()) {
@@ -495,7 +560,7 @@ internal fun GameHubGameExplorer(
                 focusedIndex = focusedIndex,
                 showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
                 prefs = prefs,
-                usingGamepad = usingGamepad,
+                usingGamepad = itemFocusActive,
                 hasBackdrop = hasBackdrop,
                 bottomContentPadding = bottomContentPadding,
                 onGridColumnsChange = onGridColumnsChange,
@@ -516,7 +581,7 @@ internal fun GameHubGameExplorer(
                 focusedIndex = focusedIndex,
                 showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
                 prefs = prefs,
-                usingGamepad = usingGamepad,
+                usingGamepad = itemFocusActive,
                 hasBackdrop = hasBackdrop,
                 bottomContentPadding = bottomContentPadding,
                 onFocusGame = onFocusGame,
@@ -570,7 +635,7 @@ internal fun GameHubGameExplorer(
                                         GameListRow(
                                             game = game,
                                             isSelected = idx == focusedIndex,
-                                            showFocusRing = usingGamepad && idx == focusedIndex,
+                                            showFocusRing = itemFocusActive && idx == focusedIndex,
                                             showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
                                             showPlaytime = prefs.gameHubShowPlaytimeInList,
                                             isRecent = game.id in recentGameIds,
@@ -601,9 +666,10 @@ internal fun GameHubGameExplorer(
                                 game = selectedGame,
                                 prefs = prefs,
                                 rightStickY = rightStickY,
-                                showInlineActions = !isDualScreenActive,
+                                showInlineActions = true,
                                 onPlay = { selectedGame?.let(onPlayGame) },
                                 onToggleFavorite = { selectedGame?.let(onToggleFavorite) },
+                                onAchievements = { selectedGame?.let(onShowAchievements) },
                                 onScrape = { selectedGame?.let(onScrapeGame) },
                                 onDetails = { selectedGame?.let(onOpenGameOptions) }
                             )
@@ -630,6 +696,7 @@ internal fun GameHubGameExplorer(
                                 showInlineActions = true,
                                 onPlay = { selectedGame?.let(onPlayGame) },
                                 onToggleFavorite = { selectedGame?.let(onToggleFavorite) },
+                                onAchievements = { selectedGame?.let(onShowAchievements) },
                                 onScrape = { selectedGame?.let(onScrapeGame) },
                                 onDetails = { selectedGame?.let(onOpenGameOptions) }
                             )
@@ -654,7 +721,7 @@ internal fun GameHubGameExplorer(
                                     GameListRow(
                                         game = game,
                                         isSelected = idx == focusedIndex,
-                                        showFocusRing = usingGamepad && idx == focusedIndex,
+                                        showFocusRing = itemFocusActive && idx == focusedIndex,
                                         showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
                                         showPlaytime = prefs.gameHubShowPlaytimeInList,
                                         isRecent = game.id in recentGameIds,
@@ -796,15 +863,6 @@ private fun GameListRow(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        if (focusProgress > 0.05f) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height((18f * focusProgress).dp)
-                    .clip(CircleShape)
-                    .background(colors.primary.copy(alpha = focusProgress))
-            )
-        }
         if (isCompleted) {
             Icon(
                 imageVector = Icons.Rounded.EmojiEvents,
@@ -813,15 +871,38 @@ private fun GameListRow(
                 modifier = Modifier.size(16.dp)
             )
         }
-        Text(
-            text = game.cleanTitle,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        val useMarquee = isSelected && animationsEnabled
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .then(
+                    if (useMarquee) {
+                        Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 700,
+                            repeatDelayMillis = 1200,
+                            velocity = 32.dp
+                        )
+                    } else Modifier
+                )
+        ) {
+            Text(
+                text = game.cleanTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = if (useMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+                modifier = if (useMarquee) {
+                    Modifier.graphicsLayer {
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                    }
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+            )
+        }
         if (showSystemTag) {
             GameSystem.fromId(game.systemId)?.let { sys ->
                 Text(
@@ -868,6 +949,7 @@ private fun GameInspectorPane(
     showInlineActions: Boolean,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onAchievements: () -> Unit,
     onScrape: () -> Unit,
     onDetails: () -> Unit
 ) {
@@ -927,12 +1009,12 @@ private fun GameInspectorPane(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Top Showcase Stage (56% height): Atmospheric art stage with crisp Cover + Screenshot/Physical art
+                // Top Showcase Stage: Atmospheric art stage with crisp Cover + Screenshot/Physical art
                 val stageShape = RoundedCornerShape(18.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.56f)
+                        .weight(if (showInlineActions) 0.48f else 0.56f)
                         .clip(stageShape)
                         .background(colors.surfaceContainer)
                 ) {
@@ -942,6 +1024,7 @@ private fun GameInspectorPane(
                             preferredUri = heroBackdropUri,
                             maxDimension = 512,
                             contentScale = ContentScale.Crop,
+                            showPlaceholder = false,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .blur(14.dp)
@@ -1000,11 +1083,12 @@ private fun GameInspectorPane(
                         ) {
                             // Uncropped box art at its exact natural aspect ratio
                             val coverShape = RoundedCornerShape(12.dp)
+                            val hasCoverLoaded = coverBitmap != null
                             Surface(
                                 shape = coverShape,
-                                color = colors.surfaceContainerHigh.copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)),
-                                shadowElevation = 6.dp,
+                                color = androidx.compose.ui.graphics.Color.Transparent,
+                                border = if (hasCoverLoaded) BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)) else null,
+                                shadowElevation = if (hasCoverLoaded) 6.dp else 0.dp,
                                 modifier = Modifier
                                     .width(coverW)
                                     .height(coverH)
@@ -1022,6 +1106,7 @@ private fun GameInspectorPane(
                                         preferredUri = target.coverUri,
                                         maxDimension = 540,
                                         contentScale = ContentScale.Fit,
+                                        showPlaceholder = target.coverUri.isNullOrBlank(),
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -1031,8 +1116,8 @@ private fun GameInspectorPane(
                                 val artShape = RoundedCornerShape(14.dp)
                                 Surface(
                                     shape = artShape,
-                                    color = if (isSecondaryScreenshot) colors.surfaceContainerHigh.copy(alpha = 0.55f) else androidx.compose.ui.graphics.Color.Transparent,
-                                    shadowElevation = if (isSecondaryScreenshot) 4.dp else 0.dp,
+                                    color = androidx.compose.ui.graphics.Color.Transparent,
+                                    shadowElevation = 0.dp,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight(if (isSecondaryScreenshot) 1f else 0.84f)
@@ -1042,6 +1127,7 @@ private fun GameInspectorPane(
                                         preferredUri = secondaryArtUri,
                                         maxDimension = 540,
                                         contentScale = ContentScale.Fit,
+                                        showPlaceholder = false,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(if (isSecondaryScreenshot) 2.dp else 4.dp)
@@ -1081,11 +1167,23 @@ private fun GameInspectorPane(
                     }
                 }
 
-                // Bottom Details Zone (44% height): Title header + pill metadata chips + framed scrollable description
+                // Bottom Details Zone: Title header + scrollable metadata chips & description
+                val descScroll = rememberScrollState()
+                val latestStickY by androidx.compose.runtime.rememberUpdatedState(rightStickY)
+                val isStickActive = kotlin.math.abs(rightStickY) > 0.25f
+                LaunchedEffect(isStickActive, target.id) {
+                    if (isStickActive) {
+                        while (kotlin.math.abs(latestStickY) > 0.25f) {
+                            val delta = (latestStickY * 22f).toInt()
+                            descScroll.scrollTo((descScroll.value + delta).coerceIn(0, descScroll.maxValue))
+                            kotlinx.coroutines.delay(16L)
+                        }
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.44f),
+                        .weight(if (showInlineActions) 0.52f else 0.44f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (!secondaryArtUri.isNullOrBlank()) {
@@ -1119,97 +1217,113 @@ private fun GameInspectorPane(
                         }
                     }
 
-                    // Metadata chips
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        target.releaseYear?.let { MetaChip(it) }
-                        target.genre?.let { MetaChip(it) }
-                        target.players?.let { MetaChip(stringResource(R.string.game_hub_meta_players, it)) }
-                        target.rating?.let { r ->
-                            val stars = String.format(Locale.ROOT, "%.1f", r * 5f)
-                            MetaChip("★ $stars")
-                        }
-                        if (target.playTimeSeconds > 0L) {
-                            MetaChip(GameLibraryUtils.formatPlayTime(target.playTimeSeconds))
-                        }
-                        emulatorLabel?.let { MetaChip(it, emphasized = true) }
-                    }
-
-                    // Scrollable description inside subtle tonal card (touch + right stick)
-                    val descScroll = rememberScrollState()
-                    val latestStickY by androidx.compose.runtime.rememberUpdatedState(rightStickY)
-                    val isStickActive = kotlin.math.abs(rightStickY) > 0.25f
-                    LaunchedEffect(isStickActive, target.id) {
-                        if (isStickActive) {
-                            while (kotlin.math.abs(latestStickY) > 0.25f) {
-                                val delta = (latestStickY * 22f).toInt()
-                                descScroll.scrollTo((descScroll.value + delta).coerceIn(0, descScroll.maxValue))
-                                kotlinx.coroutines.delay(16L)
-                            }
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.surfaceContainer.copy(alpha = 0.55f),
+                    // Scrollable metadata chips + description (touch + right stick) so heavy metadata never squeezes action buttons
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
+                            .verticalScroll(descScroll)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(descScroll)
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            val desc = target.description?.takeIf { it.isNotBlank() }
-                            Text(
-                                text = desc ?: stringResource(R.string.game_hub_no_description),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (desc != null) colors.onSurface.copy(alpha = 0.88f) else colors.onSurfaceVariant.copy(alpha = 0.7f)
-                            )
+                            target.releaseYear?.let { MetaChip(it) }
+                            target.genre?.let { MetaChip(it) }
+                            target.players?.let { MetaChip(stringResource(R.string.game_hub_meta_players, it)) }
+                            target.rating?.let { r ->
+                                val stars = String.format(Locale.ROOT, "%.1f", r * 5f)
+                                MetaChip("★ $stars")
+                            }
+                            if (target.playTimeSeconds > 0L) {
+                                MetaChip(GameLibraryUtils.formatPlayTime(target.playTimeSeconds))
+                            }
+                            emulatorLabel?.let { MetaChip(it, emphasized = true) }
                         }
-                    }
 
-                    if (showInlineActions) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = colors.surfaceContainer.copy(alpha = 0.55f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Button(
-                                onClick = onPlay,
-                                shape = CircleShape,
-                                modifier = Modifier.weight(1f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.game_hub_play), fontWeight = FontWeight.Bold)
-                            }
-                            FilledTonalIconToggleButton(
-                                checked = target.isFavorite,
-                                onCheckedChange = { onToggleFavorite() }
-                            ) {
-                                Icon(
-                                    imageVector = if (target.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                    contentDescription = stringResource(R.string.game_hub_favorite_toggle)
+                                val desc = target.description?.takeIf { it.isNotBlank() }
+                                Text(
+                                    text = desc ?: stringResource(R.string.game_hub_no_description),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (desc != null) colors.onSurface.copy(alpha = 0.88f) else colors.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
                             }
-                            if (target.androidComponentName == null) {
-                                FilledTonalIconButton(onClick = onScrape) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CloudDownload,
-                                        contentDescription = stringResource(R.string.game_hub_scrape_game)
-                                    )
-                                }
-                            }
-                            FilledTonalIconButton(onClick = onDetails) {
+                        }
+                    }
+                }
+
+                // Pinned action bar outside weighted zones so Play / Fav / Scrape / Options are always full-height & visible
+                if (showInlineActions) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Button(
+                            onClick = onPlay,
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.game_hub_play), fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        FilledTonalIconToggleButton(
+                            checked = target.isFavorite,
+                            onCheckedChange = { onToggleFavorite() },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (target.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                contentDescription = stringResource(R.string.game_hub_favorite_toggle),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        if (target.androidComponentName == null) {
+                            FilledTonalIconButton(
+                                onClick = onAchievements,
+                                modifier = Modifier.size(38.dp)
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = stringResource(R.string.game_hub_details_hint)
+                                    imageVector = Icons.Rounded.EmojiEvents,
+                                    contentDescription = stringResource(R.string.pocket_hub_show_achievements),
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
+                            FilledTonalIconButton(
+                                onClick = onScrape,
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDownload,
+                                    contentDescription = stringResource(R.string.game_hub_scrape_game),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = onDetails,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = stringResource(R.string.game_hub_options_hint),
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                     }
                 }

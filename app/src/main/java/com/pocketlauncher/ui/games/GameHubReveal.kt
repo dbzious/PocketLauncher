@@ -73,7 +73,7 @@ fun GameHubWindowBackdrop(
     val hubSettingsBlurFracState = remember(screenKey) { GameLibraryRepository.hubSettingsBlurFractionState(screenKey) }
     val hubModalDimFracState = remember(screenKey) { GameLibraryRepository.hubModalDimFractionState(screenKey) }
     val liveBackdropAlphaState = remember(screenKey) { GameLibraryRepository.liveBackdropAlphaState(screenKey) }
-    val isCompanion = prefs.isDualScreenActive() && (
+    val isCompanion = prefs.isPocketHubDualScreen() && (
         prefs.gameHubPreferredHostScreen != screenKey ||
             (activeHost != null && activeHost != screenKey)
         )

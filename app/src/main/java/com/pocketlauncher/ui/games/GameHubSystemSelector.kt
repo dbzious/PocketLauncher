@@ -64,6 +64,7 @@ import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -149,6 +150,9 @@ internal fun GameHubSystemSelector(
     prefs: com.pocketlauncher.data.LauncherPrefs,
     isScanning: Boolean,
     usingGamepad: Boolean,
+    focusedHeaderAction: SystemHeaderAction? = null,
+    reorderingSystemKey: String? = null,
+    heroContent: (@Composable () -> Unit)? = null,
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     carouselState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
@@ -169,8 +173,9 @@ internal fun GameHubSystemSelector(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    val itemFocusActive = usingGamepad && focusedHeaderAction == null
     val themeAssets by com.pocketlauncher.data.games.EsDeThemeLoader.activeAssets.collectAsState()
-    val useThemeLogos = prefs.gameHubThemeUseLogos && themeAssets.systemLogos.isNotEmpty()
+    val useThemeLogos = themeAssets.systemLogos.isNotEmpty()
     val useThemeBgs = prefs.gameHubThemeUseBackgrounds &&
         (themeAssets.systemBackgrounds.isNotEmpty() || themeAssets.backgroundVariants.isNotEmpty() || !themeAssets.defaultBackgroundUri.isNullOrBlank())
     fun themeKeyFor(col: GameHubCollection): String? = when (col) {
@@ -401,6 +406,7 @@ internal fun GameHubSystemSelector(
                     GridSizeIconButton(
                         cellsPerSide = 3,
                         enabled = canShrink,
+                        focused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SHRINK_GRID,
                         contentDescription = stringResource(R.string.pocket_hub_density_compact),
                         onClick = {
                             val next = densityLevels[(currentDensityIdx - 1).coerceAtLeast(0)]
@@ -410,6 +416,7 @@ internal fun GameHubSystemSelector(
                     GridSizeIconButton(
                         cellsPerSide = 2,
                         enabled = canEnlarge,
+                        focused = usingGamepad && focusedHeaderAction == SystemHeaderAction.ENLARGE_GRID,
                         contentDescription = stringResource(R.string.pocket_hub_density_large),
                         onClick = {
                             val next = densityLevels[(currentDensityIdx + 1).coerceAtMost(densityLevels.lastIndex)]
@@ -420,10 +427,14 @@ internal fun GameHubSystemSelector(
             }
 
             val squircleShape = RoundedCornerShape(12.dp)
+            val searchFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SEARCH
+            val settingsFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SETTINGS
             FilledTonalIconButton(
                 onClick = onOpenSearch,
                 shape = squircleShape,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier
+                    .size(36.dp)
+                    .then(if (searchFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
@@ -434,13 +445,25 @@ internal fun GameHubSystemSelector(
             FilledTonalIconButton(
                 onClick = onOpenSettings,
                 shape = squircleShape,
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier
+                    .size(36.dp)
+                    .then(if (settingsFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = stringResource(R.string.game_hub_settings_title),
                     modifier = Modifier.size(19.dp)
                 )
+            }
+        }
+
+        if (heroContent != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (contextBlurRadius > 0.1f) Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded) else Modifier)
+            ) {
+                heroContent()
             }
         }
 
@@ -536,7 +559,8 @@ internal fun GameHubSystemSelector(
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
-                                    showFocusRing = usingGamepad && isFocused && draggingKey == null,
+                                    showFocusRing = itemFocusActive && isFocused && draggingKey == null,
+                                    isReordering = reorderingSystemKey == col.key,
                                     modifier = Modifier
                                         .zIndex(if (isDraggingThis) 100f else if (col.key == contextMenuKey) 50f else 0f)
                                         .onGloballyPositioned { coords ->
@@ -746,7 +770,8 @@ internal fun GameHubSystemSelector(
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
-                                    showFocusRing = usingGamepad && isFocused && draggingKey == null,
+                                    showFocusRing = itemFocusActive && isFocused && draggingKey == null,
+                                    isReordering = reorderingSystemKey == col.key,
                                     compact = true,
                                     modifier = Modifier
                                         .zIndex(if (isDraggingThis) 100f else if (col.key == contextMenuKey) 50f else 0f)
@@ -1006,7 +1031,8 @@ internal fun GameHubSystemSelector(
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
-                                    showFocusRing = usingGamepad && isFocused && draggingKey == null,
+                                    showFocusRing = itemFocusActive && isFocused && draggingKey == null,
+                                    isReordering = reorderingSystemKey == col.key,
                                     onClick = {
                                         if (contextMenuKey != null || draggingKey != null || SystemClock.uptimeMillis() < suppressClicksUntilMs) return@SystemSelectorListRow
                                         onSelectIndex(idx)
@@ -1127,13 +1153,19 @@ private fun SystemSelectorCard(
     showSystemName: Boolean = true,
     isFocused: Boolean,
     showFocusRing: Boolean,
+    isReordering: Boolean = false,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val scale by animateFloatAsState(
-        targetValue = if (isFocused && !compact) 1.05f else if (isFocused) 1.02f else 0.96f,
+        targetValue = when {
+            isReordering -> 1.07f
+            isFocused && !compact -> 1.05f
+            isFocused -> 1.02f
+            else -> 0.96f
+        },
         animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.defaultSpatialSpec()),
         label = "sysCardScale"
     )
@@ -1143,12 +1175,13 @@ private fun SystemSelectorCard(
         label = "sysCardAlpha"
     )
     val containerColor by animateColorAsState(
-        targetValue = if (isFocused) colors.surfaceContainerHigh else colors.surfaceContainerLow,
+        targetValue = if (isReordering) colors.tertiaryContainer else if (isFocused) colors.surfaceContainerHigh else colors.surfaceContainerLow,
         animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.fastEffectsSpec()),
         label = "sysCardBg"
     )
     val borderColor by animateColorAsState(
         targetValue = when {
+            isReordering -> colors.tertiary
             showFocusRing -> colors.primary
             isFocused -> colors.primary.copy(alpha = 0.72f)
             else -> colors.outlineVariant.copy(alpha = 0.45f)
@@ -1157,7 +1190,7 @@ private fun SystemSelectorCard(
         label = "sysCardBorder"
     )
     val elevation by animateDpAsState(
-        targetValue = if (isFocused && !compact) 10.dp else if (isFocused) 6.dp else 2.dp,
+        targetValue = if (isReordering) 14.dp else if (isFocused && !compact) 10.dp else if (isFocused) 6.dp else 2.dp,
         animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.fastSpatialSpec()),
         label = "sysCardElev"
     )
@@ -1180,7 +1213,7 @@ private fun SystemSelectorCard(
                 alpha = cardAlpha
             }
             .clip(shape)
-            .border(if (isFocused) 2.dp else 1.dp, borderColor, shape)
+            .border(if (isReordering) 3.dp else if (isFocused) 2.dp else 1.dp, borderColor, shape)
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize().then(com.pocketlauncher.ui.components.etchedGlass())) {
@@ -1265,6 +1298,26 @@ private fun SystemSelectorCard(
                     }
                 }
             }
+            if (isReordering) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.tertiary,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(26.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenWith,
+                            contentDescription = stringResource(R.string.pocket_hub_move_hint),
+                            tint = colors.onTertiary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1282,6 +1335,7 @@ private fun SystemSelectorListRow(
     showSystemName: Boolean = true,
     isFocused: Boolean,
     showFocusRing: Boolean,
+    isReordering: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1292,7 +1346,7 @@ private fun SystemSelectorListRow(
             else -> 18.dp
         }
     )
-    val bg = if (isFocused) colors.surfaceContainerHigh else colors.surfaceContainerLow
+    val bg = if (isReordering) colors.tertiaryContainer else if (isFocused) colors.surfaceContainerHigh else colors.surfaceContainerLow
 
     Surface(
         shape = shape,
@@ -1302,8 +1356,13 @@ private fun SystemSelectorListRow(
             .height(68.dp)
             .clip(shape)
             .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (showFocusRing) colors.primary else if (isFocused) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant.copy(alpha = 0.4f),
+                width = if (isReordering) 3.dp else if (isFocused) 2.dp else 1.dp,
+                color = when {
+                    isReordering -> colors.tertiary
+                    showFocusRing -> colors.primary
+                    isFocused -> colors.primary.copy(alpha = 0.55f)
+                    else -> colors.outlineVariant.copy(alpha = 0.4f)
+                },
                 shape = shape
             )
             .clickable(onClick = onClick)
@@ -1360,6 +1419,22 @@ private fun SystemSelectorListRow(
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
+                if (isReordering) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.tertiary,
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenWith,
+                                contentDescription = stringResource(R.string.pocket_hub_move_hint),
+                                tint = colors.onTertiary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = if (isFocused) colors.primaryContainer else colors.surfaceContainerHighest
@@ -1381,6 +1456,7 @@ private fun SystemSelectorListRow(
 internal fun GridSizeIconButton(
     cellsPerSide: Int,
     enabled: Boolean,
+    focused: Boolean = false,
     contentDescription: String,
     onClick: () -> Unit
 ) {
@@ -1388,7 +1464,8 @@ internal fun GridSizeIconButton(
     val tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.35f)
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = androidx.compose.ui.graphics.Color.Transparent,
+        color = if (focused) colors.primaryContainer.copy(alpha = 0.65f) else androidx.compose.ui.graphics.Color.Transparent,
+        border = if (focused) BorderStroke(2.dp, colors.primary) else null,
         modifier = Modifier
             .size(32.dp)
             .clip(RoundedCornerShape(10.dp))

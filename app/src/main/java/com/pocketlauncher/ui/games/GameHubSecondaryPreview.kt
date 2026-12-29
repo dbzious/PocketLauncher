@@ -292,7 +292,7 @@ internal fun GameHubSecondaryPreview(
                     GameHubCollection.Recents -> "recents"
                     is GameHubCollection.Custom -> null
                 }
-                val themeLogoUri = if (prefs.gameHubThemeUseLogos && activeThemeKey != null) themeAssets.systemLogos[activeThemeKey] else null
+                val themeLogoUri = if (activeThemeKey != null) themeAssets.systemLogos[activeThemeKey] else null
                 val themeBgUri = if (prefs.gameHubThemeUseBackgrounds) themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, activeThemeKey) else null
                 val currentSlideUri = slideshowUris.getOrNull(slideIndex) ?: themeBgUri
                 val hasSlideBg = prefs.gameHubSlideshowEnabled && !currentSlideUri.isNullOrBlank()
@@ -395,7 +395,7 @@ internal fun GameHubSecondaryPreview(
                         }
                     }
 
-                    // Bottom-Start: Compact iiSU dark glass metrics capsule (Games · Beaten/Completed)
+                    // Bottom-Start: Compact dark glass metrics capsule (Games · Beaten/Completed)
                     Surface(
                         shape = CircleShape,
                         color = sysPillBg,
@@ -452,7 +452,7 @@ internal fun GameHubSecondaryPreview(
                         }
                     }
 
-                    // Bottom-End: Compact iiSU dark glass Last Played capsule
+                    // Bottom-End: Compact dark glass Last Played capsule
                     Surface(
                         shape = CircleShape,
                         color = sysPillBg,
@@ -584,7 +584,7 @@ internal fun GameHubSecondaryPreview(
                     val pillBg = Color(0xFF1B1C22).copy(alpha = 0.74f)
                     val pillBorder = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f))
 
-                    // 3. Full-canvas Hero Title + sleek iiSU-style floating corner pills (artwork unobstructed)
+                    // 3. Full-canvas Hero Title + sleek floating corner pills (artwork unobstructed)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -888,7 +888,7 @@ internal fun GameHubSecondaryPreview(
                             }
                         }
 
-                        // Bottom-End: Compact iiSU-style dark glass action capsule (Play · Favorite · Scrape · Options)
+                        // Bottom-End: Compact dark glass action capsule (Play · Favorite · Scrape · Options)
                         Surface(
                             shape = CircleShape,
                             color = pillBg,

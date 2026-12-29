@@ -192,34 +192,36 @@ data class LauncherPrefs(
     val gameHubRaUsername: String? = null,
     val gameHubRaApiKey: String? = null,
     val gameHubTourCompleted: Boolean = false,
-    val gameHubSystemViewMode: String = "CAROUSEL",
+    val gameHubSystemViewMode: String = "GRID",
     val gameHubGamesViewMode: String = "LIST",
     val gameHubFavoritesFirst: Boolean = true,
     val gameHubSlideshowEnabled: Boolean = true,
     val gameHubShowAndroidGames: Boolean = true,
     val gameHubShowEmptySystems: Boolean = false,
     val gameHubScraperRegion: String = "eu",
-    val gameHubRaPreferHardcore: Boolean = true,
-    val gameHubEsDeThemeName: String? = null,
+    val gameHubRaPreferHardcore: Boolean = false,
+    val gameHubEsDeThemeName: String? = "builtin:monochrome",
     val gameHubThemeUseLogos: Boolean = true,
-    val gameHubThemeUseBackgrounds: Boolean = true,
+    val gameHubThemeUseBackgrounds: Boolean = false,
     val gameHubBackgroundStyle: String = "TONAL",
-    val gameHubBackdropDim: Float = 0.55f,
-    val gameHubCompanionDim: Float = 0.55f,
+    val gameHubBackdropDim: Float = 0.80f,
+    val gameHubCompanionDim: Float = 0.25f,
     val gameHubCompanionBlurDp: Int = 0,
-    val gameHubAutoDimBottomOnLaunch: Boolean = false,
+    val gameHubAutoDimBottomOnLaunch: Boolean = true,
     val gameHubAutoSyncCompanion: Boolean = true,
     val gameHubPreferredHostScreen: String = "secondary",
-    val gameHubDensity: String = "COMFORTABLE",
+    val gameHubDisplayMode: String = "BOTH", // BOTTOM, BOTH, TOP
+    val gameHubDensity: String = "LARGE",
     val gameHubCoverFit: String = "CROP",
     val gameHubShowPhysicalArt: Boolean = true,
-    val gameHubSlideshowIntervalSec: Int = 5,
-    val gameHubCornerRadius: String = "ROUNDED",
-    val gameHubBackdropBlurDp: Int = 0,
+    val gameHubSlideshowIntervalSec: Int = 12,
+    val gameHubCornerRadius: String = "SOFT",
+    val gameHubBackdropBlurDp: Int = 12,
     val gameHubShowSystemBadges: Boolean = true,
-    val gameHubShowSystemNames: Boolean = true,
+    val gameHubShowSystemNames: Boolean = false,
     val gameHubShowPlaytimeInList: Boolean = false,
     val gameHubShowMarquee: Boolean = true,
+    val gameHubShowSingleScreenHero: Boolean = true,
     val gameHubAmoledSurface: Boolean = false,
     val gameHubThemeColor: Int = -1, // -1 = Material You dynamic, 0..11 = themeColorChoices index
     val gameHubThemeBgVariant: String? = null,
@@ -234,8 +236,8 @@ data class LauncherPrefs(
     val gameHubScrapePhysicalMedia: Boolean = true,
     val gameHubScrapeVideos: Boolean = false,
     val gameHubVideoSoundEnabled: Boolean = false,
-    val gameHubEnabled: Boolean = true,
-    val gameHubUseLauncherWallpaper: Boolean = false,
+    val gameHubEnabled: Boolean = false,
+    val gameHubUseLauncherWallpaper: Boolean = true,
     val gameHubUseGameArtBackdrop: Boolean = false,
     val gameHubSystemFeaturedGames: Map<String, String> = emptyMap(),
     val gameHubCustomSystemOrder: List<String> = emptyList(),
@@ -270,6 +272,25 @@ data class LauncherPrefs(
     fun isDualScreenActive(
         hasHardwareDualScreen: Boolean = com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
     ): Boolean = hasHardwareDualScreen && deviceType == DeviceType.DUAL_SCREEN_CONSOLE
+
+    /** True when PocketHub runs across both displays (selector + companion info screen). */
+    fun isPocketHubDualScreen(
+        hasHardwareDualScreen: Boolean = com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
+    ): Boolean = isDualScreenActive(hasHardwareDualScreen) && gameHubDisplayMode == "BOTH"
+
+    /** True when the given display should host a PocketHub page and page-indicator icon. */
+    fun isPocketHubVisibleOnScreen(
+        isSecondaryScreen: Boolean,
+        hasHardwareDualScreen: Boolean = com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
+    ): Boolean {
+        if (!gameHubEnabled) return false
+        if (!isDualScreenActive(hasHardwareDualScreen)) return !isSecondaryScreen
+        return when (gameHubDisplayMode) {
+            "TOP" -> !isSecondaryScreen
+            "BOTTOM" -> isSecondaryScreen
+            else -> true
+        }
+    }
 }
 
 object LauncherSettings {
@@ -334,6 +355,7 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_AUTO_DIM_BOTTOM_ON_LAUNCH = "game_hub_auto_dim_bottom_on_launch"
     private const val KEY_GAME_HUB_AUTO_SYNC_COMPANION = "game_hub_auto_sync_companion"
     private const val KEY_GAME_HUB_PREFERRED_HOST_SCREEN = "game_hub_preferred_host_screen"
+    private const val KEY_GAME_HUB_DISPLAY_MODE = "game_hub_display_mode"
     private const val KEY_GAME_HUB_DENSITY = "game_hub_density"
     private const val KEY_GAME_HUB_COVER_FIT = "game_hub_cover_fit"
     private const val KEY_GAME_HUB_SHOW_PHYSICAL = "game_hub_show_physical"
@@ -344,6 +366,7 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_SHOW_SYS_NAMES = "game_hub_show_sys_names"
     private const val KEY_GAME_HUB_SHOW_PLAYTIME_LIST = "game_hub_show_playtime_list"
     private const val KEY_GAME_HUB_SHOW_MARQUEE = "game_hub_show_marquee"
+    private const val KEY_GAME_HUB_SHOW_SINGLE_SCREEN_HERO = "game_hub_show_single_screen_hero"
     private const val KEY_GAME_HUB_AMOLED = "game_hub_amoled"
     private const val KEY_GAME_HUB_THEME_COLOR = "game_hub_theme_color"
     private const val KEY_GAME_HUB_THEME_BG_VARIANT = "game_hub_theme_bg_variant"
@@ -529,35 +552,38 @@ object LauncherSettings {
             gameHubRaUsername = sp.getString(KEY_GAME_HUB_RA_USERNAME, null)?.takeIf { it.isNotBlank() },
             gameHubRaApiKey = sp.getString(KEY_GAME_HUB_RA_API_KEY, null)?.takeIf { it.isNotBlank() },
             gameHubTourCompleted = sp.getBoolean(KEY_GAME_HUB_TOUR_COMPLETED, false),
-            gameHubSystemViewMode = sp.getString(KEY_GAME_HUB_SYSTEM_VIEW_MODE, "CAROUSEL") ?: "CAROUSEL",
+            gameHubSystemViewMode = sp.getString(KEY_GAME_HUB_SYSTEM_VIEW_MODE, "GRID") ?: "GRID",
             gameHubGamesViewMode = sp.getString(KEY_GAME_HUB_GAMES_VIEW_MODE, "LIST") ?: "LIST",
             gameHubFavoritesFirst = sp.getBoolean(KEY_GAME_HUB_FAVORITES_FIRST, true),
             gameHubSlideshowEnabled = sp.getBoolean(KEY_GAME_HUB_SLIDESHOW_ENABLED, true),
             gameHubShowAndroidGames = sp.getBoolean(KEY_GAME_HUB_SHOW_ANDROID_GAMES, true),
             gameHubShowEmptySystems = sp.getBoolean(KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS, false),
             gameHubScraperRegion = sp.getString(KEY_GAME_HUB_SCRAPER_REGION, "eu") ?: "eu",
-            gameHubRaPreferHardcore = sp.getBoolean(KEY_GAME_HUB_RA_PREFER_HARDCORE, true),
-            gameHubEsDeThemeName = sp.getString(KEY_GAME_HUB_ESDE_THEME, null)?.takeIf { it.isNotBlank() },
-            gameHubThemeUseLogos = sp.getBoolean(KEY_GAME_HUB_THEME_LOGOS, true),
-            gameHubThemeUseBackgrounds = sp.getBoolean(KEY_GAME_HUB_THEME_BGS, true),
+            gameHubRaPreferHardcore = sp.getBoolean(KEY_GAME_HUB_RA_PREFER_HARDCORE, false),
+            gameHubEsDeThemeName = sp.getString(KEY_GAME_HUB_ESDE_THEME, "builtin:monochrome")?.takeIf { it.isNotBlank() },
+            gameHubThemeUseLogos = true,
+            gameHubThemeUseBackgrounds = sp.getBoolean(KEY_GAME_HUB_THEME_BGS, false),
             gameHubBackgroundStyle = sp.getString(KEY_GAME_HUB_BG_STYLE, "TONAL") ?: "TONAL",
-            gameHubBackdropDim = sp.getFloat(KEY_GAME_HUB_BACKDROP_DIM, 0.55f).coerceIn(0f, 0.95f),
-            gameHubCompanionDim = sp.getFloat(KEY_GAME_HUB_COMPANION_DIM, sp.getFloat(KEY_GAME_HUB_BACKDROP_DIM, 0.55f)).coerceIn(0f, 0.95f),
+            gameHubBackdropDim = sp.getFloat(KEY_GAME_HUB_BACKDROP_DIM, 0.80f).coerceIn(0f, 0.95f),
+            gameHubCompanionDim = sp.getFloat(KEY_GAME_HUB_COMPANION_DIM, 0.25f).coerceIn(0f, 0.95f),
             gameHubCompanionBlurDp = sp.getInt(KEY_GAME_HUB_COMPANION_BLUR_DP, 0).coerceIn(0, 24),
-            gameHubAutoDimBottomOnLaunch = sp.getBoolean(KEY_GAME_HUB_AUTO_DIM_BOTTOM_ON_LAUNCH, false),
+            gameHubAutoDimBottomOnLaunch = sp.getBoolean(KEY_GAME_HUB_AUTO_DIM_BOTTOM_ON_LAUNCH, true),
             gameHubAutoSyncCompanion = sp.getBoolean(KEY_GAME_HUB_AUTO_SYNC_COMPANION, true),
             gameHubPreferredHostScreen = sp.getString(KEY_GAME_HUB_PREFERRED_HOST_SCREEN, "secondary")
                 ?.takeIf { it == "primary" || it == "secondary" } ?: "secondary",
-            gameHubDensity = sp.getString(KEY_GAME_HUB_DENSITY, "COMFORTABLE") ?: "COMFORTABLE",
+            gameHubDisplayMode = sp.getString(KEY_GAME_HUB_DISPLAY_MODE, "BOTH")
+                ?.takeIf { it == "BOTTOM" || it == "BOTH" || it == "TOP" } ?: "BOTH",
+            gameHubDensity = sp.getString(KEY_GAME_HUB_DENSITY, "LARGE") ?: "LARGE",
             gameHubCoverFit = sp.getString(KEY_GAME_HUB_COVER_FIT, "CROP") ?: "CROP",
             gameHubShowPhysicalArt = sp.getBoolean(KEY_GAME_HUB_SHOW_PHYSICAL, true),
-            gameHubSlideshowIntervalSec = sp.getInt(KEY_GAME_HUB_SLIDESHOW_SEC, 5).coerceIn(3, 12),
-            gameHubCornerRadius = sp.getString(KEY_GAME_HUB_CORNER_RADIUS, "ROUNDED") ?: "ROUNDED",
-            gameHubBackdropBlurDp = sp.getInt(KEY_GAME_HUB_BACKDROP_BLUR, 0).coerceIn(0, 24),
+            gameHubSlideshowIntervalSec = sp.getInt(KEY_GAME_HUB_SLIDESHOW_SEC, 12).coerceIn(3, 12),
+            gameHubCornerRadius = sp.getString(KEY_GAME_HUB_CORNER_RADIUS, "SOFT") ?: "SOFT",
+            gameHubBackdropBlurDp = sp.getInt(KEY_GAME_HUB_BACKDROP_BLUR, 12).coerceIn(0, 24),
             gameHubShowSystemBadges = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_BADGES, true),
-            gameHubShowSystemNames = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_NAMES, true),
+            gameHubShowSystemNames = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_NAMES, false),
             gameHubShowPlaytimeInList = sp.getBoolean(KEY_GAME_HUB_SHOW_PLAYTIME_LIST, false),
             gameHubShowMarquee = sp.getBoolean(KEY_GAME_HUB_SHOW_MARQUEE, true),
+            gameHubShowSingleScreenHero = sp.getBoolean(KEY_GAME_HUB_SHOW_SINGLE_SCREEN_HERO, true),
             gameHubAmoledSurface = sp.getBoolean(KEY_GAME_HUB_AMOLED, false),
             gameHubThemeColor = sp.getInt(KEY_GAME_HUB_THEME_COLOR, -1),
             gameHubThemeBgVariant = sp.getString(KEY_GAME_HUB_THEME_BG_VARIANT, null),
@@ -572,8 +598,8 @@ object LauncherSettings {
             gameHubScrapePhysicalMedia = sp.getBoolean(KEY_GAME_HUB_SCRAPE_PHYSICAL, true),
             gameHubScrapeVideos = sp.getBoolean(KEY_GAME_HUB_SCRAPE_VIDEOS, false),
             gameHubVideoSoundEnabled = sp.getBoolean(KEY_GAME_HUB_VIDEO_SOUND, false),
-            gameHubEnabled = sp.getBoolean(KEY_GAME_HUB_ENABLED, true),
-            gameHubUseLauncherWallpaper = sp.getBoolean(KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER, false),
+            gameHubEnabled = sp.getBoolean(KEY_GAME_HUB_ENABLED, false),
+            gameHubUseLauncherWallpaper = sp.getBoolean(KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER, true),
             gameHubUseGameArtBackdrop = sp.getBoolean(KEY_GAME_HUB_USE_GAME_ART_BACKDROP, false),
             gameHubSystemFeaturedGames = parseStringMap(sp.getString(KEY_GAME_HUB_SYSTEM_FEATURED_GAMES, null)),
             gameHubCustomSystemOrder = parseStringList(sp.getString(KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER, null)),
@@ -1585,6 +1611,20 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubVideoSoundEnabled = enabled)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_GAME_HUB_VIDEO_SOUND, enabled).apply()
+    }
+
+    fun setGameHubShowSingleScreenHero(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowSingleScreenHero = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_SINGLE_SCREEN_HERO, enabled).apply()
+    }
+
+    fun setGameHubDisplayMode(context: Context, mode: String) {
+        val safe = if (mode == "BOTTOM" || mode == "TOP") mode else "BOTH"
+        if (_prefs.value.gameHubDisplayMode == safe) return
+        _prefs.value = _prefs.value.copy(gameHubDisplayMode = safe)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_DISPLAY_MODE, safe).apply()
     }
 
     /**

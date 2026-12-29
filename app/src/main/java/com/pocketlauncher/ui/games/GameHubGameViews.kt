@@ -185,8 +185,12 @@ internal fun GameHubGamesGridView(
         val artStageHeight = (cellWidth * dominantHeightRatio).coerceIn(84.dp, 290.dp)
 
         var didInitialSnap by remember(collectionKey) { mutableStateOf(false) }
-        LaunchedEffect(collectionKey, focusedIndex, columns) {
+        var lastGridFocusIndex by remember(collectionKey) { mutableStateOf(-1) }
+        val focusedGridGameId = games.getOrNull(focusedIndex)?.id
+        LaunchedEffect(collectionKey, focusedIndex, focusedGridGameId, columns) {
             if (games.isEmpty() || focusedIndex !in games.indices) return@LaunchedEffect
+            val indexUnchangedListReordered = didInitialSnap && lastGridFocusIndex == focusedIndex
+            lastGridFocusIndex = focusedIndex
             if (!didInitialSnap) {
                 if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) {
                     snapshotFlow { gridState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
@@ -204,7 +208,7 @@ internal fun GameHubGamesGridView(
             val viewportH = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
             val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2
             val item = visible.firstOrNull { it.index == focusedIndex }
-            if (item == null) {
+            if (item == null || indexUnchangedListReordered) {
                 val estRowH = visible.firstOrNull()?.size?.height ?: 200
                 val centerOffset = -((viewportH - estRowH) / 2).coerceAtLeast(0)
                 gridState.scrollToItem(focusedIndex, centerOffset)
@@ -577,8 +581,12 @@ internal fun GameHubGamesCarouselView(
         val sidePadding = ((maxWidth - artHeight) / 2f).coerceAtLeast(24.dp)
 
         var didInitialSnap by remember(collectionKey) { mutableStateOf(false) }
-        LaunchedEffect(collectionKey, focusedIndex) {
+        var lastCarouselFocusIndex by remember(collectionKey) { mutableStateOf(-1) }
+        val focusedCarouselGameId = focusedGame?.id
+        LaunchedEffect(collectionKey, focusedIndex, focusedCarouselGameId) {
             if (games.isEmpty() || focusedIndex !in games.indices) return@LaunchedEffect
+            val indexUnchangedListReordered = didInitialSnap && lastCarouselFocusIndex == focusedIndex
+            lastCarouselFocusIndex = focusedIndex
             if (!didInitialSnap) {
                 if (rowState.layoutInfo.visibleItemsInfo.isEmpty()) {
                     snapshotFlow { rowState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
@@ -596,7 +604,7 @@ internal fun GameHubGamesCarouselView(
             val viewportW = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
             val viewportCenter = (info.viewportStartOffset + info.viewportEndOffset) / 2
             val item = visible.firstOrNull { it.index == focusedIndex }
-            if (item == null) {
+            if (item == null || indexUnchangedListReordered) {
                 val estItemW = visible.firstOrNull()?.size ?: 200
                 val centerOffset = -((viewportW - estItemW) / 2).coerceAtLeast(0)
                 rowState.scrollToItem(focusedIndex, centerOffset)
