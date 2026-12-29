@@ -84,7 +84,17 @@ data class ScreenSettings(
     val hideDockInBottomHub: Boolean = true,
     val trackpadSensitivity: Float = 1.65f,
     val trackpadHapticEnabled: Boolean = true,
+    val trackpadScrollSensitivity: Float = 1.0f,
+    val trackpadInvertScroll: Boolean = false,
     val enabledBottomHubTabs: Set<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TABS,
+    val bottomHubDefaultTab: String = "TRACKPAD",
+    val bottomHubTabOrder: List<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TAB_ORDER,
+    val gameHubRomsTreeUri: String? = null,
+    val gameHubMediaTreeUri: String? = null,
+    val gameHubSystemEmulators: Map<String, String> = emptyMap(),
+    val gameHubRetroArchCores: Map<String, String> = emptyMap(),
+    val gameHubCustomFolders: Map<String, String> = emptyMap(),
+    val gameHubGamePreferredScreens: Map<String, String> = emptyMap(),
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val contextualGamepadHintsEnabled: Boolean = true,
     val gridColumns: Int = 6,
@@ -105,6 +115,7 @@ data class ScreenSettings(
     val folderShape: FolderShape = FolderShape.CIRCLE,
     val iconShape: IconShape = IconShape.DEFAULT,
     val dockEnabled: Boolean = true,
+    val showPocketHubInDock: Boolean = false,
     val dockPosition: DockPosition = DockPosition.RIGHT,
     val dockStyle: DockStyle = DockStyle.CONSOLE,
     val dockIconCount: Int = 5,
@@ -134,7 +145,8 @@ enum class SwipeDownAction(@StringRes val labelRes: Int) {
     NOTIFICATIONS(R.string.gesture_action_notifications),
     QUICK_SETTINGS(R.string.gesture_action_quick_settings),
     APP_DRAWER(R.string.gesture_action_drawer),
-    LAUNCHER_SETTINGS(R.string.gesture_action_settings)
+    LAUNCHER_SETTINGS(R.string.gesture_action_settings),
+    POCKET_HUB(R.string.gesture_action_pocket_hub)
 }
 
 enum class AppLanguage(val tag: String, @StringRes val labelRes: Int) {
@@ -167,7 +179,73 @@ data class LauncherPrefs(
     val hideDockInBottomHub: Boolean = true,
     val trackpadSensitivity: Float = 1.65f,
     val trackpadHapticEnabled: Boolean = true,
+    val trackpadScrollSensitivity: Float = 1.0f,
+    val trackpadInvertScroll: Boolean = false,
     val enabledBottomHubTabs: Set<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TABS,
+    val bottomHubDefaultTab: String = "TRACKPAD",
+    val bottomHubTabOrder: List<String> = LauncherSettings.DEFAULT_BOTTOM_HUB_TAB_ORDER,
+    val gameHubRomsTreeUri: String? = null,
+    val gameHubMediaTreeUri: String? = null,
+    val gameHubDataTreeUri: String? = null,
+    val gameHubScreenScraperUser: String? = null,
+    val gameHubScreenScraperPassword: String? = null,
+    val gameHubRaUsername: String? = null,
+    val gameHubRaApiKey: String? = null,
+    val gameHubTourCompleted: Boolean = false,
+    val gameHubSystemViewMode: String = "GRID",
+    val gameHubGamesViewMode: String = "LIST",
+    val gameHubFavoritesFirst: Boolean = true,
+    val gameHubSlideshowEnabled: Boolean = true,
+    val gameHubShowAndroidGames: Boolean = true,
+    val gameHubShowEmptySystems: Boolean = false,
+    val gameHubScraperRegion: String = "eu",
+    val gameHubRaPreferHardcore: Boolean = false,
+    val gameHubEsDeThemeName: String? = "builtin:monochrome",
+    val gameHubThemeUseLogos: Boolean = true,
+    val gameHubThemeUseBackgrounds: Boolean = false,
+    val gameHubBackgroundStyle: String = "TONAL",
+    val gameHubBackdropDim: Float = 0.80f,
+    val gameHubCompanionDim: Float = 0.25f,
+    val gameHubCompanionBlurDp: Int = 0,
+    val gameHubAutoDimBottomOnLaunch: Boolean = true,
+    val gameHubAutoSyncCompanion: Boolean = true,
+    val gameHubPreferredHostScreen: String = "secondary",
+    val gameHubDisplayMode: String = "BOTH", // BOTTOM, BOTH, TOP
+    val gameHubDensity: String = "LARGE",
+    val gameHubCoverFit: String = "CROP",
+    val gameHubShowPhysicalArt: Boolean = true,
+    val gameHubSlideshowIntervalSec: Int = 12,
+    val gameHubCornerRadius: String = "SOFT",
+    val gameHubBackdropBlurDp: Int = 12,
+    val gameHubShowSystemBadges: Boolean = true,
+    val gameHubShowSystemNames: Boolean = false,
+    val gameHubShowPlaytimeInList: Boolean = false,
+    val gameHubShowMarquee: Boolean = true,
+    val gameHubShowSingleScreenHero: Boolean = true,
+    val gameHubAmoledSurface: Boolean = false,
+    val gameHubThemeColor: Int = -1, // -1 = Material You dynamic, 0..11 = themeColorChoices index
+    val gameHubThemeBgVariant: String? = null,
+    val gameHubSystemCardGameArt: Boolean = true,
+    val gameHubScraperProvider: String = "AUTO", // AUTO, TGDB, SCREENSCRAPER, LIBRETRO
+    val gameHubTgdbApiKey: String? = null,
+    val gameHubScrapeMetadata: Boolean = true,
+    val gameHubScrapeCovers: Boolean = true,
+    val gameHubScrapeScreenshots: Boolean = true,
+    val gameHubScrapeFanart: Boolean = true,
+    val gameHubScrapeMarquees: Boolean = true,
+    val gameHubScrapePhysicalMedia: Boolean = true,
+    val gameHubScrapeVideos: Boolean = false,
+    val gameHubVideoSoundEnabled: Boolean = false,
+    val gameHubEnabled: Boolean = false,
+    val gameHubUseLauncherWallpaper: Boolean = true,
+    val gameHubUseGameArtBackdrop: Boolean = false,
+    val gameHubSystemFeaturedGames: Map<String, String> = emptyMap(),
+    val gameHubCustomSystemOrder: List<String> = emptyList(),
+    val gameHubHiddenSystems: Set<String> = emptySet(),
+    val gameHubSystemEmulators: Map<String, String> = emptyMap(),
+    val gameHubRetroArchCores: Map<String, String> = emptyMap(),
+    val gameHubCustomFolders: Map<String, String> = emptyMap(),
+    val gameHubGamePreferredScreens: Map<String, String> = emptyMap(),
     val customThemeColor: Int = 0xFF6750A4.toInt(),
     val autoCheckUpdates: Boolean = true,
     val gamepadNavigationEnabled: Boolean = true,
@@ -194,6 +272,25 @@ data class LauncherPrefs(
     fun isDualScreenActive(
         hasHardwareDualScreen: Boolean = com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
     ): Boolean = hasHardwareDualScreen && deviceType == DeviceType.DUAL_SCREEN_CONSOLE
+
+    /** True when PocketHub runs across both displays (selector + companion info screen). */
+    fun isPocketHubDualScreen(
+        hasHardwareDualScreen: Boolean = com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
+    ): Boolean = isDualScreenActive(hasHardwareDualScreen) && gameHubDisplayMode == "BOTH"
+
+    /** True when the given display should host a PocketHub page and page-indicator icon. */
+    fun isPocketHubVisibleOnScreen(
+        isSecondaryScreen: Boolean,
+        hasHardwareDualScreen: Boolean = com.pocketlauncher.display.DualDisplayManager.isDualDisplayHardware
+    ): Boolean {
+        if (!gameHubEnabled) return false
+        if (!isDualScreenActive(hasHardwareDualScreen)) return !isSecondaryScreen
+        return when (gameHubDisplayMode) {
+            "TOP" -> !isSecondaryScreen
+            "BOTTOM" -> isSecondaryScreen
+            else -> true
+        }
+    }
 }
 
 object LauncherSettings {
@@ -226,10 +323,92 @@ object LauncherSettings {
     private const val KEY_HIDE_DOCK_IN_BOTTOM_HUB = "hide_dock_in_bottom_hub"
     private const val KEY_TRACKPAD_SENSITIVITY = "trackpad_sensitivity"
     private const val KEY_TRACKPAD_HAPTIC_ENABLED = "trackpad_haptic_enabled"
+    private const val KEY_TRACKPAD_SCROLL_SENSITIVITY = "trackpad_scroll_sensitivity"
+    private const val KEY_TRACKPAD_INVERT_SCROLL = "trackpad_invert_scroll"
     private const val KEY_ENABLED_BOTTOM_HUB_TABS = "enabled_bottom_hub_tabs"
+    private const val KEY_BOTTOM_HUB_DEFAULT_TAB = "bottom_hub_default_tab"
+    private const val KEY_BOTTOM_HUB_TAB_ORDER = "bottom_hub_tab_order"
     private const val KEY_BOTTOM_HUB_NOTES = "bottom_hub_notes"
+    private const val KEY_GAME_HUB_ROMS_URI = "game_hub_roms_uri"
+    private const val KEY_GAME_HUB_MEDIA_URI = "game_hub_media_uri"
+    private const val KEY_GAME_HUB_DATA_URI = "game_hub_data_uri"
+    private const val KEY_GAME_HUB_SS_USER = "game_hub_ss_user"
+    private const val KEY_GAME_HUB_SS_PASSWORD = "game_hub_ss_password"
+    private const val KEY_GAME_HUB_RA_USERNAME = "game_hub_ra_username"
+    private const val KEY_GAME_HUB_RA_API_KEY = "game_hub_ra_api_key"
+    private const val KEY_GAME_HUB_TOUR_COMPLETED = "game_hub_tour_completed"
+    private const val KEY_GAME_HUB_SYSTEM_VIEW_MODE = "game_hub_system_view_mode"
+    private const val KEY_GAME_HUB_GAMES_VIEW_MODE = "game_hub_games_view_mode"
+    private const val KEY_GAME_HUB_FAVORITES_FIRST = "game_hub_favorites_first"
+    private const val KEY_GAME_HUB_SLIDESHOW_ENABLED = "game_hub_slideshow_enabled"
+    private const val KEY_GAME_HUB_SHOW_ANDROID_GAMES = "game_hub_show_android_games"
+    private const val KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS = "game_hub_show_empty_systems"
+    private const val KEY_GAME_HUB_SCRAPER_REGION = "game_hub_scraper_region"
+    private const val KEY_GAME_HUB_RA_PREFER_HARDCORE = "game_hub_ra_prefer_hardcore"
+    private const val KEY_GAME_HUB_ESDE_THEME = "game_hub_esde_theme"
+    private const val KEY_GAME_HUB_THEME_LOGOS = "game_hub_theme_logos"
+    private const val KEY_GAME_HUB_THEME_BGS = "game_hub_theme_bgs"
+    private const val KEY_GAME_HUB_BG_STYLE = "game_hub_bg_style"
+    private const val KEY_GAME_HUB_BACKDROP_DIM = "game_hub_backdrop_dim"
+    private const val KEY_GAME_HUB_COMPANION_DIM = "game_hub_companion_dim"
+    private const val KEY_GAME_HUB_COMPANION_BLUR_DP = "game_hub_companion_blur_dp"
+    private const val KEY_GAME_HUB_AUTO_DIM_BOTTOM_ON_LAUNCH = "game_hub_auto_dim_bottom_on_launch"
+    private const val KEY_GAME_HUB_AUTO_SYNC_COMPANION = "game_hub_auto_sync_companion"
+    private const val KEY_GAME_HUB_PREFERRED_HOST_SCREEN = "game_hub_preferred_host_screen"
+    private const val KEY_GAME_HUB_DISPLAY_MODE = "game_hub_display_mode"
+    private const val KEY_GAME_HUB_DENSITY = "game_hub_density"
+    private const val KEY_GAME_HUB_COVER_FIT = "game_hub_cover_fit"
+    private const val KEY_GAME_HUB_SHOW_PHYSICAL = "game_hub_show_physical"
+    private const val KEY_GAME_HUB_SLIDESHOW_SEC = "game_hub_slideshow_sec"
+    private const val KEY_GAME_HUB_CORNER_RADIUS = "game_hub_corner_radius"
+    private const val KEY_GAME_HUB_BACKDROP_BLUR = "game_hub_backdrop_blur"
+    private const val KEY_GAME_HUB_SHOW_SYS_BADGES = "game_hub_show_sys_badges"
+    private const val KEY_GAME_HUB_SHOW_SYS_NAMES = "game_hub_show_sys_names"
+    private const val KEY_GAME_HUB_SHOW_PLAYTIME_LIST = "game_hub_show_playtime_list"
+    private const val KEY_GAME_HUB_SHOW_MARQUEE = "game_hub_show_marquee"
+    private const val KEY_GAME_HUB_SHOW_SINGLE_SCREEN_HERO = "game_hub_show_single_screen_hero"
+    private const val KEY_GAME_HUB_AMOLED = "game_hub_amoled"
+    private const val KEY_GAME_HUB_THEME_COLOR = "game_hub_theme_color"
+    private const val KEY_GAME_HUB_THEME_BG_VARIANT = "game_hub_theme_bg_variant"
+    private const val KEY_GAME_HUB_SYSTEM_CARD_GAME_ART = "game_hub_system_card_game_art"
+    private const val KEY_GAME_HUB_SCRAPER_PROVIDER = "game_hub_scraper_provider"
+    private const val KEY_GAME_HUB_TGDB_API_KEY = "game_hub_tgdb_api_key"
+    private const val KEY_GAME_HUB_SCRAPE_METADATA = "game_hub_scrape_metadata"
+    private const val KEY_GAME_HUB_SCRAPE_COVERS = "game_hub_scrape_covers"
+    private const val KEY_GAME_HUB_SCRAPE_SCREENSHOTS = "game_hub_scrape_screenshots"
+    private const val KEY_GAME_HUB_SCRAPE_FANART = "game_hub_scrape_fanart"
+    private const val KEY_GAME_HUB_SCRAPE_MARQUEES = "game_hub_scrape_marquees"
+    private const val KEY_GAME_HUB_SCRAPE_PHYSICAL = "game_hub_scrape_physical"
+    private const val KEY_GAME_HUB_SCRAPE_VIDEOS = "game_hub_scrape_videos"
+    private const val KEY_GAME_HUB_VIDEO_SOUND = "game_hub_video_sound"
+    private const val KEY_GAME_HUB_ENABLED = "game_hub_enabled"
+    private const val KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER = "game_hub_use_launcher_wallpaper"
+    private const val KEY_GAME_HUB_USE_GAME_ART_BACKDROP = "game_hub_use_game_art_backdrop"
+    private const val KEY_GAME_HUB_SYSTEM_FEATURED_GAMES = "game_hub_system_featured_games"
+    private const val KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER = "game_hub_custom_system_order"
+    private const val KEY_GAME_HUB_HIDDEN_SYSTEMS = "game_hub_hidden_systems"
+    private const val KEY_GAME_HUB_SYSTEM_EMULATORS = "game_hub_system_emulators"
+    private const val KEY_GAME_HUB_GAME_PREFERRED_SCREENS = "game_hub_game_preferred_screens"
+    private const val KEY_GAME_HUB_RETROARCH_CORES = "game_hub_retroarch_cores"
+    private const val KEY_GAME_HUB_CUSTOM_FOLDERS = "game_hub_custom_folders"
 
-    val DEFAULT_BOTTOM_HUB_TABS = setOf("TRACKPAD", "MEDIA", "NOTES", "STOPWATCH", "SYSTEM")
+    val DEFAULT_BOTTOM_HUB_TAB_ORDER = listOf("TRACKPAD", "MEDIA", "NOTES", "STOPWATCH", "SYSTEM")
+    val DEFAULT_BOTTOM_HUB_TABS = DEFAULT_BOTTOM_HUB_TAB_ORDER.toSet()
+
+    fun normalizeBottomHubOrder(rawOrder: List<String>): List<String> {
+        val valid = rawOrder.filter { it in DEFAULT_BOTTOM_HUB_TABS }.distinct()
+        return valid + DEFAULT_BOTTOM_HUB_TAB_ORDER.filter { it !in valid }
+    }
+
+    fun resolveOrderedEnabledTabs(order: List<String>, enabled: Set<String>): List<String> {
+        val normalized = normalizeBottomHubOrder(order)
+        return normalized.filter { it in enabled }.ifEmpty { normalized }
+    }
+
+    fun resolveDefaultBottomHubTab(defaultTab: String, order: List<String>, enabled: Set<String>): String {
+        val orderedEnabled = resolveOrderedEnabledTabs(order, enabled)
+        return if (defaultTab in orderedEnabled) defaultTab else orderedEnabled.first()
+    }
     private const val KEY_SWAP_COMBO_FIRST = "swap_combo_first"
     private const val KEY_SWAP_COMBO_SECOND = "swap_combo_second"
     private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
@@ -334,11 +513,101 @@ object LauncherSettings {
             hideDockInBottomHub = sp.getBoolean(KEY_HIDE_DOCK_IN_BOTTOM_HUB, true),
             trackpadSensitivity = sp.getFloat(KEY_TRACKPAD_SENSITIVITY, 1.65f).coerceIn(0.8f, 3.0f),
             trackpadHapticEnabled = sp.getBoolean(KEY_TRACKPAD_HAPTIC_ENABLED, true),
+            trackpadScrollSensitivity = sp.getFloat(KEY_TRACKPAD_SCROLL_SENSITIVITY, 1.0f).coerceIn(0.4f, 2.5f),
+            trackpadInvertScroll = sp.getBoolean(KEY_TRACKPAD_INVERT_SCROLL, false),
             enabledBottomHubTabs = sp.getStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, null)
                 ?.filter { it in DEFAULT_BOTTOM_HUB_TABS }
                 ?.toSet()
                 ?.takeIf { it.isNotEmpty() }
                 ?: DEFAULT_BOTTOM_HUB_TABS,
+            bottomHubTabOrder = normalizeBottomHubOrder(
+                sp.getString(KEY_BOTTOM_HUB_TAB_ORDER, null)
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?: DEFAULT_BOTTOM_HUB_TAB_ORDER
+            ),
+            bottomHubDefaultTab = run {
+                val enabled = sp.getStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, null)
+                    ?.filter { it in DEFAULT_BOTTOM_HUB_TABS }
+                    ?.toSet()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: DEFAULT_BOTTOM_HUB_TABS
+                val order = normalizeBottomHubOrder(
+                    sp.getString(KEY_BOTTOM_HUB_TAB_ORDER, null)
+                        ?.split(',')
+                        ?.map { it.trim() }
+                        ?: DEFAULT_BOTTOM_HUB_TAB_ORDER
+                )
+                resolveDefaultBottomHubTab(
+                    sp.getString(KEY_BOTTOM_HUB_DEFAULT_TAB, "TRACKPAD") ?: "TRACKPAD",
+                    order,
+                    enabled
+                )
+            },
+            gameHubRomsTreeUri = sp.getString(KEY_GAME_HUB_ROMS_URI, null)?.takeIf { it.isNotBlank() },
+            gameHubMediaTreeUri = sp.getString(KEY_GAME_HUB_MEDIA_URI, null)?.takeIf { it.isNotBlank() },
+            gameHubDataTreeUri = sp.getString(KEY_GAME_HUB_DATA_URI, null)?.takeIf { it.isNotBlank() },
+            gameHubScreenScraperUser = sp.getString(KEY_GAME_HUB_SS_USER, null)?.takeIf { it.isNotBlank() },
+            gameHubScreenScraperPassword = sp.getString(KEY_GAME_HUB_SS_PASSWORD, null)?.takeIf { it.isNotBlank() },
+            gameHubRaUsername = sp.getString(KEY_GAME_HUB_RA_USERNAME, null)?.takeIf { it.isNotBlank() },
+            gameHubRaApiKey = sp.getString(KEY_GAME_HUB_RA_API_KEY, null)?.takeIf { it.isNotBlank() },
+            gameHubTourCompleted = sp.getBoolean(KEY_GAME_HUB_TOUR_COMPLETED, false),
+            gameHubSystemViewMode = sp.getString(KEY_GAME_HUB_SYSTEM_VIEW_MODE, "GRID") ?: "GRID",
+            gameHubGamesViewMode = sp.getString(KEY_GAME_HUB_GAMES_VIEW_MODE, "LIST") ?: "LIST",
+            gameHubFavoritesFirst = sp.getBoolean(KEY_GAME_HUB_FAVORITES_FIRST, true),
+            gameHubSlideshowEnabled = sp.getBoolean(KEY_GAME_HUB_SLIDESHOW_ENABLED, true),
+            gameHubShowAndroidGames = sp.getBoolean(KEY_GAME_HUB_SHOW_ANDROID_GAMES, true),
+            gameHubShowEmptySystems = sp.getBoolean(KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS, false),
+            gameHubScraperRegion = sp.getString(KEY_GAME_HUB_SCRAPER_REGION, "eu") ?: "eu",
+            gameHubRaPreferHardcore = sp.getBoolean(KEY_GAME_HUB_RA_PREFER_HARDCORE, false),
+            gameHubEsDeThemeName = sp.getString(KEY_GAME_HUB_ESDE_THEME, "builtin:monochrome")?.takeIf { it.isNotBlank() },
+            gameHubThemeUseLogos = true,
+            gameHubThemeUseBackgrounds = sp.getBoolean(KEY_GAME_HUB_THEME_BGS, false),
+            gameHubBackgroundStyle = sp.getString(KEY_GAME_HUB_BG_STYLE, "TONAL") ?: "TONAL",
+            gameHubBackdropDim = sp.getFloat(KEY_GAME_HUB_BACKDROP_DIM, 0.80f).coerceIn(0f, 0.95f),
+            gameHubCompanionDim = sp.getFloat(KEY_GAME_HUB_COMPANION_DIM, 0.25f).coerceIn(0f, 0.95f),
+            gameHubCompanionBlurDp = sp.getInt(KEY_GAME_HUB_COMPANION_BLUR_DP, 0).coerceIn(0, 24),
+            gameHubAutoDimBottomOnLaunch = sp.getBoolean(KEY_GAME_HUB_AUTO_DIM_BOTTOM_ON_LAUNCH, true),
+            gameHubAutoSyncCompanion = sp.getBoolean(KEY_GAME_HUB_AUTO_SYNC_COMPANION, true),
+            gameHubPreferredHostScreen = sp.getString(KEY_GAME_HUB_PREFERRED_HOST_SCREEN, "secondary")
+                ?.takeIf { it == "primary" || it == "secondary" } ?: "secondary",
+            gameHubDisplayMode = sp.getString(KEY_GAME_HUB_DISPLAY_MODE, "BOTH")
+                ?.takeIf { it == "BOTTOM" || it == "BOTH" || it == "TOP" } ?: "BOTH",
+            gameHubDensity = sp.getString(KEY_GAME_HUB_DENSITY, "LARGE") ?: "LARGE",
+            gameHubCoverFit = sp.getString(KEY_GAME_HUB_COVER_FIT, "CROP") ?: "CROP",
+            gameHubShowPhysicalArt = sp.getBoolean(KEY_GAME_HUB_SHOW_PHYSICAL, true),
+            gameHubSlideshowIntervalSec = sp.getInt(KEY_GAME_HUB_SLIDESHOW_SEC, 12).coerceIn(3, 12),
+            gameHubCornerRadius = sp.getString(KEY_GAME_HUB_CORNER_RADIUS, "SOFT") ?: "SOFT",
+            gameHubBackdropBlurDp = sp.getInt(KEY_GAME_HUB_BACKDROP_BLUR, 12).coerceIn(0, 24),
+            gameHubShowSystemBadges = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_BADGES, true),
+            gameHubShowSystemNames = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_NAMES, false),
+            gameHubShowPlaytimeInList = sp.getBoolean(KEY_GAME_HUB_SHOW_PLAYTIME_LIST, false),
+            gameHubShowMarquee = sp.getBoolean(KEY_GAME_HUB_SHOW_MARQUEE, true),
+            gameHubShowSingleScreenHero = sp.getBoolean(KEY_GAME_HUB_SHOW_SINGLE_SCREEN_HERO, true),
+            gameHubAmoledSurface = sp.getBoolean(KEY_GAME_HUB_AMOLED, false),
+            gameHubThemeColor = sp.getInt(KEY_GAME_HUB_THEME_COLOR, -1),
+            gameHubThemeBgVariant = sp.getString(KEY_GAME_HUB_THEME_BG_VARIANT, null),
+            gameHubSystemCardGameArt = sp.getBoolean(KEY_GAME_HUB_SYSTEM_CARD_GAME_ART, true),
+            gameHubScraperProvider = sp.getString(KEY_GAME_HUB_SCRAPER_PROVIDER, "AUTO") ?: "AUTO",
+            gameHubTgdbApiKey = sp.getString(KEY_GAME_HUB_TGDB_API_KEY, null),
+            gameHubScrapeMetadata = sp.getBoolean(KEY_GAME_HUB_SCRAPE_METADATA, true),
+            gameHubScrapeCovers = sp.getBoolean(KEY_GAME_HUB_SCRAPE_COVERS, true),
+            gameHubScrapeScreenshots = sp.getBoolean(KEY_GAME_HUB_SCRAPE_SCREENSHOTS, true),
+            gameHubScrapeFanart = sp.getBoolean(KEY_GAME_HUB_SCRAPE_FANART, true),
+            gameHubScrapeMarquees = sp.getBoolean(KEY_GAME_HUB_SCRAPE_MARQUEES, true),
+            gameHubScrapePhysicalMedia = sp.getBoolean(KEY_GAME_HUB_SCRAPE_PHYSICAL, true),
+            gameHubScrapeVideos = sp.getBoolean(KEY_GAME_HUB_SCRAPE_VIDEOS, false),
+            gameHubVideoSoundEnabled = sp.getBoolean(KEY_GAME_HUB_VIDEO_SOUND, false),
+            gameHubEnabled = sp.getBoolean(KEY_GAME_HUB_ENABLED, false),
+            gameHubUseLauncherWallpaper = sp.getBoolean(KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER, true),
+            gameHubUseGameArtBackdrop = sp.getBoolean(KEY_GAME_HUB_USE_GAME_ART_BACKDROP, false),
+            gameHubSystemFeaturedGames = parseStringMap(sp.getString(KEY_GAME_HUB_SYSTEM_FEATURED_GAMES, null)),
+            gameHubCustomSystemOrder = parseStringList(sp.getString(KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER, null)),
+            gameHubHiddenSystems = sp.getStringSet(KEY_GAME_HUB_HIDDEN_SYSTEMS, emptySet())?.toSet() ?: emptySet(),
+            gameHubSystemEmulators = parseStringMap(sp.getString(KEY_GAME_HUB_SYSTEM_EMULATORS, null)),
+            gameHubGamePreferredScreens = parseStringMap(sp.getString(KEY_GAME_HUB_GAME_PREFERRED_SCREENS, null)),
+            gameHubRetroArchCores = parseStringMap(sp.getString(KEY_GAME_HUB_RETROARCH_CORES, null)),
+            gameHubCustomFolders = parseStringMap(sp.getString(KEY_GAME_HUB_CUSTOM_FOLDERS, null)),
             swapComboFirst = swapFirst,
             swapComboSecond = swapSecond,
             hasPromptedDefaultHome = promptedDefaultHome,
@@ -352,6 +621,22 @@ object LauncherSettings {
             secondary = secondary
         )
     }
+
+    private fun parseStringList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i)
+                    if (v.isNotBlank()) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStringList(list: List<String>): String =
+        org.json.JSONArray().apply { list.forEach { put(it) } }.toString()
 
     private fun parseStringMap(raw: String?): Map<String, String> {
         if (raw.isNullOrBlank()) return emptyMap()
@@ -412,6 +697,7 @@ object LauncherSettings {
                 IconShape.valueOf(sp.getString("${prefix}_icon_shape", IconShape.DEFAULT.name)!!)
             }.getOrDefault(IconShape.DEFAULT),
             dockEnabled = sp.getBoolean("${prefix}_dock_enabled", d.dockEnabled),
+            showPocketHubInDock = sp.getBoolean("${prefix}_dock_pocket_hub", d.showPocketHubInDock),
             dockStyle = runCatching { DockStyle.valueOf(sp.getString("${prefix}_dock_style", if (portrait) "PHONE" else "CONSOLE")!!) }.getOrDefault(DockStyle.CONSOLE),
             dockPosition = runCatching {
                 DockPosition.valueOf(sp.getString("${prefix}_dock_pos", d.dockPosition.name)!!)
@@ -481,6 +767,7 @@ object LauncherSettings {
             .putString("${prefix}_folder_shape", settings.folderShape.name)
             .putString("${prefix}_icon_shape", settings.iconShape.name)
             .putBoolean("${prefix}_dock_enabled", settings.dockEnabled)
+            .putBoolean("${prefix}_dock_pocket_hub", settings.showPocketHubInDock)
             .putString("${prefix}_dock_style", settings.dockStyle.name)
             .putString("${prefix}_dock_pos", settings.dockPosition.name)
             .putInt("${prefix}_dock_count", settings.dockIconCount)
@@ -509,7 +796,7 @@ object LauncherSettings {
         fun resetScreen(s: ScreenSettings, secondary: Boolean): ScreenSettings {
             val d = defaultScreen(if (secondary) "secondary" else "primary", _prefs.value.deviceType == DeviceType.PHONE && !secondary)
             when (section) {
-                "HOME" -> s.copy(gridColumns = d.gridColumns, gridRows = d.gridRows, showIconLabels = d.showIconLabels, iconSizeStep = d.iconSizeStep, lockLayout = d.lockLayout, dockEnabled = d.dockEnabled, dockPosition = d.dockPosition, dockStyle = d.dockStyle, dockIconCount = d.dockIconCount, dockIconSizeDp = d.dockIconSizeDp, dockIconSizeMatchesHome = d.dockIconSizeMatchesHome, dockBackgroundAlpha = d.dockBackgroundAlpha)
+                "HOME" -> s.copy(gridColumns = d.gridColumns, gridRows = d.gridRows, showIconLabels = d.showIconLabels, iconSizeStep = d.iconSizeStep, lockLayout = d.lockLayout, dockEnabled = d.dockEnabled, showPocketHubInDock = d.showPocketHubInDock, dockPosition = d.dockPosition, dockStyle = d.dockStyle, dockIconCount = d.dockIconCount, dockIconSizeDp = d.dockIconSizeDp, dockIconSizeMatchesHome = d.dockIconSizeMatchesHome, dockBackgroundAlpha = d.dockBackgroundAlpha)
                 "DRAWER" -> s.copy(drawerColumns = d.drawerColumns, drawerIconSizeMatchesHome = d.drawerIconSizeMatchesHome, drawerIconSizeStep = d.drawerIconSizeStep, drawerSearchAtBottom = d.drawerSearchAtBottom, drawerSearchPosition = d.drawerSearchPosition, showCategories = d.showCategories, categoryBarPosition = d.categoryBarPosition, showSystemApps = d.showSystemApps, hiddenPackages = d.hiddenPackages, categoryOrder = d.categoryOrder, hiddenCategories = d.hiddenCategories)
                 "APPEARANCE" -> s.copy(useDynamicColors = d.useDynamicColors, themeColor = d.themeColor, customThemeColor = d.customThemeColor, iconPackPackage = d.iconPackPackage, tintAdaptiveIcons = d.tintAdaptiveIcons, folderShape = d.folderShape, iconShape = d.iconShape, wallpaperDim = d.wallpaperDim, drawerTransparency = d.drawerTransparency, maxBlurRadius = d.maxBlurRadius, statusBarMode = d.statusBarMode)
                 "GESTURES" -> s.copy(iconSwipeGesturesEnabled = d.iconSwipeGesturesEnabled, pairSwipeGesturesEnabled = d.pairSwipeGesturesEnabled, swipeDownOneFinger = d.swipeDownOneFinger, swipeDownTwoFingers = d.swipeDownTwoFingers)
@@ -867,6 +1154,38 @@ object LauncherSettings {
             .putBoolean(KEY_TRACKPAD_HAPTIC_ENABLED, enabled).apply()
     }
 
+    fun setTrackpadScrollSensitivity(context: Context, sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(0.4f, 2.5f)
+        _prefs.value = _prefs.value.copy(trackpadScrollSensitivity = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_TRACKPAD_SCROLL_SENSITIVITY, clamped).apply()
+    }
+
+    fun setTrackpadInvertScroll(context: Context, invert: Boolean) {
+        _prefs.value = _prefs.value.copy(trackpadInvertScroll = invert)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_TRACKPAD_INVERT_SCROLL, invert).apply()
+    }
+
+    fun setBottomHubDefaultTab(context: Context, tabKey: String) {
+        val resolved = resolveDefaultBottomHubTab(tabKey, _prefs.value.bottomHubTabOrder, _prefs.value.enabledBottomHubTabs)
+        _prefs.value = _prefs.value.copy(bottomHubDefaultTab = resolved)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_BOTTOM_HUB_DEFAULT_TAB, resolved).apply()
+    }
+
+    fun moveBottomHubTab(context: Context, tabKey: String, delta: Int) {
+        val current = normalizeBottomHubOrder(_prefs.value.bottomHubTabOrder).toMutableList()
+        val idx = current.indexOf(tabKey)
+        val target = idx + delta
+        if (idx < 0 || target !in current.indices) return
+        val item = current.removeAt(idx)
+        current.add(target, item)
+        _prefs.value = _prefs.value.copy(bottomHubTabOrder = current)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_BOTTOM_HUB_TAB_ORDER, current.joinToString(",")).apply()
+    }
+
     fun setBottomHubTabEnabled(context: Context, tabKey: String, enabled: Boolean) {
         if (tabKey !in DEFAULT_BOTTOM_HUB_TABS) return
         val current = _prefs.value.enabledBottomHubTabs
@@ -876,9 +1195,15 @@ object LauncherSettings {
             val next = current - tabKey
             if (next.isEmpty()) return else next
         }
-        _prefs.value = _prefs.value.copy(enabledBottomHubTabs = updated)
+        val nextDefault = resolveDefaultBottomHubTab(_prefs.value.bottomHubDefaultTab, _prefs.value.bottomHubTabOrder, updated)
+        _prefs.value = _prefs.value.copy(
+            enabledBottomHubTabs = updated,
+            bottomHubDefaultTab = nextDefault
+        )
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, updated).apply()
+            .putStringSet(KEY_ENABLED_BOTTOM_HUB_TABS, updated)
+            .putString(KEY_BOTTOM_HUB_DEFAULT_TAB, nextDefault)
+            .apply()
     }
 
     fun getBottomHubNotes(context: Context): String =
@@ -893,6 +1218,432 @@ object LauncherSettings {
         }
         saveBottomHubNotesList(context, list)
     }
+
+    fun setGameHubRomsTreeUri(context: Context, uri: String?) {
+        val clean = uri?.takeIf { it.isNotBlank() }
+        _prefs.value = _prefs.value.copy(gameHubRomsTreeUri = clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_ROMS_URI, clean).apply()
+    }
+
+    fun setGameHubMediaTreeUri(context: Context, uri: String?) {
+        val clean = uri?.takeIf { it.isNotBlank() }
+        _prefs.value = _prefs.value.copy(gameHubMediaTreeUri = clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_MEDIA_URI, clean).apply()
+    }
+
+    fun setGameHubDataTreeUri(context: Context, uri: String?) {
+        val clean = uri?.takeIf { it.isNotBlank() }
+        _prefs.value = _prefs.value.copy(gameHubDataTreeUri = clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_DATA_URI, clean).apply()
+    }
+
+    fun setGameHubScreenScraperCredentials(context: Context, user: String?, password: String?) {
+        val cleanUser = user?.trim()?.takeIf { it.isNotBlank() }
+        val cleanPass = password?.trim()?.takeIf { it.isNotBlank() }
+        _prefs.value = _prefs.value.copy(
+            gameHubScreenScraperUser = cleanUser,
+            gameHubScreenScraperPassword = cleanPass
+        )
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_SS_USER, cleanUser)
+            .putString(KEY_GAME_HUB_SS_PASSWORD, cleanPass)
+            .apply()
+    }
+
+    fun setGameHubRetroAchievementsCredentials(context: Context, username: String?, apiKey: String?) {
+        val cleanUser = username?.trim()?.takeIf { it.isNotBlank() }
+        val cleanKey = apiKey?.trim()?.takeIf { it.isNotBlank() }
+        _prefs.value = _prefs.value.copy(
+            gameHubRaUsername = cleanUser,
+            gameHubRaApiKey = cleanKey
+        )
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_RA_USERNAME, cleanUser)
+            .putString(KEY_GAME_HUB_RA_API_KEY, cleanKey)
+            .apply()
+    }
+
+    fun setGameHubTourCompleted(context: Context, completed: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubTourCompleted = completed)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_TOUR_COMPLETED, completed).apply()
+    }
+
+    fun setGameHubSystemViewMode(context: Context, mode: String) {
+        _prefs.value = _prefs.value.copy(gameHubSystemViewMode = mode)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_SYSTEM_VIEW_MODE, mode).apply()
+    }
+
+    fun setGameHubGamesViewMode(context: Context, mode: String) {
+        _prefs.value = _prefs.value.copy(gameHubGamesViewMode = mode)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_GAMES_VIEW_MODE, mode).apply()
+    }
+
+    fun setGameHubFavoritesFirst(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubFavoritesFirst = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_FAVORITES_FIRST, enabled).apply()
+    }
+
+    fun setGameHubSlideshowEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubSlideshowEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SLIDESHOW_ENABLED, enabled).apply()
+    }
+
+    fun setGameHubShowAndroidGames(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowAndroidGames = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_ANDROID_GAMES, enabled).apply()
+    }
+
+    fun setGameHubShowEmptySystems(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowEmptySystems = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS, enabled).apply()
+    }
+
+    fun setGameHubScraperRegion(context: Context, region: String) {
+        _prefs.value = _prefs.value.copy(gameHubScraperRegion = region)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_SCRAPER_REGION, region).apply()
+    }
+
+    fun setGameHubRaPreferHardcore(context: Context, preferHardcore: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubRaPreferHardcore = preferHardcore)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_RA_PREFER_HARDCORE, preferHardcore).apply()
+    }
+
+    fun setGameHubEsDeThemeName(context: Context, themeName: String?) {
+        val clean = themeName?.takeIf { it.isNotBlank() }
+        _prefs.value = _prefs.value.copy(gameHubEsDeThemeName = clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_ESDE_THEME, clean).apply()
+    }
+
+    fun setGameHubThemeUseLogos(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubThemeUseLogos = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_THEME_LOGOS, enabled).apply()
+    }
+
+    fun setGameHubThemeUseBackgrounds(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubThemeUseBackgrounds = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_THEME_BGS, enabled).apply()
+    }
+
+    fun setGameHubBackgroundStyle(context: Context, style: String) {
+        _prefs.value = _prefs.value.copy(gameHubBackgroundStyle = style)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_BG_STYLE, style).apply()
+    }
+
+    fun setGameHubBackdropDim(context: Context, dim: Float) {
+        val clamped = dim.coerceIn(0f, 0.95f)
+        _prefs.value = _prefs.value.copy(gameHubBackdropDim = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_GAME_HUB_BACKDROP_DIM, clamped).apply()
+    }
+
+    fun setGameHubCompanionDim(context: Context, dim: Float) {
+        val clamped = dim.coerceIn(0f, 0.95f)
+        _prefs.value = _prefs.value.copy(gameHubCompanionDim = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_GAME_HUB_COMPANION_DIM, clamped).apply()
+    }
+
+    fun setGameHubCompanionBlurDp(context: Context, dp: Int) {
+        val clamped = dp.coerceIn(0, 24)
+        _prefs.value = _prefs.value.copy(gameHubCompanionBlurDp = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_GAME_HUB_COMPANION_BLUR_DP, clamped).apply()
+    }
+
+    fun setGameHubAutoDimBottomOnLaunch(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubAutoDimBottomOnLaunch = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_AUTO_DIM_BOTTOM_ON_LAUNCH, enabled).apply()
+    }
+
+    fun setGameHubAutoSyncCompanion(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubAutoSyncCompanion = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_AUTO_SYNC_COMPANION, enabled).apply()
+    }
+
+    fun setGameHubPreferredHostScreen(context: Context, screenKey: String) {
+        val safe = if (screenKey == "secondary") "secondary" else "primary"
+        if (_prefs.value.gameHubPreferredHostScreen == safe) return
+        _prefs.value = _prefs.value.copy(gameHubPreferredHostScreen = safe)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_PREFERRED_HOST_SCREEN, safe).apply()
+    }
+
+    fun setGameHubDensity(context: Context, density: String) {
+        _prefs.value = _prefs.value.copy(gameHubDensity = density)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_DENSITY, density).apply()
+    }
+
+    fun setGameHubCoverFit(context: Context, fit: String) {
+        _prefs.value = _prefs.value.copy(gameHubCoverFit = fit)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_COVER_FIT, fit).apply()
+    }
+
+    fun setGameHubShowPhysicalArt(context: Context, show: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowPhysicalArt = show)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_PHYSICAL, show).apply()
+    }
+
+    fun setGameHubSlideshowIntervalSec(context: Context, seconds: Int) {
+        val clamped = seconds.coerceIn(3, 12)
+        _prefs.value = _prefs.value.copy(gameHubSlideshowIntervalSec = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_GAME_HUB_SLIDESHOW_SEC, clamped).apply()
+    }
+
+    fun setGameHubCornerRadius(context: Context, style: String) {
+        _prefs.value = _prefs.value.copy(gameHubCornerRadius = style)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_CORNER_RADIUS, style).apply()
+    }
+
+    fun setGameHubBackdropBlurDp(context: Context, blurDp: Int) {
+        val clamped = blurDp.coerceIn(0, 24)
+        _prefs.value = _prefs.value.copy(gameHubBackdropBlurDp = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_GAME_HUB_BACKDROP_BLUR, clamped).apply()
+    }
+
+    fun setGameHubShowSystemBadges(context: Context, show: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowSystemBadges = show)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_SYS_BADGES, show).apply()
+    }
+
+    fun setGameHubShowSystemNames(context: Context, show: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowSystemNames = show)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_SYS_NAMES, show).apply()
+    }
+
+    fun setGameHubShowPlaytimeInList(context: Context, show: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowPlaytimeInList = show)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_PLAYTIME_LIST, show).apply()
+    }
+
+    fun setGameHubShowMarquee(context: Context, show: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowMarquee = show)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_MARQUEE, show).apply()
+    }
+
+    fun setGameHubAmoledSurface(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubAmoledSurface = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_AMOLED, enabled).apply()
+    }
+
+    fun setGameHubThemeColor(context: Context, colorIndex: Int) {
+        _prefs.value = _prefs.value.copy(gameHubThemeColor = colorIndex)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_GAME_HUB_THEME_COLOR, colorIndex).apply()
+    }
+
+    fun setGameHubThemeBgVariant(context: Context, variantId: String?) {
+        val clean = variantId?.trim()?.takeIf { it.isNotBlank() }
+        _prefs.value = _prefs.value.copy(gameHubThemeBgVariant = clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_THEME_BG_VARIANT, clean).apply()
+    }
+
+    fun setGameHubSystemCardGameArt(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubSystemCardGameArt = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SYSTEM_CARD_GAME_ART, enabled).apply()
+    }
+
+    fun setGameHubScraperProvider(context: Context, provider: String) {
+        _prefs.value = _prefs.value.copy(gameHubScraperProvider = provider)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_SCRAPER_PROVIDER, provider).apply()
+    }
+
+    fun setGameHubTgdbApiKey(context: Context, apiKey: String?) {
+        val clean = apiKey?.trim()?.takeIf { it.isNotBlank() }
+        _prefs.value = _prefs.value.copy(gameHubTgdbApiKey = clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_TGDB_API_KEY, clean).apply()
+    }
+
+    fun setGameHubEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_ENABLED, enabled).apply()
+    }
+
+    fun setGameHubUseLauncherWallpaper(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubUseLauncherWallpaper = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER, enabled).apply()
+    }
+
+    fun setGameHubUseGameArtBackdrop(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubUseGameArtBackdrop = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_USE_GAME_ART_BACKDROP, enabled).apply()
+    }
+
+    fun setGameHubSystemFeaturedGame(context: Context, systemId: String, gameId: String?) {
+        val updated = _prefs.value.gameHubSystemFeaturedGames.toMutableMap()
+        if (gameId.isNullOrBlank()) updated.remove(systemId) else updated[systemId] = gameId
+        _prefs.value = _prefs.value.copy(gameHubSystemFeaturedGames = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_SYSTEM_FEATURED_GAMES, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubCustomSystemOrder(context: Context, order: List<String>) {
+        val clean = order.distinct()
+        _prefs.value = _prefs.value.copy(gameHubCustomSystemOrder = clean)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER, encodeStringList(clean)).apply()
+    }
+
+    fun setGameHubSystemHidden(context: Context, collectionKey: String, hidden: Boolean) {
+        val updated = _prefs.value.gameHubHiddenSystems.toMutableSet()
+        if (hidden) updated.add(collectionKey) else updated.remove(collectionKey)
+        _prefs.value = _prefs.value.copy(gameHubHiddenSystems = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putStringSet(KEY_GAME_HUB_HIDDEN_SYSTEMS, updated).apply()
+    }
+
+    fun restoreAllHiddenSystems(context: Context) {
+        _prefs.value = _prefs.value.copy(gameHubHiddenSystems = emptySet())
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putStringSet(KEY_GAME_HUB_HIDDEN_SYSTEMS, emptySet()).apply()
+    }
+
+    fun setGameHubSystemEmulator(context: Context, systemId: String, packageName: String?) {
+        val updated = _prefs.value.gameHubSystemEmulators.toMutableMap()
+        if (packageName.isNullOrBlank()) updated.remove(systemId) else updated[systemId] = packageName
+        _prefs.value = _prefs.value.copy(gameHubSystemEmulators = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_SYSTEM_EMULATORS, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubGamePreferredScreen(context: Context, gameId: String, screen: String?) {
+        val updated = _prefs.value.gameHubGamePreferredScreens.toMutableMap()
+        if (screen.isNullOrBlank()) updated.remove(gameId) else updated[gameId] = screen
+        _prefs.value = _prefs.value.copy(gameHubGamePreferredScreens = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_GAME_PREFERRED_SCREENS, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubRetroArchCore(context: Context, systemId: String, coreFileName: String?) {
+        val updated = _prefs.value.gameHubRetroArchCores.toMutableMap()
+        if (coreFileName.isNullOrBlank()) updated.remove(systemId) else updated[systemId] = coreFileName
+        _prefs.value = _prefs.value.copy(gameHubRetroArchCores = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_RETROARCH_CORES, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubCustomFolder(context: Context, folderName: String, systemId: String?) {
+        val updated = _prefs.value.gameHubCustomFolders.toMutableMap()
+        if (systemId.isNullOrBlank()) updated.remove(folderName) else updated[folderName] = systemId
+        _prefs.value = _prefs.value.copy(gameHubCustomFolders = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_CUSTOM_FOLDERS, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubScrapeMetadata(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeMetadata = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_METADATA, enabled).apply()
+    }
+
+    fun setGameHubScrapeCovers(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeCovers = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_COVERS, enabled).apply()
+    }
+
+    fun setGameHubScrapeScreenshots(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeScreenshots = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_SCREENSHOTS, enabled).apply()
+    }
+
+    fun setGameHubScrapeFanart(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeFanart = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_FANART, enabled).apply()
+    }
+
+    fun setGameHubScrapeMarquees(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeMarquees = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_MARQUEES, enabled).apply()
+    }
+
+    fun setGameHubScrapePhysicalMedia(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapePhysicalMedia = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_PHYSICAL, enabled).apply()
+    }
+
+    fun setGameHubScrapeVideos(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeVideos = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_VIDEOS, enabled).apply()
+    }
+
+    fun setGameHubVideoSoundEnabled(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubVideoSoundEnabled = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_VIDEO_SOUND, enabled).apply()
+    }
+
+    fun setGameHubShowSingleScreenHero(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowSingleScreenHero = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_SINGLE_SCREEN_HERO, enabled).apply()
+    }
+
+    fun setGameHubDisplayMode(context: Context, mode: String) {
+        val safe = if (mode == "BOTTOM" || mode == "TOP") mode else "BOTH"
+        if (_prefs.value.gameHubDisplayMode == safe) return
+        _prefs.value = _prefs.value.copy(gameHubDisplayMode = safe)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_DISPLAY_MODE, safe).apply()
+    }
+
+    /**
+     * Resets all PocketHub-specific preferences (`game_hub_*`) back to defaults while preserving
+     * `game_hub_enabled` and all PocketLauncher desktop, dock, widget, and general settings.
+     */
+    fun resetPocketHubSettings(context: Context) {
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val keysToRemove = pocketHubResettableKeys(sp.all.keys)
+        if (keysToRemove.isNotEmpty()) {
+            val editor = sp.edit()
+            keysToRemove.forEach { editor.remove(it) }
+            editor.commit()
+        }
+        load(context)
+    }
+
+    internal fun pocketHubResettableKeys(allKeys: Set<String>): List<String> =
+        allKeys.filter { it.startsWith("game_hub_") && it != KEY_GAME_HUB_ENABLED }
 
     data class BottomHubNote(val id: String, val content: String)
 

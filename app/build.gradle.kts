@@ -25,8 +25,21 @@ android {
         applicationId = "com.pocketlauncher"
         minSdk = 31
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9"
+        versionCode = 10
+        versionName = "1.0"
+
+        val ssDevId = signingProp("SCREENSCRAPER_DEV_ID").orEmpty()
+        val ssDevPassword = signingProp("SCREENSCRAPER_DEV_PASSWORD").orEmpty()
+        buildConfigField(
+            "String",
+            "SCREENSCRAPER_DEV_ID",
+            "\"${ssDevId.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        )
+        buildConfigField(
+            "String",
+            "SCREENSCRAPER_DEV_PASSWORD",
+            "\"${ssDevPassword.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+        )
     }
 
     val releaseStoreFile = signingProp("RELEASE_STORE_FILE")
@@ -74,6 +87,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     lint {
@@ -83,6 +97,7 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -94,5 +109,6 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.recyclerview)
+    implementation("com.caverock:androidsvg-aar:1.4")
     debugImplementation(libs.androidx.ui.tooling)
 }

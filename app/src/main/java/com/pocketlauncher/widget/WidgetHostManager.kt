@@ -327,7 +327,16 @@ class WidgetHostManager(
         }
     }
 
+    fun onActivityResumed() {
+        refreshActiveWidgets(recreateViews = false)
+        // Recover widgets whose provider process was killed (e.g. Recents -> Clear All)
+        scheduleRefreshAllHosts(recreateViews = true, delayMs = 350L)
+    }
+
     fun refreshActiveWidgets(recreateViews: Boolean = false) {
+        if (recreateViews && isHostListening) {
+            stopListeningInternal()
+        }
         startListening()
         val containers = mutableListOf<WidgetTouchContainer>()
         val iterator = activeHostViews.iterator()
@@ -343,7 +352,7 @@ class WidgetHostManager(
             }
         }
         containers.forEach { container ->
-            if (recreateViews) {
+            if (recreateViews || container.needsRecreate()) {
                 container.recreateHostView(this)
             } else {
                 container.refreshWidget()
@@ -604,6 +613,13 @@ class WidgetTouchContainer(
             }
         }
         scheduleRelayout()
+    }
+
+    fun needsRecreate(): Boolean {
+        val host = getChildAt(0) as? AppWidgetHostView ?: return boundWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID
+        if (host.childCount == 0) return true
+        val content = host.getChildAt(0)
+        return content != null && isAttachedToWindow && width > 0 && height > 0 && (content.width == 0 || content.height == 0)
     }
 
     fun refreshWidget() {

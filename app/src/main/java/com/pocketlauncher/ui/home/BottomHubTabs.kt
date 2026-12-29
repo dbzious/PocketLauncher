@@ -141,6 +141,21 @@ internal fun formatStopwatchMs(elapsedMs: Long): String {
     return String.format(Locale.ROOT, "%02d:%02d.%d", minutes, seconds, tenths)
 }
 
+internal fun formatMediaTimeMs(ms: Long): String {
+    val totalSeconds = ms.coerceAtLeast(0L) / 1000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+}
+
+internal fun formatCountdownMs(remainingMs: Long): String {
+    val safe = remainingMs.coerceAtLeast(0L)
+    val totalSeconds = if (safe == 0L) 0L else (safe + 999L) / 1000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
+}
+
 internal object BottomHubSessionState {
     var running by mutableStateOf(false)
     var accumulatedMs by mutableLongStateOf(0L)
@@ -149,6 +164,48 @@ internal object BottomHubSessionState {
     var counter by mutableIntStateOf(0)
     var counterLabelIndex by mutableIntStateOf(0)
     var bottomWindowBrightness by mutableStateOf<Float?>(null)
+
+    var timerMode by mutableStateOf(false)
+    var timerDurationMs by mutableLongStateOf(5 * 60_000L)
+    var timerRemainingMs by mutableLongStateOf(5 * 60_000L)
+    var timerRunning by mutableStateOf(false)
+    var timerStartedAtMs by mutableLongStateOf(0L)
+    var timerFinished by mutableStateOf(false)
+
+    fun currentTimerRemainingMs(nowMs: Long = SystemClock.elapsedRealtime()): Long =
+        if (timerRunning) (timerRemainingMs - (nowMs - timerStartedAtMs).coerceAtLeast(0L)).coerceAtLeast(0L)
+        else timerRemainingMs
+
+    fun toggleTimer() {
+        val now = SystemClock.elapsedRealtime()
+        if (timerRunning) {
+            timerRemainingMs = currentTimerRemainingMs(now)
+            timerRunning = false
+        } else {
+            if (timerRemainingMs <= 0L) timerRemainingMs = timerDurationMs
+            timerStartedAtMs = now
+            timerFinished = false
+            timerRunning = true
+        }
+    }
+
+    fun resetTimer() {
+        timerRunning = false
+        timerFinished = false
+        timerRemainingMs = timerDurationMs
+    }
+
+    fun setTimerDuration(durationMs: Long) {
+        val clamped = durationMs.coerceIn(10_000L, 99 * 60_000L)
+        timerRunning = false
+        timerFinished = false
+        timerDurationMs = clamped
+        timerRemainingMs = clamped
+    }
+
+    fun adjustTimerDuration(deltaMs: Long) {
+        setTimerDuration(timerDurationMs + deltaMs)
+    }
 
     fun currentElapsedMs(nowMs: Long = SystemClock.elapsedRealtime()): Long =
         if (running) accumulatedMs + (nowMs - startedAtMs).coerceAtLeast(0L) else accumulatedMs
@@ -330,14 +387,81 @@ internal fun BottomHubMediaTab(
             }
 
                 if (durationMs > 0L) {
-                    LinearWavyProgressIndicator(
-                        progress = { playbackProgress },
-                        amplitude = { if (mediaInfo?.isPlaying == true) 1f else 0f },
-                        waveSpeed = 10.dp,
-                        modifier = Modifier
-                            .fillMaxWidth(0.76f)
-                            .height(10.dp)
-                    )
+                    var seekingFraction by remember { mutableStateOf<Float?>(null) }
+                    val displayedProgress = seekingFraction ?: playbackProgress
+                    val displayedTimeMs = (displayedProgress * durationMs).toLong().coerceIn(0L, durationMs)
+                    Column(
+                        modifier = Modifier.fillMaxWidth(0.78f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .pointerInput(durationMs) {
+                                    detectTapGestures { offset ->
+                                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        val targetMs = (frac * durationMs).toLong().coerceIn(0L, durationMs)
+                                        playbackProgress = frac
+                                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                        BottomHubMediaListenerService.seekTo(targetMs)
+                                    }
+                                }
+                                .pointerInput(durationMs) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { offset ->
+                                            seekingFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                            if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        },
+                                        onHorizontalDrag = { change, _ ->
+                                            change.consume()
+                                            seekingFraction = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        },
+                                        onDragEnd = {
+                                            val frac = seekingFraction ?: return@detectHorizontalDragGestures
+                                            seekingFraction = null
+                                            val targetMs = (frac * durationMs).toLong().coerceIn(0L, durationMs)
+                                            playbackProgress = frac
+                                            if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                            BottomHubMediaListenerService.seekTo(targetMs)
+                                        },
+                                        onDragCancel = {
+                                            seekingFraction = null
+                                        }
+                                    )
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            LinearWavyProgressIndicator(
+                                progress = { displayedProgress },
+                                amplitude = { if (mediaInfo?.isPlaying == true && seekingFraction == null) 1f else 0f },
+                                waveSpeed = 10.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = formatMediaTimeMs(displayedTimeMs),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum",
+                                    fontWeight = if (seekingFraction != null) FontWeight.Bold else FontWeight.Normal
+                                ),
+                                color = if (seekingFraction != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = formatMediaTimeMs(durationMs),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
                 if (!hasNotificationAccess) {
@@ -912,7 +1036,7 @@ internal fun BottomHubNotesTab(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BottomHubStopwatchTab(
     hapticEnabled: Boolean,
@@ -920,6 +1044,8 @@ internal fun BottomHubStopwatchTab(
 ) {
     val view = LocalView.current
     var displayMs by remember { mutableLongStateOf(BottomHubSessionState.currentElapsedMs()) }
+    var timerDisplayMs by remember { mutableLongStateOf(BottomHubSessionState.currentTimerRemainingMs()) }
+    val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
 
     LaunchedEffect(BottomHubSessionState.running) {
         while (BottomHubSessionState.running) {
@@ -933,6 +1059,22 @@ internal fun BottomHubStopwatchTab(
         if (hapticEnabled) view.performHapticFeedback(type)
     }
 
+    LaunchedEffect(BottomHubSessionState.timerRunning) {
+        while (BottomHubSessionState.timerRunning) {
+            val rem = BottomHubSessionState.currentTimerRemainingMs()
+            timerDisplayMs = rem
+            if (rem <= 0L) {
+                BottomHubSessionState.timerRunning = false
+                BottomHubSessionState.timerRemainingMs = 0L
+                BottomHubSessionState.timerFinished = true
+                tick(HapticFeedbackConstants.LONG_PRESS)
+                break
+            }
+            delay(100L)
+        }
+        timerDisplayMs = BottomHubSessionState.currentTimerRemainingMs()
+    }
+
     val counterLabels = listOf(
         R.string.tools_counter_label_session,
         R.string.tools_counter_label_attempts,
@@ -940,19 +1082,21 @@ internal fun BottomHubStopwatchTab(
         R.string.tools_counter_label_rounds
     )
 
+    val isTimerActive = BottomHubSessionState.timerMode
+    val isRunningAny = if (isTimerActive) BottomHubSessionState.timerRunning else BottomHubSessionState.running
     val stopwatchBg by animateColorAsState(
-        targetValue = if (BottomHubSessionState.running) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
+        targetValue = when {
+            isTimerActive && BottomHubSessionState.timerFinished -> MaterialTheme.colorScheme.errorContainer
+            isRunningAny -> MaterialTheme.colorScheme.primaryContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
         },
         animationSpec = tween(220),
         label = "stopwatchCardBg"
     )
-    val stopwatchFg = if (BottomHubSessionState.running) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
+    val stopwatchFg = when {
+        isTimerActive && BottomHubSessionState.timerFinished -> MaterialTheme.colorScheme.onErrorContainer
+        isRunningAny -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     Surface(
@@ -978,47 +1122,57 @@ internal fun BottomHubStopwatchTab(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Spacer(Modifier.weight(0.32f))
-                        Text(
-                            text = formatStopwatchMs(displayMs),
-                            style = MaterialTheme.typography.displayMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontFeatureSettings = "tnum"
-                            ),
-                            color = stopwatchFg,
-                            maxLines = 1
+                        // Compact animated mode selector: Stopwatch vs Countdown Timer
+                        val modeIdx = if (BottomHubSessionState.timerMode) 1 else 0
+                        val animModeIdx by animateFloatAsState(
+                            targetValue = modeIdx.toFloat(),
+                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastSpatialSpec() else snap(),
+                            label = "stopwatchModePill"
                         )
-
-                        // Expandable vertical laps list above buttons using all remaining space
-                        Box(
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth(0.86f)
+                                .height(30.dp)
                         ) {
-                            if (BottomHubSessionState.laps.isNotEmpty()) {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    itemsIndexed(BottomHubSessionState.laps) { idx, lapMs ->
-                                        val lapNum = BottomHubSessionState.laps.size - idx
-                                        val prevLapMs = BottomHubSessionState.laps.getOrNull(idx + 1) ?: 0L
-                                        val deltaMs = (lapMs - prevLapMs).coerceAtLeast(0L)
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(2.dp)
+                            ) {
+                                val slotW = maxWidth / 2
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = slotW * animModeIdx)
+                                        .width(slotW)
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                                Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                    listOf(false to R.string.tools_mode_stopwatch, true to R.string.tools_mode_timer).forEach { (isTimer, resId) ->
+                                        val selected = BottomHubSessionState.timerMode == isTimer
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    tick()
+                                                    BottomHubSessionState.timerMode = isTimer
+                                                },
+                                            contentAlignment = Alignment.Center
                                         ) {
                                             Text(
-                                                text = "#$lapNum ${formatStopwatchMs(lapMs)} (+${formatStopwatchMs(deltaMs)})",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                                text = stringResource(resId),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -1026,61 +1180,247 @@ internal fun BottomHubStopwatchTab(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            FilledTonalIconButton(
-                                onClick = {
-                                    tick()
-                                    BottomHubSessionState.lap()
-                                },
-                                enabled = displayMs > 0L,
-                                modifier = Modifier.size(48.dp)
+                        if (!BottomHubSessionState.timerMode) {
+                            Spacer(Modifier.weight(0.18f))
+                            Text(
+                                text = formatStopwatchMs(displayMs),
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = stopwatchFg,
+                                maxLines = 1
+                            )
+
+                            // Expandable vertical laps list above buttons using all remaining space
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Rounded.Flag,
-                                    contentDescription = stringResource(R.string.tools_stopwatch_lap),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                if (BottomHubSessionState.laps.isNotEmpty()) {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        itemsIndexed(BottomHubSessionState.laps) { idx, lapMs ->
+                                            val lapNum = BottomHubSessionState.laps.size - idx
+                                            val prevLapMs = BottomHubSessionState.laps.getOrNull(idx + 1) ?: 0L
+                                            val deltaMs = (lapMs - prevLapMs).coerceAtLeast(0L)
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer
+                                            ) {
+                                                Text(
+                                                    text = "#$lapNum ${formatStopwatchMs(lapMs)} (+${formatStopwatchMs(deltaMs)})",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            Button(
-                                onClick = {
-                                    tick()
-                                    BottomHubSessionState.toggle()
-                                    displayMs = BottomHubSessionState.currentElapsedMs()
-                                },
-                                shape = if (BottomHubSessionState.running) RoundedCornerShape(18.dp) else CircleShape,
-                                modifier = Modifier.height(50.dp).weight(1f, fill = false)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    if (BottomHubSessionState.running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    stringResource(
-                                        if (BottomHubSessionState.running) R.string.tools_stopwatch_pause
-                                        else R.string.tools_stopwatch_start
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        tick()
+                                        BottomHubSessionState.lap()
+                                    },
+                                    enabled = displayMs > 0L,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Flag,
+                                        contentDescription = stringResource(R.string.tools_stopwatch_lap),
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                )
+                                }
+                                Button(
+                                    onClick = {
+                                        tick()
+                                        BottomHubSessionState.toggle()
+                                        displayMs = BottomHubSessionState.currentElapsedMs()
+                                    },
+                                    shape = if (BottomHubSessionState.running) RoundedCornerShape(18.dp) else CircleShape,
+                                    modifier = Modifier.height(50.dp).weight(1f, fill = false)
+                                ) {
+                                    Icon(
+                                        if (BottomHubSessionState.running) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        stringResource(
+                                            if (BottomHubSessionState.running) R.string.tools_stopwatch_pause
+                                            else R.string.tools_stopwatch_start
+                                        )
+                                    )
+                                }
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        tick()
+                                        BottomHubSessionState.resetStopwatch()
+                                        displayMs = 0L
+                                    },
+                                    enabled = displayMs > 0L || BottomHubSessionState.laps.isNotEmpty(),
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Refresh,
+                                        contentDescription = stringResource(R.string.tools_stopwatch_reset),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
-                            FilledTonalIconButton(
-                                onClick = {
-                                    tick()
-                                    BottomHubSessionState.resetStopwatch()
-                                    displayMs = 0L
-                                },
-                                enabled = displayMs > 0L || BottomHubSessionState.laps.isNotEmpty(),
-                                modifier = Modifier.size(48.dp)
+                        } else {
+                            Spacer(Modifier.weight(0.15f))
+                            Text(
+                                text = formatCountdownMs(timerDisplayMs),
+                                style = MaterialTheme.typography.displayMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = stopwatchFg,
+                                maxLines = 1
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    Icons.Rounded.Refresh,
-                                    contentDescription = stringResource(R.string.tools_stopwatch_reset),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                if (BottomHubSessionState.timerFinished) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.error
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.tools_timer_done),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onError,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                } else if (!BottomHubSessionState.timerRunning) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            listOf(1, 3, 5, 10, 15, 30).forEach { mins ->
+                                                val presetMs = mins * 60_000L
+                                                val selected = BottomHubSessionState.timerDurationMs == presetMs
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable {
+                                                            tick()
+                                                            BottomHubSessionState.setTimerDuration(presetMs)
+                                                            timerDisplayMs = BottomHubSessionState.currentTimerRemainingMs()
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        text = "${mins}m",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        textAlign = TextAlign.Center,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            listOf("-1m" to -60_000L, "-10s" to -10_000L, "+10s" to 10_000L, "+1m" to 60_000L).forEach { (lbl, delta) ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable {
+                                                            tick()
+                                                            BottomHubSessionState.adjustTimerDuration(delta)
+                                                            timerDisplayMs = BottomHubSessionState.currentTimerRemainingMs()
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        text = lbl,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = {
+                                        tick()
+                                        BottomHubSessionState.toggleTimer()
+                                        timerDisplayMs = BottomHubSessionState.currentTimerRemainingMs()
+                                    },
+                                    shape = if (BottomHubSessionState.timerRunning) RoundedCornerShape(18.dp) else CircleShape,
+                                    modifier = Modifier.height(50.dp).weight(1f, fill = false)
+                                ) {
+                                    Icon(
+                                        if (BottomHubSessionState.timerRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        stringResource(
+                                            if (BottomHubSessionState.timerRunning) R.string.tools_stopwatch_pause
+                                            else R.string.tools_stopwatch_start
+                                        )
+                                    )
+                                }
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        tick()
+                                        BottomHubSessionState.resetTimer()
+                                        timerDisplayMs = BottomHubSessionState.currentTimerRemainingMs()
+                                    },
+                                    enabled = BottomHubSessionState.timerRunning ||
+                                        BottomHubSessionState.timerFinished ||
+                                        timerDisplayMs != BottomHubSessionState.timerDurationMs,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Refresh,
+                                        contentDescription = stringResource(R.string.tools_stopwatch_reset),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }

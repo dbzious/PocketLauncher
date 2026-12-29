@@ -43,4 +43,13 @@ internal class HomeAuxiliaryState {
     var confirmDeleteFolder by mutableStateOf<HomeItem.Folder?>(null)
     var editingShortcutTarget by mutableStateOf<HomeItem.Shortcut?>(null)
     var editingFolderShortcut by mutableStateOf<Pair<String, FolderItemRef>?>(null)
+    var openGameSystemFolderId by mutableStateOf<String?>(null)
+    var gameShortcutMenuTargetId by mutableStateOf<String?>(null)
+    var gameSystemFolderMenuTargetId by mutableStateOf<String?>(null)
+    var hubWidgetMenuTargetId by mutableStateOf<String?>(null)
+    var folderGameMenuEntry by mutableStateOf<com.pocketlauncher.data.games.GameEntry?>(null)
+    var gameInfoDialogEntry by mutableStateOf<com.pocketlauncher.data.games.GameEntry?>(null)
+    var gameEmulatorDialogEntry by mutableStateOf<com.pocketlauncher.data.games.GameEntry?>(null)
+    var gameAchievementsDialogEntry by mutableStateOf<com.pocketlauncher.data.games.GameEntry?>(null)
+    var gamePreferredScreenDialogEntry by mutableStateOf<com.pocketlauncher.data.games.GameEntry?>(null)
 }

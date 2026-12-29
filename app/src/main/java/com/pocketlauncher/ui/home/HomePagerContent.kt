@@ -134,6 +134,8 @@ import com.pocketlauncher.data.FolderShape
 import com.pocketlauncher.data.GridConfig
 import com.pocketlauncher.data.HomeGridRepository
 import com.pocketlauncher.data.HomeItem
+import com.pocketlauncher.data.isResizableTile
+import com.pocketlauncher.data.minResizeSpan
 import com.pocketlauncher.data.IconPackManager
 import com.pocketlauncher.data.ScreenSettings
 import com.pocketlauncher.display.DisplayState
@@ -170,6 +172,8 @@ internal fun HomePagerSection(
     isSecondaryScreen: Boolean,
     isDualScreenActive: Boolean,
     hasToolsPage: Boolean = false,
+    hasPocketHubPage: Boolean = false,
+    pocketHubContent: (@Composable () -> Unit)? = null,
     hideDockInBottomHub: Boolean = true,
     screenSwapEnabled: Boolean = true,
     trackpadSensitivity: Float = 1.65f,
@@ -225,14 +229,21 @@ internal fun HomePagerSection(
     onLaunchPairApp: (AppInfo, Boolean) -> Unit,
     onLaunchPinnedShortcut: (String, String, Boolean) -> Unit,
     onChangePreferredScreen: (AppInfo) -> Unit,
-    onUninstallApp: (AppInfo) -> Unit
+    onUninstallApp: (AppInfo) -> Unit,
+    onOpenPocketHub: () -> Unit = {}
 ) {
         val toolsPageOffset = if (hasToolsPage) 1 else 0
+        val homeBottomInset = LocalHomeBottomLegendInset.current
+        val homeGridOuterBottomPad = (if (pagerState.pageCount > 1) 12.dp else 8.dp) + homeBottomInset
+        val hubPageIndex = if (hasPocketHubPage) toolsPageOffset + pageCount else -1
+        val lastHomePageIndex = toolsPageOffset + pageCount - 1
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = HomeGridRepository.MAX_PAGES + toolsPageOffset,
+            beyondViewportPageCount = HomeGridRepository.MAX_PAGES + toolsPageOffset + if (hasPocketHubPage) 1 else 0,
             userScrollEnabled = !isAnyDragging && homeAux.openFolderId == null && homeAux.resizingWidgetId == null,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .focusProperties { canFocus = false }
         ) { pagerPage ->
             if (hasToolsPage && pagerPage == 0) {
                 BottomScreenToolsPage(
@@ -240,12 +251,52 @@ internal fun HomePagerSection(
                     hapticEnabled = hapticEnabled,
                     screenSwapEnabled = screenSwapEnabled,
                     trackpadSensitivity = trackpadSensitivity,
-                    modifier = if (hideDockInBottomHub) Modifier else Modifier.padding(dockInsetPadding)
+                    modifier = (if (hideDockInBottomHub) Modifier else Modifier.padding(dockInsetPadding))
+                        .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = homeGridOuterBottomPad)
+                        .focusProperties {
+                            if (pagerState.currentPage != 0) {
+                                canFocus = false
+                                onEnter = { cancelFocusChange() }
+                            }
+                        }
                 )
+            } else if (hasPocketHubPage && pagerPage == hubPageIndex) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val pageOffset = (pagerState.currentPage - hubPageIndex) + pagerState.currentPageOffsetFraction
+                            alpha = (1f - abs(pageOffset)).coerceIn(0f, 1f)
+                        }
+                ) {
+                    pocketHubContent?.invoke()
+                }
             } else {
             val page = pagerPage - toolsPageOffset
             val activeGridPage = pagerState.currentPage - toolsPageOffset
-            Box(modifier = Modifier.fillMaxSize().padding(dockInsetPadding)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .focusProperties {
+                        if (pagerState.currentPage != pagerPage) {
+                            canFocus = false
+                            onEnter = { cancelFocusChange() }
+                        }
+                    }
+                    .then(
+                        if (hasPocketHubPage && pagerPage == lastHomePageIndex) {
+                            Modifier.graphicsLayer {
+                                val raw = (pagerState.currentPage + pagerState.currentPageOffsetFraction) - lastHomePageIndex
+                                val hubFrac = raw.coerceIn(0f, 1f)
+                                alpha = (1f - hubFrac).coerceIn(0f, 1f)
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(dockInsetPadding)
+                    .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = homeGridOuterBottomPad)
+            ) {
             if (page >= pageCount) {
                 val dockWidth = (homeGeometry.rootWidthPx - homeGeometry.gridWidthPx - with(density) { 16.dp.toPx() }).coerceAtLeast(0f)
                 val direction = if (!screenSettings.dockEnabled || screenSettings.dockStyle == com.pocketlauncher.data.DockStyle.PHONE) 0 else when (screenSettings.dockPosition) {
@@ -263,7 +314,10 @@ internal fun HomePagerSection(
                 else homeItems.filter { it.page == page }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                if (homeAux.resizingWidgetId != null || homeAux.widgetMenuTargetId != null) {
+                if (homeAux.resizingWidgetId != null || homeAux.widgetMenuTargetId != null ||
+                    homeAux.gameShortcutMenuTargetId != null || homeAux.gameSystemFolderMenuTargetId != null ||
+                    homeAux.hubWidgetMenuTargetId != null
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -273,7 +327,7 @@ internal fun HomePagerSection(
                                 indication = null,
                                 onClick = {
                                     homeAux.resizingWidgetId = null
-                                    homeAux.widgetMenuTargetId = null
+                                    clearContextPopups()
                                 }
                             )
                     )
@@ -313,13 +367,15 @@ internal fun HomePagerSection(
                             homeAux.openFolderId == null &&
                             activeGridPage == page &&
                             pageItems.none { w ->
-                                w is HomeItem.Widget &&
+                                w.isResizableTile &&
                                     col in w.col until (w.col + w.colSpan) &&
                                     row in w.row until (w.row + w.rowSpan)
                             }
                         val cellFocusAlpha by animateFloatAsState(
                             targetValue = if (cellFocused) 1f else 0f,
-                            animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(if (homeAux.isEditingUi) snap() else tween(if (cellFocused) 140 else 380)),
+                            animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(
+                                if (homeAux.isEditingUi || homeAux.focusHintVisible) snap() else tween(180)
+                            ),
                             label = "cellFocus_${page}_${col}_$row"
                         )
 
@@ -362,7 +418,7 @@ internal fun HomePagerSection(
                                         }
 
                                         homeAux.isEditingUi -> {
-                                            val insideWidget = pageItems.any { it is HomeItem.Widget && col in it.col until it.col + it.colSpan && row in it.row until it.row + it.rowSpan }
+                                            val insideWidget = pageItems.any { it.isResizableTile && col in it.col until it.col + it.colSpan && row in it.row until it.row + it.rowSpan }
                                             Modifier
                                                 .focusProperties { canFocus = false }
                                                 .clickable(enabled = !isOccupied && homeAux.emptyCellMenuTarget != null, interactionSource = remember { MutableInteractionSource() }, indication = null) { dismissHomeEdit() }
@@ -1091,8 +1147,17 @@ internal fun HomePagerSection(
                             val isSelectedInEdit = homeAux.isEditingUi && item.id in homeAux.selectedItemIds
                             val isResizingThis = item.id == homeAux.resizingWidgetId
                             val displacedByShortcut = tempDisplacements?.get(item.id)
-                            val widgetCol by animateFloatAsState((displacedByShortcut?.first ?: item.col).toFloat(), animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), label = "widgetMoveCol")
-                            val widgetRow by animateFloatAsState((displacedByShortcut?.second ?: item.row).toFloat(), animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(), label = "widgetMoveRow")
+                            val animEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+                            val widgetCol by animateFloatAsState(
+                                (displacedByShortcut?.first ?: item.col).toFloat(),
+                                animationSpec = if (animEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+                                label = "widgetMoveCol"
+                            )
+                            val widgetRow by animateFloatAsState(
+                                (displacedByShortcut?.second ?: item.row).toFloat(),
+                                animationSpec = if (animEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+                                label = "widgetMoveRow"
+                            )
                             val isBeingDragged = homeAux.draggingHomeItem?.id == item.id
                             val isFocusedWidget = homeAux.openFolderId == null &&
                                 activeGridPage == page &&
@@ -1111,7 +1176,7 @@ internal fun HomePagerSection(
 
                             Box(
                                 modifier = Modifier
-                                    .zIndex(if (isResizingThis) 10f else 0f)
+                                    .zIndex(if (isResizingThis || item.id == focusedPopupItemId) 10f else 0f)
                                     .offset(x = cellWidthDp * widgetCol, y = cellHeightDp * widgetRow)
                                     .graphicsLayer {
                                         if (homeDrag.incomingTransferItemId == item.id) {
@@ -1293,113 +1358,28 @@ internal fun HomePagerSection(
                                     )
                                 }
                                 if (isResizingThis) {
-                                    val latestWidget by rememberUpdatedState(item)
-                                    val handleColor = MaterialTheme.colorScheme.primary
-                                    listOf(
-                                        ResizeCorner.TOP_START,
-                                        ResizeCorner.TOP_END,
-                                        ResizeCorner.BOTTOM_START,
-                                        ResizeCorner.BOTTOM_END
-                                    ).forEach { corner ->
-                                        val isLeft = corner == ResizeCorner.TOP_START || corner == ResizeCorner.BOTTOM_START
-                                        val isTop = corner == ResizeCorner.TOP_START || corner == ResizeCorner.TOP_END
-                                        val alignment = when (corner) {
-                                            ResizeCorner.TOP_START -> Alignment.TopStart
-                                            ResizeCorner.TOP_END -> Alignment.TopEnd
-                                            ResizeCorner.BOTTOM_START -> Alignment.BottomStart
-                                            ResizeCorner.BOTTOM_END -> Alignment.BottomEnd
+                                    ResizableTileResizeHandles(
+                                        item = item,
+                                        gridConfig = gridConfig,
+                                        cellWidthDp = cellWidthDp,
+                                        cellHeightDp = cellHeightDp,
+                                        cellWidthPx = homeGeometry.cellWidthPx,
+                                        cellHeightPx = homeGeometry.cellHeightPx,
+                                        cardInsetDp = 0.dp,
+                                        cardCornerDp = 14.dp,
+                                        is1x1IconOnly = false,
+                                        hapticEnabled = hapticEnabled,
+                                        view = view,
+                                        onDragStart = {
+                                            homeAux.resizeHandleDragging = true
+                                            homeAux.widgetMenuTargetId = null
+                                        },
+                                        onDragEnd = { homeAux.resizeHandleDragging = false },
+                                        onResizeWidgetBounds = onResizeWidgetBounds,
+                                        onBlockedBounce = { _, _ ->
+                                            if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.REJECT)
                                         }
-                                        Box(
-                                            modifier = Modifier
-                                                .align(alignment)
-                                                .offset(x = if (isLeft) (-3).dp else 3.dp, y = if (isTop) (-3).dp else 3.dp)
-                                                .size(88.dp)
-                                                .pointerInput(item.id, corner, homeGeometry.cellWidthPx, homeGeometry.cellHeightPx, gridConfig) {
-                                                    var accDx = 0f
-                                                    var accDy = 0f
-                                                    detectDragGestures(
-                                                        onDragStart = {
-                                                            homeAux.resizeHandleDragging = true
-                                                            accDx = 0f
-                                                            accDy = 0f
-                                                            homeAux.widgetMenuTargetId = null
-                                                        },
-                                                        onDragEnd = { homeAux.resizeHandleDragging = false },
-                                                        onDragCancel = { homeAux.resizeHandleDragging = false },
-                                                        onDrag = { change, dragAmount ->
-                                                            change.consume()
-                                                            accDx += dragAmount.x
-                                                            accDy += dragAmount.y
-                                                            val cw = homeGeometry.cellWidthPx.coerceAtLeast(1f)
-                                                            val ch = homeGeometry.cellHeightPx.coerceAtLeast(1f)
-                                                            val deltaCols = (accDx / cw).roundToInt()
-                                                            val deltaRows = (accDy / ch).roundToInt()
-                                                            if (deltaCols != 0 || deltaRows != 0) {
-                                                                val cur = latestWidget
-                                                                val rightEdge = cur.col + cur.colSpan
-                                                                val bottomEdge = cur.row + cur.rowSpan
-                                                                val newCol = if (isLeft) (cur.col + deltaCols).coerceIn(0, rightEdge - 1) else cur.col
-                                                                val newRow = if (isTop) (cur.row + deltaRows).coerceIn(0, bottomEdge - 1) else cur.row
-                                                                val newColSpan = if (isLeft) (rightEdge - newCol).coerceAtLeast(1)
-                                                                else (cur.colSpan + deltaCols).coerceIn(1, (gridConfig.columns - cur.col).coerceAtLeast(1))
-                                                                val newRowSpan = if (isTop) (bottomEdge - newRow).coerceAtLeast(1)
-                                                                else (cur.rowSpan + deltaRows).coerceIn(1, (gridConfig.rows - cur.row).coerceAtLeast(1))
-                                                                if (newCol != cur.col || newRow != cur.row || newColSpan != cur.colSpan || newRowSpan != cur.rowSpan) {
-                                                                    val ok = onResizeWidgetBounds(cur.id, newCol, newRow, newColSpan, newRowSpan)
-                                                                    if (ok) {
-                                                                        accDx -= (if (isLeft) newCol - cur.col else newColSpan - cur.colSpan) * cw
-                                                                        accDy -= (if (isTop) newRow - cur.row else newRowSpan - cur.rowSpan) * ch
-                                                                        if (hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    )
-                                                },
-                                            contentAlignment = alignment
-                                        ) {
-                                            androidx.compose.foundation.Canvas(modifier = Modifier.size(48.dp)) {
-                                                val w = size.width
-                                                val h = size.height
-                                                val pad = 4.dp.toPx()
-                                                val r = 13.dp.toPx()
-                                                val arm = 22.dp.toPx()
-                                                val path = androidx.compose.ui.graphics.Path().apply {
-                                                    when (corner) {
-                                                        ResizeCorner.TOP_START -> {
-                                                            moveTo(pad, pad + r + arm)
-                                                            lineTo(pad, pad + r)
-                                                            arcTo(androidx.compose.ui.geometry.Rect(pad, pad, pad + r * 2f, pad + r * 2f), 180f, 90f, false)
-                                                            lineTo(pad + r + arm, pad)
-                                                        }
-                                                        ResizeCorner.TOP_END -> {
-                                                            moveTo(w - pad - r - arm, pad)
-                                                            lineTo(w - pad - r, pad)
-                                                            arcTo(androidx.compose.ui.geometry.Rect(w - pad - r * 2f, pad, w - pad, pad + r * 2f), 270f, 90f, false)
-                                                            lineTo(w - pad, pad + r + arm)
-                                                        }
-                                                        ResizeCorner.BOTTOM_END -> {
-                                                            moveTo(w - pad - r - arm, h - pad)
-                                                            lineTo(w - pad - r, h - pad)
-                                                            arcTo(androidx.compose.ui.geometry.Rect(w - pad - r * 2f, h - pad - r * 2f, w - pad, h - pad), 90f, -90f, false)
-                                                            lineTo(w - pad, h - pad - r - arm)
-                                                        }
-                                                        ResizeCorner.BOTTOM_START -> {
-                                                            moveTo(pad + r + arm, h - pad)
-                                                            lineTo(pad + r, h - pad)
-                                                            arcTo(androidx.compose.ui.geometry.Rect(pad, h - pad - r * 2f, pad + r * 2f, h - pad), 90f, 90f, false)
-                                                            lineTo(pad, h - pad - r - arm)
-                                                        }
-                                                    }
-                                                }
-                                                drawPath(
-                                                    path = path,
-                                                    color = handleColor,
-                                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                                                )
-                                            }
-                                        }
-                                    }
+                                    )
                                 }
                                 if (homeAux.widgetMenuTargetId == item.id) {
                                     WidgetPopupMenu(
@@ -1708,6 +1688,40 @@ internal fun HomePagerSection(
                                     )
                                 }
                             }
+                        }
+
+                        is HomeItem.GameShortcut,
+                        is HomeItem.GameSystemFolder,
+                        is HomeItem.HubWidget -> {
+                            HomeHubTileWrapper(
+                                item = item,
+                                page = page,
+                                activeGridPage = activeGridPage,
+                                homeScreenKey = homeScreenKey,
+                                isSecondaryScreen = isSecondaryScreen,
+                                gridConfig = gridConfig,
+                                screenSettings = screenSettings,
+                                hapticEnabled = hapticEnabled,
+                                cellWidthDp = cellWidthDp,
+                                cellHeightDp = cellHeightDp,
+                                contextBlurRadius = contextBlurRadius,
+                                focusedPopupItemId = focusedPopupItemId,
+                                homeAux = homeAux,
+                                homeDrag = homeDrag,
+                                homeGeometry = homeGeometry,
+                                homeItems = homeItems,
+                                tempDisplacements = tempDisplacements,
+                                screenTransferEvent = screenTransferEvent,
+                                incomingTransferOffsetY = incomingTransferOffsetY,
+                                gamepadDispatcher = gamepadDispatcher,
+                                clearContextPopups = clearContextPopups,
+                                computeEdgeDirection = computeEdgeDirection,
+                                computeOppositeDropDirection = computeOppositeDropDirection,
+                                onMoveWidgetWithDisplacement = onMoveWidgetWithDisplacement,
+                                onResizeWidgetBounds = onResizeWidgetBounds,
+                                onRemoveItem = onRemoveItem,
+                                onOpenPocketHub = onOpenPocketHub
+                            )
                         }
                     }
                     }

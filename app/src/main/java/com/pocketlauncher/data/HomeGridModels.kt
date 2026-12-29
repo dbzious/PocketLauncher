@@ -28,6 +28,39 @@ data class FolderItemRef(
     val customIconDrawable: String? = null
 ) {
     val componentKey: String get() = "$packageName/$activityName"
+    val displayLabel: String get() = customLabel?.takeIf { it.isNotBlank() } ?: label
+}
+
+object DockSpecialRef {
+    const val POCKET_HUB_PKG = "__pocket_hub__"
+    const val SMART_FOLDER_PKG = "__smart_folder__"
+    const val POCKET_PAIR_PKG = "__pocket_pair__"
+
+    fun pocketHub(label: String): FolderItemRef =
+        FolderItemRef(POCKET_HUB_PKG, "main", label)
+
+    fun smartFolder(category: AppCategory, label: String): FolderItemRef =
+        FolderItemRef(SMART_FOLDER_PKG, category.name, label)
+
+    fun pocketPair(topComponentKey: String, bottomComponentKey: String, label: String): FolderItemRef =
+        FolderItemRef(POCKET_PAIR_PKG, "$topComponentKey|$bottomComponentKey", label)
+
+    fun isSpecial(ref: FolderItemRef?): Boolean =
+        ref != null && (ref.packageName == POCKET_HUB_PKG || ref.packageName == SMART_FOLDER_PKG || ref.packageName == POCKET_PAIR_PKG)
+
+    fun isPocketHub(ref: FolderItemRef?): Boolean = ref?.packageName == POCKET_HUB_PKG
+    fun isSmartFolder(ref: FolderItemRef?): Boolean = ref?.packageName == SMART_FOLDER_PKG
+    fun isPocketPair(ref: FolderItemRef?): Boolean = ref?.packageName == POCKET_PAIR_PKG
+
+    fun parseSmartCategory(ref: FolderItemRef): AppCategory? =
+        if (isSmartFolder(ref)) AppCategory.entries.firstOrNull { it.name == ref.activityName } else null
+
+    fun parsePairKeys(ref: FolderItemRef): Pair<String, String>? {
+        if (!isPocketPair(ref)) return null
+        val idx = ref.activityName.indexOf('|')
+        if (idx <= 0 || idx >= ref.activityName.lastIndex) return null
+        return ref.activityName.substring(0, idx) to ref.activityName.substring(idx + 1)
+    }
 }
 
 @Immutable
@@ -102,6 +135,42 @@ sealed interface HomeItem {
         val topComponentKey: String get() = "$topPackageName/$topActivityName"
         val bottomComponentKey: String get() = "$bottomPackageName/$bottomActivityName"
     }
+
+    @Immutable
+    data class GameShortcut(
+        override val id: String = UUID.randomUUID().toString(),
+        val gameId: String,
+        val systemId: String,
+        val fallbackTitle: String,
+        override val page: Int = 0,
+        override val col: Int,
+        override val row: Int,
+        override val colSpan: Int = 1,
+        override val rowSpan: Int = 1
+    ) : HomeItem
+
+    @Immutable
+    data class GameSystemFolder(
+        override val id: String = UUID.randomUUID().toString(),
+        val collectionKey: String,
+        val fallbackLabel: String,
+        override val page: Int = 0,
+        override val col: Int,
+        override val row: Int,
+        override val colSpan: Int = 2,
+        override val rowSpan: Int = 2
+    ) : HomeItem
+
+    @Immutable
+    data class HubWidget(
+        override val id: String = UUID.randomUUID().toString(),
+        val widgetType: String,
+        override val page: Int = 0,
+        override val col: Int,
+        override val row: Int,
+        override val colSpan: Int = 4,
+        override val rowSpan: Int = 2
+    ) : HomeItem
 }
 
 object HomeGridRepository {
@@ -187,6 +256,12 @@ object HomeGridRepository {
     fun setDockItem(context: Context, screenKey: String, slot: Int, app: AppInfo) {
         val current = _dockByScreen.value[screenKey] ?: emptyMap()
         val updated = current + (slot to FolderItemRef(app.packageName, app.activityName, app.label))
+        saveDock(context, screenKey, updated)
+    }
+
+    fun setDockRef(context: Context, screenKey: String, slot: Int, ref: FolderItemRef) {
+        val current = _dockByScreen.value[screenKey] ?: emptyMap()
+        val updated = current + (slot to ref)
         saveDock(context, screenKey, updated)
     }
 
@@ -360,12 +435,7 @@ object HomeGridRepository {
             .filterNot { it.page == pageIndex }
             .map { item ->
                 if (item.page > pageIndex) {
-                    when (item) {
-                        is HomeItem.Shortcut -> item.copy(page = item.page - 1)
-                        is HomeItem.Folder -> item.copy(page = item.page - 1)
-                        is HomeItem.Widget -> item.copy(page = item.page - 1)
-                        is HomeItem.AppPair -> item.copy(page = item.page - 1)
-                    }
+                    item.withGridPosition(page = item.page - 1)
                 } else {
                     item
                 }
@@ -484,14 +554,14 @@ object HomeGridRepository {
         if (itemIds.size < 2) return false
         val current = _itemsByScreen.value[screenKey] ?: return false
         val selected = current.filter { it.id in itemIds }
-        if (selected.size < 2 || selected.any { it is HomeItem.Widget || it is HomeItem.AppPair || (it is HomeItem.Folder && it.smartCategory != null) }) return false
+        if (selected.size < 2 || selected.any { it.isResizableTile || it is HomeItem.AppPair || (it is HomeItem.Folder && it.smartCategory != null) }) return false
 
         val anchor = selected.first()
         val refs = selected.flatMap { item ->
             when (item) {
                 is HomeItem.Shortcut -> listOf(FolderItemRef(item.packageName, item.activityName, item.label, item.customLabel, item.customIconPack, item.customIconDrawable))
                 is HomeItem.Folder -> item.items
-                is HomeItem.Widget, is HomeItem.AppPair -> emptyList()
+                else -> emptyList()
             }
         }
         if (refs.size < 2) return false
@@ -551,12 +621,7 @@ object HomeGridRepository {
             for (p in pagesToCheck) {
                 val rect = findFreeRect(kept, p, item.colSpan, item.rowSpan, newConfig)
                 if (rect != null) {
-                    kept += when (item) {
-                        is HomeItem.Shortcut -> item.copy(page = p, col = rect.first, row = rect.second)
-                        is HomeItem.Folder -> item.copy(page = p, col = rect.first, row = rect.second)
-                        is HomeItem.Widget -> item.copy(page = p, col = rect.first, row = rect.second)
-                        is HomeItem.AppPair -> item.copy(page = p, col = rect.first, row = rect.second)
-                    }
+                    kept += item.withGridPosition(page = p, col = rect.first, row = rect.second)
                     placed = true
                     break
                 }
@@ -565,12 +630,7 @@ object HomeGridRepository {
             if (!placed && pageCount < MAX_PAGES) {
                 pageCount = addPage(context, screenKey)
                 val newPage = pageCount - 1
-                kept += when (item) {
-                    is HomeItem.Shortcut -> item.copy(page = newPage, col = 0, row = 0)
-                    is HomeItem.Folder -> item.copy(page = newPage, col = 0, row = 0)
-                    is HomeItem.Widget -> item.copy(page = newPage, col = 0, row = 0)
-                    is HomeItem.AppPair -> item.copy(page = newPage, col = 0, row = 0)
-                }
+                kept += item.withGridPosition(page = newPage, col = 0, row = 0)
                 placed = true
             }
 
@@ -707,9 +767,9 @@ object HomeGridRepository {
 
         val pageItems = items.filter { it.page == page && it.id != movingWidgetId }
 
-        // Cannot overlap another widget
+        // Cannot overlap another resizable tile (widget, game, system folder, or hub widget)
         val overlapsWidget = pageItems.any { other ->
-            other is HomeItem.Widget &&
+            other.isResizableTile &&
                 targetCol < other.col + other.colSpan &&
                 targetCol + colSpan > other.col &&
                 targetRow < other.row + other.rowSpan &&
@@ -790,18 +850,10 @@ object HomeGridRepository {
         val updated = current.map { existing ->
             val disp = displacements[existing.id]
             when {
-                existing.id == widgetId && existing is HomeItem.Widget -> {
-                    existing.copy(page = page, col = col, row = row, colSpan = colSpan, rowSpan = rowSpan)
+                existing.id == widgetId && existing.isResizableTile -> {
+                    existing.withGridPosition(page = page, col = col, row = row, colSpan = colSpan, rowSpan = rowSpan)
                 }
-                disp != null && existing is HomeItem.Shortcut -> {
-                    existing.copy(col = disp.first, row = disp.second)
-                }
-                disp != null && existing is HomeItem.Folder -> {
-                    existing.copy(col = disp.first, row = disp.second)
-                }
-                disp != null && existing is HomeItem.AppPair -> {
-                    existing.copy(col = disp.first, row = disp.second)
-                }
+                disp != null -> existing.withGridPosition(col = disp.first, row = disp.second)
                 else -> existing
             }
         }
@@ -831,25 +883,122 @@ object HomeGridRepository {
         config: GridConfig,
         newCol: Int? = null,
         newRow: Int? = null
+    ): Boolean = resizeItem(context, screenKey, widgetId, newColSpan, newRowSpan, config, newCol, newRow)
+
+    fun resizeItem(
+        context: Context,
+        screenKey: String,
+        itemId: String,
+        newColSpan: Int,
+        newRowSpan: Int,
+        config: GridConfig,
+        newCol: Int? = null,
+        newRow: Int? = null
     ): Boolean {
         val current = _itemsByScreen.value[screenKey] ?: return false
-        val widget = current.firstOrNull { it.id == widgetId } as? HomeItem.Widget ?: return false
-        val clampedColSpan = newColSpan.coerceIn(1, config.columns)
-        val clampedRowSpan = newRowSpan.coerceIn(1, config.rows)
-        val clampedCol = (newCol ?: widget.col).coerceIn(0, (config.columns - clampedColSpan).coerceAtLeast(0))
-        val clampedRow = (newRow ?: widget.row).coerceIn(0, (config.rows - clampedRowSpan).coerceAtLeast(0))
+        val item = current.firstOrNull { it.id == itemId } ?: return false
+        if (!item.isResizableTile) return false
+        val (minC, minR) = item.minResizeSpan()
+        val clampedColSpan = newColSpan.coerceIn(minC.coerceAtMost(config.columns), config.columns)
+        val clampedRowSpan = newRowSpan.coerceIn(minR.coerceAtMost(config.rows), config.rows)
+        val clampedCol = (newCol ?: item.col).coerceIn(0, (config.columns - clampedColSpan).coerceAtLeast(0))
+        val clampedRow = (newRow ?: item.row).coerceIn(0, (config.rows - clampedRowSpan).coerceAtLeast(0))
 
-        return placeOrMoveWidgetWithDisplacement(
+        // Never allow resizing any widget, game, system folder, or hub widget on top of another item
+        if (!canPlaceItem(current, itemId, item.page, clampedCol, clampedRow, config, clampedColSpan, clampedRowSpan)) {
+            return false
+        }
+
+        val updated = current.map { existing ->
+            if (existing.id == itemId) {
+                existing.withGridPosition(
+                    page = item.page,
+                    col = clampedCol,
+                    row = clampedRow,
+                    colSpan = clampedColSpan,
+                    rowSpan = clampedRowSpan
+                )
+            } else existing
+        }
+        saveItems(context, screenKey, updated)
+        return true
+    }
+
+    private fun addAutoTile(
+        context: Context,
+        screenKey: String,
+        colSpan: Int,
+        rowSpan: Int,
+        config: GridConfig,
+        builder: (page: Int, col: Int, row: Int, w: Int, h: Int) -> HomeItem
+    ): Boolean {
+        if (_itemsByScreen.value[screenKey] == null) loadItems(context, screenKey)
+        val w = colSpan.coerceIn(1, config.columns)
+        val h = rowSpan.coerceIn(1, config.rows)
+        val dest = findOrCreateDestinationSlot(
             context = context,
-            screenKey = screenKey,
-            widgetId = widgetId,
-            appWidgetId = widget.appWidgetId,
-            page = widget.page,
-            col = clampedCol,
-            row = clampedRow,
-            colSpan = clampedColSpan,
-            rowSpan = clampedRowSpan,
-            config = config
+            toScreenKey = screenKey,
+            colSpan = w,
+            rowSpan = h,
+            toConfig = config
+        ) ?: return false
+        val current = _itemsByScreen.value[screenKey] ?: emptyList()
+        saveItems(context, screenKey, current + builder(dest.first, dest.second, dest.third, w, h))
+        requestScrollToPage(screenKey, dest.first)
+        return true
+    }
+
+    fun addGameShortcut(
+        context: Context,
+        screenKey: String,
+        gameId: String,
+        systemId: String,
+        fallbackTitle: String,
+        config: GridConfig
+    ): Boolean = addAutoTile(context, screenKey, 1, 1, config) { p, c, r, w, h ->
+        HomeItem.GameShortcut(
+            gameId = gameId,
+            systemId = systemId,
+            fallbackTitle = fallbackTitle,
+            page = p,
+            col = c,
+            row = r,
+            colSpan = w,
+            rowSpan = h
+        )
+    }
+
+    fun addGameSystemFolder(
+        context: Context,
+        screenKey: String,
+        collectionKey: String,
+        fallbackLabel: String,
+        config: GridConfig
+    ): Boolean = addAutoTile(context, screenKey, 2, 2, config) { p, c, r, w, h ->
+        HomeItem.GameSystemFolder(
+            collectionKey = collectionKey,
+            fallbackLabel = fallbackLabel,
+            page = p,
+            col = c,
+            row = r,
+            colSpan = w,
+            rowSpan = h
+        )
+    }
+
+    fun addHubWidget(
+        context: Context,
+        screenKey: String,
+        type: HubWidgetType,
+        config: GridConfig
+    ): Boolean = addAutoTile(context, screenKey, type.defaultColSpan, type.defaultRowSpan, config) { p, c, r, w, h ->
+        HomeItem.HubWidget(
+            widgetType = type.name,
+            page = p,
+            col = c,
+            row = r,
+            colSpan = w,
+            rowSpan = h
         )
     }
 
@@ -1208,12 +1357,7 @@ object HomeGridRepository {
         if (moving.isEmpty() || moving.size != itemIds.size || targetPage !in 0 until MAX_PAGES ||
             moving.map { it.page }.distinct().size != 1) return null
         val moved = moving.map { item ->
-            when (item) {
-                is HomeItem.Shortcut -> item.copy(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
-                is HomeItem.Folder -> item.copy(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
-                is HomeItem.Widget -> item.copy(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
-                is HomeItem.AppPair -> item.copy(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
-            }
+            item.withGridPosition(page = targetPage, col = item.col + deltaCol, row = item.row + deltaRow)
         }
         if (moved.any { !canPlaceItem(moved, it.id, targetPage, it.col, it.row, config, it.colSpan, it.rowSpan) }) return null
         val stationary = current.filterNot { it.id in itemIds }
@@ -1226,12 +1370,7 @@ object HomeGridRepository {
             val candidates = (0 until config.rows).flatMap { row -> (0 until config.columns).map { col -> col to row } }
                 .sortedBy { kotlin.math.abs(it.first - item.col) + kotlin.math.abs(it.second - item.row) }
             val cell = candidates.firstOrNull { (col, row) -> canPlaceItem(placed, item.id, targetPage, col, row, config, item.colSpan, item.rowSpan) } ?: return null
-            placed += when (item) {
-                is HomeItem.Shortcut -> item.copy(col = cell.first, row = cell.second)
-                is HomeItem.Folder -> item.copy(col = cell.first, row = cell.second)
-                is HomeItem.Widget -> item.copy(col = cell.first, row = cell.second)
-                is HomeItem.AppPair -> item.copy(col = cell.first, row = cell.second)
-            }
+            placed += item.withGridPosition(col = cell.first, row = cell.second)
         }
         val byId = placed.associateBy { it.id }
         return current.map { byId.getValue(it.id) }
@@ -1257,21 +1396,11 @@ object HomeGridRepository {
             val disp = displacements?.get(existing.id)
             if (disp != null) {
                 val (col, row) = disp
-                when (existing) {
-                    is HomeItem.Shortcut -> existing.copy(col = col, row = row)
-                    is HomeItem.Folder -> existing.copy(col = col, row = row)
-                    is HomeItem.Widget -> existing.copy(col = col, row = row)
-                    is HomeItem.AppPair -> existing.copy(col = col, row = row)
-                }
+                existing.withGridPosition(col = col, row = row)
             } else if (existing.id != itemId) {
                 existing
             } else {
-                when (existing) {
-                    is HomeItem.Shortcut -> existing.copy(page = newPage, col = newCol, row = newRow)
-                    is HomeItem.Folder -> existing.copy(page = newPage, col = newCol, row = newRow)
-                    is HomeItem.Widget -> existing.copy(page = newPage, col = newCol, row = newRow)
-                    is HomeItem.AppPair -> existing.copy(page = newPage, col = newCol, row = newRow)
-                }
+                existing.withGridPosition(page = newPage, col = newCol, row = newRow)
             }
         }
         saveItems(context, screenKey, updated)
@@ -1393,18 +1522,13 @@ object HomeGridRepository {
         ) ?: return false
 
         val (destPage, destCol, destRow) = dest
-        val movedItem: HomeItem = when (item) {
-            is HomeItem.Shortcut -> item.copy(page = destPage, col = destCol, row = destRow)
-            is HomeItem.Folder -> item.copy(page = destPage, col = destCol, row = destRow)
-            is HomeItem.AppPair -> item.copy(page = destPage, col = destCol, row = destRow)
-            is HomeItem.Widget -> item.copy(
-                page = destPage,
-                col = destCol,
-                row = destRow,
-                colSpan = reqColSpan,
-                rowSpan = reqRowSpan
-            )
-        }
+        val movedItem: HomeItem = item.withGridPosition(
+            page = destPage,
+            col = destCol,
+            row = destRow,
+            colSpan = reqColSpan,
+            rowSpan = reqRowSpan
+        )
 
         val targetItems = _itemsByScreen.value[toScreenKey] ?: emptyList()
         _screenTransferEvent.value = ScreenTransferEvent(movedItem.id, toScreenKey, destPage, destCol, destRow, android.os.SystemClock.uptimeMillis())
@@ -1549,7 +1673,10 @@ object HomeGridRepository {
                     val remaining = item.items.filter { keepPackage(it.packageName) }
                     if (remaining.isEmpty() && item.items.isNotEmpty()) null else item.copy(items = remaining)
                 }
-                is HomeItem.Widget -> item
+                is HomeItem.Widget,
+                is HomeItem.GameShortcut,
+                is HomeItem.GameSystemFolder,
+                is HomeItem.HubWidget -> item
             }
         }
         if (cleaned != current) {
@@ -1557,7 +1684,7 @@ object HomeGridRepository {
         }
 
         val currentDock = _dockByScreen.value[screenKey] ?: emptyMap()
-        val cleanedDock = currentDock.filterValues { keepPackage(it.packageName) }
+        val cleanedDock = currentDock.filterValues { DockSpecialRef.isSpecial(it) || keepPackage(it.packageName) }
         if (cleanedDock.size != currentDock.size) {
             saveDock(context, screenKey, cleanedDock)
         }
@@ -1638,160 +1765,7 @@ object HomeGridRepository {
         prefs.edit().putString("$KEY_ITEMS_PREFIX$screenKey", encodeItems(items)).apply()
     }
 
-    private fun encodeItems(items: List<HomeItem>): String {
-        val arr = JSONArray()
-        items.forEach { item ->
-            val obj = JSONObject().apply {
-                put("id", item.id)
-                put("page", item.page)
-                put("col", item.col)
-                put("row", item.row)
-                when (item) {
-                    is HomeItem.Shortcut -> {
-                        put("type", "shortcut")
-                        put("packageName", item.packageName)
-                        put("activityName", item.activityName)
-                        put("label", item.label)
-                        if (!item.pinnedShortcutId.isNullOrBlank()) {
-                            put("pinnedShortcutId", item.pinnedShortcutId)
-                        }
-                        if (!item.customLabel.isNullOrBlank()) {
-                            put("customLabel", item.customLabel)
-                        }
-                        if (!item.customIconPack.isNullOrBlank()) {
-                            put("customIconPack", item.customIconPack)
-                        }
-                        if (!item.customIconDrawable.isNullOrBlank()) {
-                            put("customIconDrawable", item.customIconDrawable)
-                        }
-                    }
-                    is HomeItem.Folder -> {
-                        put("type", "folder")
-                        put("title", item.title)
-                        item.smartCategory?.let { put("smartCategory", it) }
-                        item.smartOrder?.let { order -> put("smartOrder", JSONArray().apply { order.forEach { put(it) } }) }
-                        val folderArr = JSONArray()
-                        item.items.forEach { ref ->
-                            folderArr.put(
-                                JSONObject().apply {
-                                    put("packageName", ref.packageName)
-                                    put("activityName", ref.activityName)
-                                    put("label", ref.label)
-                                    ref.customLabel?.let { put("customLabel", it) }
-                                    ref.customIconPack?.let { put("customIconPack", it) }
-                                    ref.customIconDrawable?.let { put("customIconDrawable", it) }
-                                }
-                            )
-                        }
-                        put("items", folderArr)
-                    }
-                    is HomeItem.Widget -> {
-                        put("type", "widget")
-                        put("appWidgetId", item.appWidgetId)
-                        put("colSpan", item.colSpan)
-                        put("rowSpan", item.rowSpan)
-                    }
-                    is HomeItem.AppPair -> {
-                        put("type", "app_pair")
-                        put("topPackageName", item.topPackageName)
-                        put("topActivityName", item.topActivityName)
-                        put("bottomPackageName", item.bottomPackageName)
-                        put("bottomActivityName", item.bottomActivityName)
-                        put("label", item.label)
-                    }
-                }
-            }
-            arr.put(obj)
-        }
-        return arr.toString()
-    }
+    private fun encodeItems(items: List<HomeItem>): String = HomeGridCodec.encodeItems(items)
 
-    private fun decodeItems(raw: String): List<HomeItem> {
-        return runCatching {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val page = obj.optInt("page", 0)
-                    when (obj.optString("type")) {
-                        "shortcut" -> add(
-                            HomeItem.Shortcut(
-                                id = obj.getString("id"),
-                                packageName = obj.getString("packageName"),
-                                activityName = obj.getString("activityName"),
-                                label = obj.getString("label"),
-                                page = page,
-                                col = obj.getInt("col"),
-                                row = obj.getInt("row"),
-                                pinnedShortcutId = obj.optString("pinnedShortcutId", "").takeIf { it.isNotBlank() },
-                                customLabel = obj.optString("customLabel", "").takeIf { it.isNotBlank() },
-                                customIconPack = obj.optString("customIconPack", "").takeIf { it.isNotBlank() },
-                                customIconDrawable = obj.optString("customIconDrawable", "").takeIf { it.isNotBlank() }
-                            )
-                        )
-                        "folder" -> {
-                            val folderArr = obj.optJSONArray("items") ?: JSONArray()
-                            val refs = buildList {
-                                for (j in 0 until folderArr.length()) {
-                                    val r = folderArr.getJSONObject(j)
-                                    add(
-                                        FolderItemRef(
-                                            packageName = r.getString("packageName"),
-                                            activityName = r.getString("activityName"),
-                                            label = r.getString("label"),
-                                            customLabel = r.optString("customLabel", "").takeIf { it.isNotBlank() },
-                                            customIconPack = r.optString("customIconPack", "").takeIf { it.isNotBlank() },
-                                            customIconDrawable = r.optString("customIconDrawable", "").takeIf { it.isNotBlank() }
-                                        )
-                                    )
-                                }
-                            }
-                            val smartCategory = obj.optString("smartCategory", "").takeIf { it.isNotBlank() }
-                            val smartOrder = obj.optJSONArray("smartOrder")?.let { order ->
-                                buildList { for (index in 0 until order.length()) order.optString(index).takeIf { it.isNotBlank() }?.let { add(it) } }
-                            }
-                            run {
-                                add(
-                                    HomeItem.Folder(
-                                        id = obj.getString("id"),
-                                        title = obj.optString("title", "Folder"),
-                                        items = refs,
-                                        smartCategory = smartCategory,
-                                        smartOrder = smartOrder,
-                                        page = page,
-                                        col = obj.getInt("col"),
-                                        row = obj.getInt("row")
-                                    )
-                                )
-                            }
-                        }
-                        "widget" -> add(
-                            HomeItem.Widget(
-                                id = obj.getString("id"),
-                                appWidgetId = obj.getInt("appWidgetId"),
-                                page = page,
-                                col = obj.getInt("col"),
-                                row = obj.getInt("row"),
-                                colSpan = obj.optInt("colSpan", 2),
-                                rowSpan = obj.optInt("rowSpan", 2)
-                            )
-                        )
-                        "app_pair" -> add(
-                            HomeItem.AppPair(
-                                id = obj.getString("id"),
-                                topPackageName = obj.getString("topPackageName"),
-                                topActivityName = obj.getString("topActivityName"),
-                                bottomPackageName = obj.getString("bottomPackageName"),
-                                bottomActivityName = obj.getString("bottomActivityName"),
-                                label = obj.getString("label"),
-                                page = page,
-                                col = obj.getInt("col"),
-                                row = obj.getInt("row")
-                            )
-                        )
-                    }
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
+    private fun decodeItems(raw: String): List<HomeItem> = HomeGridCodec.decodeItems(raw)
 }

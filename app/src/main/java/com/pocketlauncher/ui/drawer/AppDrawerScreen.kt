@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import com.pocketlauncher.ui.components.FadingLazyColumn as LazyColumn
+import com.pocketlauncher.ui.components.animateToOrSnap
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -147,6 +149,7 @@ fun AppDrawerScreen(
     onHideCategory: (AppCategory) -> Unit = {},
     onReorderCategories: (List<AppCategory>) -> Unit = {},
     onOpenDrawerSettings: () -> Unit = {},
+    onOpenGameHub: () -> Unit = {},
     gamepadDispatcher: GamepadDispatcher? = null,
     gamepadHintBottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     onPullFractionChange: (Float) -> Unit = {},
@@ -168,7 +171,7 @@ fun AppDrawerScreen(
     LaunchedEffect(sheetTouchActive, isClosing) {
         if (!sheetTouchActive && !isClosing) {
             kotlinx.coroutines.delay(80)
-            if (pullAnim.value > 0f) pullAnim.animateTo(0f)
+            if (pullAnim.value > 0f) pullAnim.animateToOrSnap(0f, com.pocketlauncher.data.LauncherSettings.prefs.value.animationsEnabled)
         }
     }
 
@@ -501,8 +504,9 @@ fun AppDrawerScreen(
                             .fillMaxWidth()
                             .height(44.dp)
                             .blur(menuBlur)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
                             .padding(start = 14.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -594,11 +598,11 @@ fun AppDrawerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .blur(menuBlur)
-                            .padding(top = 6.dp, bottom = 10.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(top = 6.dp, bottom = 10.dp)
                     ) {
                         Box(
                             modifier = Modifier
+                                .align(Alignment.Center)
                                 .width(32.dp)
                                 .height(3.5.dp)
                                 .clip(CircleShape)
@@ -640,19 +644,18 @@ fun AppDrawerScreen(
                                         selected = category == selectedCategory,
                                         onClick = { selectedCategory = category }
                                     )
-                                    DropdownMenu(
-                                        expanded = categoryMenuTarget == category,
-                                        onDismissRequest = { categoryMenuTarget = null }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.action_hide_category)) },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.VisibilityOff, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                categoryMenuTarget = null
-                                                onHideCategory(category)
-                                            }
+                                    if (categoryMenuTarget == category) {
+                                        com.pocketlauncher.ui.components.HubTilePopupMenu(
+                                            title = stringResource(category.labelRes),
+                                            actions = listOf(
+                                                com.pocketlauncher.ui.components.HubTilePopupAction(
+                                                    icon = Icons.Rounded.VisibilityOff,
+                                                    label = stringResource(R.string.action_hide_category),
+                                                    onClick = { onHideCategory(category) }
+                                                )
+                                            ),
+                                            gamepadFocus = gamepadDispatcher?.usingGamepad == true,
+                                            onDismiss = { categoryMenuTarget = null }
                                         )
                                     }
                                 }
@@ -781,19 +784,18 @@ fun AppDrawerScreen(
                                         onClick = { selectedCategory = category },
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    DropdownMenu(
-                                        expanded = categoryMenuTarget == category,
-                                        onDismissRequest = { categoryMenuTarget = null }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.action_hide_category)) },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.VisibilityOff, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                categoryMenuTarget = null
-                                                onHideCategory(category)
-                                            }
+                                    if (categoryMenuTarget == category) {
+                                        com.pocketlauncher.ui.components.HubTilePopupMenu(
+                                            title = stringResource(category.labelRes),
+                                            actions = listOf(
+                                                com.pocketlauncher.ui.components.HubTilePopupAction(
+                                                    icon = Icons.Rounded.VisibilityOff,
+                                                    label = stringResource(R.string.action_hide_category),
+                                                    onClick = { onHideCategory(category) }
+                                                )
+                                            ),
+                                            gamepadFocus = gamepadDispatcher?.usingGamepad == true,
+                                            onDismiss = { categoryMenuTarget = null }
                                         )
                                     }
                                 }

@@ -97,6 +97,7 @@ import com.pocketlauncher.data.FolderItemRef
 import com.pocketlauncher.data.GridConfig
 import com.pocketlauncher.data.HomeGridRepository
 import com.pocketlauncher.data.HomeItem
+import com.pocketlauncher.data.isResizableTile
 import com.pocketlauncher.data.IconPackManager
 import com.pocketlauncher.data.ScreenSettings
 import com.pocketlauncher.input.GamepadDispatcher
@@ -324,7 +325,7 @@ internal fun HomeDragOverlays(
         val boxWPx = homeGeometry.cellWidthPx * wColSpan
         val boxHPx = homeGeometry.cellHeightPx * wRowSpan
 
-        val isLiveWidget = draggingHomeItem is HomeItem.Widget
+        val isLiveWidget = draggingHomeItem != null && draggingHomeItem.isResizableTile
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = when {
@@ -361,6 +362,29 @@ internal fun HomeDragOverlays(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 4.dp)
+                    )
+                }
+                draggingHomeItem is HomeItem.GameShortcut -> {
+                    com.pocketlauncher.ui.games.HomeGameShortcutTile(
+                        item = draggingHomeItem,
+                        showLabel = screenSettings.showIconLabels,
+                        isFocused = false
+                    )
+                }
+                draggingHomeItem is HomeItem.GameSystemFolder -> {
+                    com.pocketlauncher.ui.games.HomeGameSystemFolderTile(
+                        item = draggingHomeItem,
+                        showLabel = screenSettings.showIconLabels,
+                        isFocused = false
+                    )
+                }
+                draggingHomeItem is HomeItem.HubWidget -> {
+                    com.pocketlauncher.ui.games.PocketHubHomeWidgetCard(
+                        item = draggingHomeItem,
+                        screenKey = "primary",
+                        isFocused = false,
+                        onOpenPocketHub = {},
+                        onLongClick = {}
                     )
                 }
                 externalDraggedWidget?.preview != null -> {
@@ -511,6 +535,7 @@ internal fun HomeDialogsHost(
     homeAux.confirmDeletePage?.let { pageToDelete ->
         CompactDialog(
             onDismissRequest = { homeAux.confirmDeletePage = null },
+            inlineOverlay = true,
             title = {
                 Text(
                     text = stringResource(R.string.delete_screen_title),
@@ -614,13 +639,19 @@ internal fun HomeDialogsHost(
     )
 
     homeAux.dockPickerSlot?.let { slot ->
+        val existingPairs = remember(homeItems) { homeItems.filterIsInstance<HomeItem.AppPair>() }
         DockAppPickerDialog(
             apps = apps,
+            existingPairs = existingPairs,
             iconPackPackage = screenSettings.iconPackPackage,
             materialBgColor = materialBgColor,
             packVersion = packVersion,
             onSelectApp = { app ->
                 onSetDockItem(slot, app)
+                homeAux.dockPickerSlot = null
+            },
+            onSelectSpecialRef = { ref ->
+                com.pocketlauncher.data.HomeGridRepository.setDockRef(context, homeScreenKey, slot, ref)
                 homeAux.dockPickerSlot = null
             },
             onDismiss = { homeAux.dockPickerSlot = null }

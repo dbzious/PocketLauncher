@@ -203,6 +203,48 @@ object AppRepository {
         }
     }
 
+    fun launchIntentOnDisplay(
+        context: Context,
+        intent: Intent,
+        targetDisplayId: Int? = null,
+        packageName: String? = null
+    ): Result<Unit> {
+        val resolvedDisplayId = resolveLaunchDisplayId(targetDisplayId, (context as? Activity)?.display?.displayId)
+        val pkg = packageName ?: intent.component?.packageName ?: intent.`package`
+        return runCatching {
+            val options = ActivityOptions.makeBasic()
+            options.setLaunchDisplayId(resolvedDisplayId)
+            val bundle = options.toBundle()
+            val targetActivity = displayActivities[resolvedDisplayId]?.get()
+                ?.takeIf { !it.isFinishing && !it.isDestroyed }
+            val launchContext: Context = targetActivity ?: context
+
+            val retryKey = resolvedDisplayId
+            pendingLaunchRetries.remove(retryKey)?.let { mainHandler.removeCallbacks(it) }
+
+            // The caller schedules this outside input dispatch. Report the actual
+            // start failure so it can try another intent or inform the user.
+            launchContext.startActivity(intent, bundle)
+            if (!pkg.isNullOrBlank()) lastLaunchedPackageByDisplay[resolvedDisplayId] = pkg
+
+            if (targetActivity != null) {
+                val retry = Runnable {
+                    pendingLaunchRetries.remove(retryKey)
+                    val act = displayActivities[resolvedDisplayId]?.get()
+                    if (act != null &&
+                        !act.isFinishing &&
+                        !act.isDestroyed &&
+                        act.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    ) {
+                        runCatching { act.startActivity(intent, bundle) }
+                    }
+                }
+                pendingLaunchRetries[retryKey] = retry
+                mainHandler.postDelayed(retry, 1200L)
+            }
+        }
+    }
+
     private fun classifyApp(
         packageName: String,
         label: String,

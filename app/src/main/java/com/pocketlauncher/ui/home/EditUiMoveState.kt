@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.pocketlauncher.data.GridConfig
 import com.pocketlauncher.data.HomeGridRepository
 import com.pocketlauncher.data.HomeItem
+import com.pocketlauncher.data.withGridPosition
 
 /** A move is a preview until the whole placement can be committed. */
 internal class EditUiMoveState {
@@ -28,12 +29,11 @@ internal class EditUiMoveState {
     }
 
     fun displayItems(items: List<HomeItem>): List<HomeItem> = items.map { item ->
-        if (item.id !in ids) item else when (item) {
-            is HomeItem.Shortcut -> item.copy(page = page, col = item.col + delta.first, row = item.row + delta.second)
-            is HomeItem.Folder -> item.copy(page = page, col = item.col + delta.first, row = item.row + delta.second)
-            is HomeItem.Widget -> item.copy(page = page, col = item.col + delta.first, row = item.row + delta.second)
-            is HomeItem.AppPair -> item.copy(page = page, col = item.col + delta.first, row = item.row + delta.second)
-        }
+        if (item.id !in ids) item else item.withGridPosition(
+            page = page,
+            col = item.col + delta.first,
+            row = item.row + delta.second
+        )
     }
 
     fun cancel() {

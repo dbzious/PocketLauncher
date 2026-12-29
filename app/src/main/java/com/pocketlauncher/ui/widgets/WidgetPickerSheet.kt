@@ -30,7 +30,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +92,8 @@ fun WidgetPickerSheet(
     drawerTransparency: Float,
     isPhone: Boolean,
     isDraggingWidgetOut: Boolean,
+    gameHubEnabled: Boolean = false,
+    onSelectHubWidget: ((com.pocketlauncher.data.HubWidgetType) -> Unit)? = null,
     onSelectWidgetAuto: (WidgetOption) -> Unit,
     onDragWidgetOutStart: (WidgetOption, fingerRootPos: Offset) -> Unit,
     onDragWidgetOutMove: (delta: Offset) -> Unit,
@@ -185,8 +192,9 @@ fun WidgetPickerSheet(
             ),
         contentAlignment = if (isPhone) Alignment.BottomCenter else Alignment.Center
     ) {
+        val pickerShape = com.pocketlauncher.ui.components.drawerShape
         Surface(
-            shape = com.pocketlauncher.ui.components.drawerShape,
+            shape = pickerShape,
             color = com.pocketlauncher.ui.components.drawerSurfaceColor(drawerTransparency),
             tonalElevation = 0.dp,
             modifier = (if (isPhone) Modifier.fillMaxWidth().fillMaxHeight(0.75f) else Modifier.fillMaxWidth(0.75f).fillMaxHeight())
@@ -282,6 +290,111 @@ fun WidgetPickerSheet(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
+                    if (gameHubEnabled && onSelectHubWidget != null) {
+                        val hubEntries = listOf(
+                            Triple(com.pocketlauncher.data.HubWidgetType.LAST_PLAYED, R.string.pocket_hub_widget_last_played_title, Icons.Rounded.PlayArrow),
+                            Triple(com.pocketlauncher.data.HubWidgetType.RECENTS, R.string.pocket_hub_widget_recents_title, Icons.Rounded.History),
+                            Triple(com.pocketlauncher.data.HubWidgetType.ACHIEVEMENTS, R.string.pocket_hub_widget_achievements_title, Icons.Rounded.EmojiEvents),
+                            Triple(com.pocketlauncher.data.HubWidgetType.FAVORITES, R.string.pocket_hub_widget_favorites_title, Icons.Rounded.Star)
+                        )
+                        val q = searchQuery.trim()
+                        val matchesHub = q.isBlank() || "pockethub".contains(q, ignoreCase = true)
+                        item(key = "__pockethub_widgets__") {
+                            val colors = MaterialTheme.colorScheme
+                            val visibleHub = hubEntries.filter { (_, titleRes, _) ->
+                                matchesHub || stringResource(titleRes).contains(q, ignoreCase = true)
+                            }
+                            if (visibleHub.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = colors.primaryContainer,
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.SportsEsports,
+                                                    contentDescription = null,
+                                                    tint = colors.onPrimaryContainer,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "PocketHub",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.onSurface
+                                        )
+                                    }
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(visibleHub, key = { it.first.name }) { (type, titleRes, icon) ->
+                                            Surface(
+                                                shape = RoundedCornerShape(18.dp),
+                                                color = colors.surfaceContainerHigh.copy(alpha = 0.92f),
+                                                modifier = Modifier
+                                                    .width(142.dp)
+                                                    .height(102.dp)
+                                                    .clip(RoundedCornerShape(18.dp))
+                                                    .clickable { onSelectHubWidget(type) }
+                                            ) {
+                                                Column(
+                                                    verticalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(12.dp)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = colors.primaryContainer,
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center) {
+                                                                Icon(
+                                                                    imageVector = icon,
+                                                                    contentDescription = null,
+                                                                    tint = colors.onPrimaryContainer,
+                                                                    modifier = Modifier.size(17.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = "${type.defaultColSpan}×${type.defaultRowSpan}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = colors.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = stringResource(titleRes),
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = colors.onSurface,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     items(filteredGroups, key = { it.packageName }) { group ->
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -324,8 +437,10 @@ fun WidgetPickerSheet(
                                 ) { widget ->
                                     var cardOriginInRoot by remember { mutableStateOf(Offset.Zero) }
                                     Surface(
-                                        shape = RoundedCornerShape(20.dp),
+                                        shape = RoundedCornerShape(24.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        tonalElevation = 2.dp,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
                                         modifier = Modifier
                                             .width(152.dp)
                                             .onGloballyPositioned { coords ->

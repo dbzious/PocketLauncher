@@ -33,7 +33,8 @@ enum class GamepadAction {
     TOGGLE_EDIT_MODE,
     QUICK_LAUNCH_L3,
     QUICK_LAUNCH_R3,
-    SWAP_SCREENS
+    SWAP_SCREENS,
+    OPEN_POCKET_HUB
 }
 
 enum class GamepadButton(
@@ -87,6 +88,7 @@ enum class GamepadCommand(
     LAST_PAGE(GamepadAction.LAST_PAGE, R.string.gamepad_cmd_last_page),
     CONTEXT_MENU(GamepadAction.CONTEXT_MENU, R.string.gamepad_cmd_context_menu),
     TOGGLE_EDIT_MODE(GamepadAction.TOGGLE_EDIT_MODE, R.string.gamepad_cmd_toggle_edit),
+    OPEN_POCKET_HUB(GamepadAction.OPEN_POCKET_HUB, R.string.gamepad_cmd_open_pocket_hub),
     QUICK_LAUNCH_L3(GamepadAction.QUICK_LAUNCH_L3, R.string.gamepad_cmd_quick_l3, isUserAssignable = false),
     QUICK_LAUNCH_R3(GamepadAction.QUICK_LAUNCH_R3, R.string.gamepad_cmd_quick_r3, isUserAssignable = false),
     SWAP_SCREENS(GamepadAction.SWAP_SCREENS, R.string.gamepad_cmd_swap_screens, dualScreenOnly = true, isUserAssignable = false)
@@ -122,6 +124,7 @@ class GamepadDispatcher {
     var hintScrollable by androidx.compose.runtime.mutableStateOf(false)
     var hintStickX by androidx.compose.runtime.mutableFloatStateOf(0f)
     var rightStickX by androidx.compose.runtime.mutableFloatStateOf(0f)
+    var rightStickY by androidx.compose.runtime.mutableFloatStateOf(0f)
     var rightStickReservedForHome by androidx.compose.runtime.mutableStateOf(false)
 
     fun handleHintStick(event: MotionEvent): Boolean {
@@ -131,13 +134,22 @@ class GamepadDispatcher {
         val rx = event.getAxisValue(MotionEvent.AXIS_RX)
         val x = if (kotlin.math.abs(z) >= kotlin.math.abs(rx)) z else rx
         rightStickX = if (kotlin.math.abs(x) > .22f) x.coerceIn(-1f, 1f) else 0f
+        val rz = event.getAxisValue(MotionEvent.AXIS_RZ)
+        val ry = event.getAxisValue(MotionEvent.AXIS_RY)
+        val y = if (kotlin.math.abs(rz) >= kotlin.math.abs(ry)) rz else ry
+        rightStickY = if (kotlin.math.abs(y) > .22f) y.coerceIn(-1f, 1f) else 0f
         if (rightStickReservedForHome || !usingGamepad || !hintScrollable) { hintStickX = 0f; return rightStickReservedForHome && rightStickX != 0f }
         hintStickX = if (kotlin.math.abs(x) > .22f) x.coerceIn(-1f, 1f) else 0f
         return hintStickX != 0f
     }
 }
 
-data class GamepadHint(val action: GamepadAction, @StringRes val labelRes: Int, val buttonOverride: GamepadButton? = null)
+data class GamepadHint(
+    val action: GamepadAction,
+    @StringRes val labelRes: Int,
+    val buttonOverride: GamepadButton? = null,
+    val isHoldOverride: Boolean = false
+)
 
 object GamepadInputCapture {
     @Volatile
@@ -177,6 +189,44 @@ class GamepadInputHandler {
         l2Down = false
         r2Down = false
         swapComboActive = false
+        stopDpadRepeat()
+    }
+
+    /** Clears stuck press state for a key whose ACTION_UP was consumed by a rawKeyHandler. */
+    fun releaseIfStuck(keyCode: Int) {
+        val button = GamepadButton.fromKeyCode(keyCode) ?: return
+        val state = buttonStates[button] ?: return
+        state.runnable?.let { handler.removeCallbacks(it) }
+        state.runnable = null
+        state.isDown = false
+        state.longFired = false
+        state.immediateShortFired = false
+        if (!checkSwapComboAnyDown()) {
+            swapComboActive = false
+        }
+    }
+
+    private var activeDpadAction: GamepadAction? = null
+    private var dpadRepeatRunnable: Runnable? = null
+
+    private fun stopDpadRepeat() {
+        dpadRepeatRunnable?.let { handler.removeCallbacks(it) }
+        dpadRepeatRunnable = null
+        activeDpadAction = null
+    }
+
+    private fun startDpadRepeat(action: GamepadAction, onAction: (GamepadAction) -> Boolean) {
+        stopDpadRepeat()
+        activeDpadAction = action
+        val runnable = object : Runnable {
+            override fun run() {
+                if (activeDpadAction != action) return
+                onAction(action)
+                handler.postDelayed(this, 75L)
+            }
+        }
+        dpadRepeatRunnable = runnable
+        handler.postDelayed(runnable, 260L)
     }
 
     private fun isInActiveSwapCombo(button: GamepadButton): Boolean {
@@ -327,17 +377,23 @@ class GamepadInputHandler {
 
         if (dpadAction != null) {
             if (!LauncherSettings.prefs.value.gamepadNavigationEnabled) return false
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                if (event.repeatCount > 0) {
-                    val now = SystemClock.uptimeMillis()
-                    if (now - lastDpadRepeatMs < 150L) return true
-                    lastDpadRepeatMs = now
-                } else {
-                    lastDpadRepeatMs = SystemClock.uptimeMillis()
+            return when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) {
+                        val handled = onAction(dpadAction)
+                        startDpadRepeat(dpadAction, onAction)
+                        handled
+                    } else {
+                        // Managed smoothly by our own repeat runnable
+                        true
+                    }
                 }
-                return onAction(dpadAction)
+                KeyEvent.ACTION_UP -> {
+                    if (activeDpadAction == dpadAction) stopDpadRepeat()
+                    true
+                }
+                else -> false
             }
-            return event.action == KeyEvent.ACTION_UP
         }
 
         return when (event.action) {

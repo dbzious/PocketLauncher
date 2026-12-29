@@ -1,16 +1,20 @@
 package com.pocketlauncher.ui.home
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.pocketlauncher.input.GamepadAction
 
@@ -24,15 +28,23 @@ internal fun nextEditFooterFocus(current: Int, action: GamepadAction, actions: L
     else -> current
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun EditFooterButton(focused: Boolean, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     val requester = remember { BringIntoViewRequester() }
     LaunchedEffect(focused) { if (focused) requester.bringIntoView() }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.05f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "editFooterScale"
+    )
     FilledTonalButton(
         onClick = onClick,
-        modifier = Modifier.bringIntoViewRequester(requester).then(
-            if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp)) else Modifier
-        ),
+        shape = CircleShape,
+        modifier = Modifier
+            .bringIntoViewRequester(requester)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
         content = content
     )
 }

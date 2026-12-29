@@ -40,9 +40,11 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mouse
 import androidx.compose.material.icons.rounded.MusicNote
@@ -75,6 +77,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,6 +94,8 @@ internal fun HomePageIndicator(
     pageCount: Int,
     currentPage: Int,
     hasToolsPage: Boolean,
+    hasPocketHubPage: Boolean = false,
+    pocketHubLiveOnOtherScreen: Boolean = false,
     onSelectPage: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -100,8 +106,13 @@ internal fun HomePageIndicator(
     ) {
         repeat(pageCount) { index ->
             val selected = currentPage == index
+            val isHubDot = hasPocketHubPage && index == pageCount - 1
             val dotColor by androidx.compose.animation.animateColorAsState(
-                targetValue = if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.4f),
+                targetValue = when {
+                    selected -> MaterialTheme.colorScheme.primary
+                    isHubDot && pocketHubLiveOnOtherScreen -> MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    else -> androidx.compose.ui.graphics.Color.White.copy(alpha = 0.4f)
+                },
                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                 label = "homeDotC_$index"
             )
@@ -113,6 +124,13 @@ internal fun HomePageIndicator(
                     modifier = Modifier
                         .size(if (selected) 14.dp else 11.dp)
                         .clickable { onSelectPage(0) }
+                )
+            } else if (hasPocketHubPage && index == pageCount - 1) {
+                MiniGamepadIndicatorIcon(
+                    color = dotColor,
+                    selected = selected,
+                    contentDescription = stringResource(R.string.game_hub_title),
+                    modifier = Modifier.clickable { onSelectPage(index) }
                 )
             } else {
                 val dotWidth by androidx.compose.animation.core.animateDpAsState(
@@ -132,6 +150,60 @@ internal fun HomePageIndicator(
     }
 }
 
+@Composable
+private fun MiniGamepadIndicatorIcon(
+    color: androidx.compose.ui.graphics.Color,
+    selected: Boolean,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val w = if (selected) 16.dp else 14.dp
+    val h = if (selected) 10.dp else 9.dp
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .size(width = w, height = h)
+            .semantics { this.contentDescription = contentDescription }
+    ) {
+        val sw = size.width
+        val sh = size.height
+        val corner = sh * 0.48f
+        // Main pill body (clean, bold silhouette readable even at 9dp height)
+        drawRoundRect(
+            color = color,
+            topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
+            size = androidx.compose.ui.geometry.Size(sw, sh),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner)
+        )
+        // Subtle dark cutouts for D-pad (left) and 2 face buttons (right)
+        val cutout = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)
+        val dpadCx = sw * 0.30f
+        val dpadCy = sh * 0.50f
+        val armLen = sh * 0.44f
+        val armThick = sh * 0.16f
+        drawRect(
+            color = cutout,
+            topLeft = androidx.compose.ui.geometry.Offset(dpadCx - armLen / 2f, dpadCy - armThick / 2f),
+            size = androidx.compose.ui.geometry.Size(armLen, armThick)
+        )
+        drawRect(
+            color = cutout,
+            topLeft = androidx.compose.ui.geometry.Offset(dpadCx - armThick / 2f, dpadCy - armLen / 2f),
+            size = androidx.compose.ui.geometry.Size(armThick, armLen)
+        )
+        val btnR = sh * 0.12f
+        drawCircle(
+            color = cutout,
+            radius = btnR,
+            center = androidx.compose.ui.geometry.Offset(sw * 0.66f, sh * 0.58f)
+        )
+        drawCircle(
+            color = cutout,
+            radius = btnR,
+            center = androidx.compose.ui.geometry.Offset(sw * 0.77f, sh * 0.40f)
+        )
+    }
+}
+
 internal enum class ResizeCorner { TOP_START, TOP_END, BOTTOM_START, BOTTOM_END }
 
 private enum class BottomHubTab { TRACKPAD, MEDIA, NOTES, STOPWATCH, SYSTEM }
@@ -148,39 +220,51 @@ internal fun BottomScreenToolsPage(
     val view = LocalView.current
     val prefs by com.pocketlauncher.data.LauncherSettings.prefs.collectAsState()
     var serviceAvailable by remember { mutableStateOf(SecondaryHomeAccessibilityService.isAvailable()) }
-    var activeTab by remember { mutableStateOf(BottomHubTab.TRACKPAD) }
+    var activeTab by remember {
+        mutableStateOf(
+            runCatching { BottomHubTab.valueOf(prefs.bottomHubDefaultTab) }
+                .getOrDefault(BottomHubTab.TRACKPAD)
+        )
+    }
     var tabMenuExpanded by remember { mutableStateOf(false) }
     val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
 
-    val allTabItems = remember {
-        listOf(
-            Triple(BottomHubTab.TRACKPAD, Icons.Rounded.Mouse, R.string.tools_tab_trackpad),
-            Triple(BottomHubTab.MEDIA, Icons.Rounded.MusicNote, R.string.tools_tab_media),
-            Triple(BottomHubTab.NOTES, Icons.Rounded.EditNote, R.string.tools_tab_notes),
-            Triple(BottomHubTab.STOPWATCH, Icons.Rounded.Timer, R.string.tools_tab_stopwatch),
-            Triple(BottomHubTab.SYSTEM, Icons.Rounded.Tune, R.string.tools_tab_system)
+    val allTabItemsByKey = remember {
+        mapOf(
+            "TRACKPAD" to Triple(BottomHubTab.TRACKPAD, Icons.Rounded.Mouse, R.string.tools_tab_trackpad),
+            "MEDIA" to Triple(BottomHubTab.MEDIA, Icons.Rounded.MusicNote, R.string.tools_tab_media),
+            "NOTES" to Triple(BottomHubTab.NOTES, Icons.Rounded.EditNote, R.string.tools_tab_notes),
+            "STOPWATCH" to Triple(BottomHubTab.STOPWATCH, Icons.Rounded.Timer, R.string.tools_tab_stopwatch),
+            "SYSTEM" to Triple(BottomHubTab.SYSTEM, Icons.Rounded.Tune, R.string.tools_tab_system)
         )
     }
-    val tabItems = remember(prefs.enabledBottomHubTabs) {
-        allTabItems.filter { it.first.name in prefs.enabledBottomHubTabs }.ifEmpty { allTabItems }
+    val tabItems = remember(prefs.bottomHubTabOrder, prefs.enabledBottomHubTabs) {
+        com.pocketlauncher.data.LauncherSettings
+            .resolveOrderedEnabledTabs(prefs.bottomHubTabOrder, prefs.enabledBottomHubTabs)
+            .mapNotNull { allTabItemsByKey[it] }
+            .ifEmpty { allTabItemsByKey.values.toList() }
     }
     LaunchedEffect(tabItems) {
         if (tabItems.none { it.first == activeTab }) {
-            activeTab = tabItems.first().first
+            val fallback = runCatching { BottomHubTab.valueOf(prefs.bottomHubDefaultTab) }.getOrNull()
+            activeTab = if (fallback != null && tabItems.any { it.first == fallback }) fallback else tabItems.first().first
         }
     }
 
-    LaunchedEffect(isPageActive, activeTab) {
+    val activeGameHubHost by com.pocketlauncher.data.games.GameLibraryRepository.activeHostScreen.collectAsState()
+    val gameHubActive = activeGameHubHost != null
+
+    LaunchedEffect(isPageActive, activeTab, gameHubActive) {
         serviceAvailable = SecondaryHomeAccessibilityService.isAvailable()
-        val showCursor = isPageActive && serviceAvailable && activeTab == BottomHubTab.TRACKPAD
+        val showCursor = isPageActive && serviceAvailable && activeTab == BottomHubTab.TRACKPAD && !gameHubActive
         SecondaryHomeAccessibilityService.setCursorVisible(showCursor)
-        if (isPageActive && !serviceAvailable) {
+        if (isPageActive && !serviceAvailable && !gameHubActive) {
             while (true) {
                 delay(1000)
                 val nowAvailable = SecondaryHomeAccessibilityService.isAvailable()
                 if (nowAvailable != serviceAvailable) {
                     serviceAvailable = nowAvailable
-                    SecondaryHomeAccessibilityService.setCursorVisible(nowAvailable && activeTab == BottomHubTab.TRACKPAD)
+                    SecondaryHomeAccessibilityService.setCursorVisible(nowAvailable && activeTab == BottomHubTab.TRACKPAD && !gameHubActive)
                     if (nowAvailable) break
                 }
             }
@@ -188,7 +272,7 @@ internal fun BottomScreenToolsPage(
     }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, isPageActive, activeTab) {
+    DisposableEffect(lifecycleOwner, isPageActive, activeTab, gameHubActive) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
@@ -198,7 +282,7 @@ internal fun BottomScreenToolsPage(
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
                     serviceAvailable = SecondaryHomeAccessibilityService.isAvailable()
                     SecondaryHomeAccessibilityService.setCursorVisible(
-                        isPageActive && serviceAvailable && activeTab == BottomHubTab.TRACKPAD
+                        isPageActive && serviceAvailable && activeTab == BottomHubTab.TRACKPAD && !gameHubActive
                     )
                 }
                 else -> {}
@@ -492,6 +576,7 @@ internal fun BottomScreenToolsPage(
                     var touchingTrackpad by remember { mutableStateOf(false) }
                     var lastTapUpTimeMs by remember { mutableStateOf(0L) }
 
+                    val scrollMultiplier = prefs.trackpadScrollSensitivity * if (prefs.trackpadInvertScroll) -1f else 1f
                     Surface(
                         modifier = contentModifier,
                         shape = RoundedCornerShape(28.dp),
@@ -510,12 +595,16 @@ internal fun BottomScreenToolsPage(
                         )
                     ) {
                         Row(modifier = Modifier.fillMaxSize()) {
-                            // Main trackpad surface (tap, double-tap, double-tap & drag, long-press, 2-finger scroll)
+                            // Main trackpad surface + sibling quick keyboard button so gestures never collide
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .pointerInput(hapticEnabled, touchSlop, trackpadSensitivity) {
+                            ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(hapticEnabled, touchSlop, trackpadSensitivity, scrollMultiplier) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
                                             down.consume()
@@ -547,7 +636,7 @@ internal fun BottomScreenToolsPage(
                                                     val avgY = (pressed[0].position.y + pressed[1].position.y) * 0.5f
                                                     val prevY = lastTwoFingerY
                                                     if (prevY != null) {
-                                                        val dy = (avgY - prevY) * 2.8f
+                                                        val dy = (avgY - prevY) * 2.8f * scrollMultiplier
                                                         if (abs(dy) >= 2f) {
                                                             SecondaryHomeAccessibilityService.scrollAtCursor(dy)
                                                         }
@@ -627,13 +716,39 @@ internal fun BottomScreenToolsPage(
                                 }
                             }
 
+                            // Quick keyboard button in bottom-left corner (sibling to trackpad pointerInput)
+                            Surface(
+                                shape = RoundedCornerShape(13.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(10.dp)
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .clickable {
+                                        triggerHaptic()
+                                        SecondaryHomeAccessibilityService.showKeyboard(view)
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Keyboard,
+                                        contentDescription = stringResource(R.string.tools_trackpad_keyboard),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            }
+
                             // Lateral fine-scroll wheel strip
                             Box(
                                 modifier = Modifier
                                     .width(30.dp)
                                     .fillMaxHeight()
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f))
-                                    .pointerInput(Unit) {
+                                    .pointerInput(scrollMultiplier) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
                                             down.consume()
@@ -646,7 +761,7 @@ internal fun BottomScreenToolsPage(
                                                     break
                                                 }
                                                 change.consume()
-                                                val dy = (change.position.y - lastY) * 3.0f
+                                                val dy = (change.position.y - lastY) * 3.0f * scrollMultiplier
                                                 lastY = change.position.y
                                                 if (abs(dy) >= 2f) {
                                                     SecondaryHomeAccessibilityService.scrollAtCursor(dy)

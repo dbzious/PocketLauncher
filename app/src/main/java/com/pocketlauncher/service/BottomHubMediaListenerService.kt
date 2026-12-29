@@ -184,6 +184,14 @@ class BottomHubMediaListenerService : NotificationListenerService() {
             }.getOrDefault(false)
         }
 
+        fun seekTo(positionMs: Long): Boolean {
+            val controller = activeControllerRef?.get() ?: return false
+            return runCatching {
+                controller.transportControls.seekTo(positionMs.coerceAtLeast(0L))
+                true
+            }.getOrDefault(false)
+        }
+
         fun refresh(context: Context) {
             if (_mediaInfo.value != null) return
             activeInstance?.get()?.refreshFromManager() ?: run {

@@ -5,6 +5,7 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -37,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,14 +70,18 @@ import com.pocketlauncher.data.IconPackManager
 import com.pocketlauncher.data.LauncherPrefs
 import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.data.ScreenSettings
+import com.pocketlauncher.input.GamepadAction
 import com.pocketlauncher.input.GamepadButton
 import com.pocketlauncher.input.GamepadCommand
 import com.pocketlauncher.input.GamepadInputCapture
+import androidx.compose.foundation.verticalScroll
 import com.pocketlauncher.ui.components.CompactDialog
 import com.pocketlauncher.ui.components.CompactDialogButton
 import com.pocketlauncher.ui.components.FadingLazyColumn as LazyColumn
 import com.pocketlauncher.ui.components.fadingVerticalScroll
+import com.pocketlauncher.ui.components.verticalFade
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Hosts modal dialogs opened from [SettingsScreen] to keep the main screen composable compact. */
 @Composable
@@ -99,6 +106,8 @@ internal fun SettingsDialogsHost(
     showGamepadLegendDialog: Boolean,
     onDismissGamepadLegend: () -> Unit,
     showButtonMappingDialog: Boolean,
+    usingGamepad: Boolean = false,
+    onRegisterPopupGamepadHandler: (((GamepadAction) -> Boolean)?) -> Unit = {},
     onDismissButtonMapping: () -> Unit,
     confirmClearMappings: Boolean,
     onOpenClearMappings: () -> Unit,
@@ -177,13 +186,18 @@ internal fun SettingsDialogsHost(
         GamepadLegendDialog(
             prefs = prefs,
             isDualScreenActive = isDualScreenActive,
+            onRegisterGamepadHandler = onRegisterPopupGamepadHandler,
             onDismiss = onDismissGamepadLegend
         )
     }
 
     if (showButtonMappingDialog) {
+        val hasChildDialog = editingButtonSlot != null || confirmClearMappings || confirmResetMappings || reassignedNotice != null
         ButtonMappingDialog(
             prefs = prefs,
+            initialUsingController = usingGamepad,
+            hasChildDialog = hasChildDialog,
+            onRegisterGamepadHandler = onRegisterPopupGamepadHandler,
             onEditSlot = { onEditButtonSlot(it) },
             onClearAll = onOpenClearMappings,
             onResetDefaults = onOpenResetMappings,
@@ -196,6 +210,7 @@ internal fun SettingsDialogsHost(
             titleRes = R.string.gamepad_clear_confirm_title,
             messageRes = R.string.gamepad_clear_confirm_message,
             confirmRes = R.string.gamepad_clear_all,
+            onRegisterGamepadHandler = onRegisterPopupGamepadHandler,
             onConfirm = {
                 LauncherSettings.clearAllGamepadBindings(context)
                 onDismissClearMappings()
@@ -209,6 +224,7 @@ internal fun SettingsDialogsHost(
             titleRes = R.string.gamepad_reset_confirm_title,
             messageRes = R.string.gamepad_reset_confirm_message,
             confirmRes = R.string.gamepad_reset_defaults,
+            onRegisterGamepadHandler = onRegisterPopupGamepadHandler,
             onConfirm = {
                 LauncherSettings.resetGamepadBindings(context)
                 onDismissResetMappings()
@@ -224,6 +240,7 @@ internal fun SettingsDialogsHost(
             btn = btn,
             isLong = isLong,
             isDualScreenActive = isDualScreenActive,
+            onRegisterGamepadHandler = onRegisterPopupGamepadHandler,
             onReassigned = onReassignedNotice,
             onDismiss = { onEditButtonSlot(null) }
         )
@@ -234,6 +251,7 @@ internal fun SettingsDialogsHost(
             cmd = cmd,
             prevBtn = prevBtn,
             prevIsLong = prevIsLong,
+            onRegisterGamepadHandler = onRegisterPopupGamepadHandler,
             onDismiss = { onReassignedNotice(null) }
         )
     }
@@ -460,7 +478,9 @@ private fun EditCategoriesDialog(
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
                                             down.consume()
-                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            if (LauncherSettings.prefs.value.hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
                                             draggingCategory = category
                                             dragOffsetY = 0f
                                             val completed = drag(down.id) { change ->
@@ -476,14 +496,18 @@ private fun EditCategoriesDialog(
                                                         mutable.add(currentIdx + 1, moved)
                                                         localOrder = mutable
                                                         dragOffsetY -= rowStepPx
-                                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                        if (LauncherSettings.prefs.value.hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
                                                     } else if (dragOffsetY < -rowStepPx * 0.55f && currentIdx > 0) {
                                                         val mutable = order.toMutableList()
                                                         val moved = mutable.removeAt(currentIdx)
                                                         mutable.add(currentIdx - 1, moved)
                                                         localOrder = mutable
                                                         dragOffsetY += rowStepPx
-                                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                        if (LauncherSettings.prefs.value.hapticEnabled) {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            }
                                                     }
                                                 }
                                             }
@@ -629,8 +653,29 @@ private fun HiddenAppsDialog(
 private fun GamepadLegendDialog(
     prefs: LauncherPrefs,
     isDualScreenActive: Boolean,
+    onRegisterGamepadHandler: (((GamepadAction) -> Boolean)?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val scrollState = androidx.compose.foundation.rememberScrollState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val latestHandler by rememberUpdatedState<(GamepadAction) -> Boolean> { action ->
+        when (action) {
+            GamepadAction.DPAD_UP -> {
+                scope.launch { scrollState.animateScrollTo((scrollState.value - 120).coerceAtLeast(0)) }
+                true
+            }
+            GamepadAction.DPAD_DOWN -> {
+                scope.launch { scrollState.animateScrollTo((scrollState.value + 120).coerceAtMost(scrollState.maxValue)) }
+                true
+            }
+            GamepadAction.ACTIVATE_PRIMARY, GamepadAction.BACK -> { onDismiss(); true }
+            else -> true
+        }
+    }
+    DisposableEffect(Unit) {
+        onRegisterGamepadHandler { latestHandler(it) }
+        onDispose { onRegisterGamepadHandler(null) }
+    }
     val dpadKeyLabel = stringResource(R.string.legend_key_dpad)
     val dpadDescLabel = stringResource(R.string.legend_desc_dpad)
     val legendPairs = mutableListOf(dpadKeyLabel to dpadDescLabel)
@@ -656,6 +701,7 @@ private fun GamepadLegendDialog(
     }
     CompactDialog(
         onDismissRequest = onDismiss,
+        inlineOverlay = true,
         dimBehind = false,
         usePlatformDefaultWidth = false,
         widthFraction = 0.72f,
@@ -670,7 +716,7 @@ private fun GamepadLegendDialog(
         },
         content = {
             Column(
-                modifier = Modifier.fadingVerticalScroll(),
+                modifier = Modifier.verticalFade(scrollState).verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 legendPairs.forEachIndexed { index, (keyText, descText) ->
@@ -720,6 +766,9 @@ private fun GamepadLegendDialog(
 @Composable
 private fun ButtonMappingDialog(
     prefs: LauncherPrefs,
+    initialUsingController: Boolean = false,
+    hasChildDialog: Boolean = false,
+    onRegisterGamepadHandler: (((GamepadAction) -> Boolean)?) -> Unit = {},
     onEditSlot: (Pair<GamepadButton, Boolean>) -> Unit,
     onClearAll: () -> Unit,
     onResetDefaults: () -> Unit,
@@ -727,10 +776,106 @@ private fun ButtonMappingDialog(
 ) {
     val mappingMaxHeight = (LocalConfiguration.current.screenHeightDp * 0.84f)
         .coerceAtLeast(260f).dp
+    val buttons = GamepadButton.remappableEntries
+    val totalSlots = buttons.size * 2
+    var focusedSlotIdx by remember { mutableIntStateOf(0) }
+    // -1 = focused in slot list, 0 = Clear all, 1 = Reset defaults, 2 = Done
+    var footerFocusIdx by remember { mutableIntStateOf(-1) }
+    var usingController by remember { mutableStateOf(initialUsingController) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val colors = MaterialTheme.colorScheme
+
+    val latestActionHandler by rememberUpdatedState<(GamepadAction) -> Boolean> { action ->
+        when (action) {
+            GamepadAction.DPAD_UP -> {
+                usingController = true
+                if (footerFocusIdx >= 0) {
+                    footerFocusIdx = -1
+                    focusedSlotIdx = (totalSlots - 1).coerceAtLeast(0)
+                } else {
+                    focusedSlotIdx = (focusedSlotIdx - 1).coerceAtLeast(0)
+                }
+                true
+            }
+            GamepadAction.DPAD_DOWN -> {
+                usingController = true
+                if (footerFocusIdx < 0) {
+                    if (focusedSlotIdx < totalSlots - 1) focusedSlotIdx++ else footerFocusIdx = 2
+                }
+                true
+            }
+            GamepadAction.DPAD_LEFT -> {
+                usingController = true
+                if (footerFocusIdx >= 0) {
+                    footerFocusIdx = (footerFocusIdx - 1).coerceAtLeast(0)
+                } else if (focusedSlotIdx % 2 == 1) {
+                    focusedSlotIdx -= 1
+                }
+                true
+            }
+            GamepadAction.DPAD_RIGHT -> {
+                usingController = true
+                if (footerFocusIdx >= 0) {
+                    footerFocusIdx = (footerFocusIdx + 1).coerceAtMost(2)
+                } else if (focusedSlotIdx % 2 == 0 && focusedSlotIdx + 1 < totalSlots) {
+                    focusedSlotIdx += 1
+                }
+                true
+            }
+            GamepadAction.FIRST_PAGE -> {
+                usingController = true
+                footerFocusIdx = -1
+                focusedSlotIdx = 0
+                true
+            }
+            GamepadAction.LAST_PAGE -> {
+                usingController = true
+                footerFocusIdx = -1
+                focusedSlotIdx = (totalSlots - 1).coerceAtLeast(0)
+                true
+            }
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                usingController = true
+                when (footerFocusIdx) {
+                    0 -> onClearAll()
+                    1 -> onResetDefaults()
+                    2 -> onDismiss()
+                    else -> {
+                        val btn = buttons.getOrNull(focusedSlotIdx / 2)
+                        if (btn != null) onEditSlot(btn to (focusedSlotIdx % 2 == 1))
+                    }
+                }
+                true
+            }
+            GamepadAction.BACK -> {
+                onDismiss()
+                true
+            }
+            else -> true
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onRegisterGamepadHandler(null) }
+    }
+    LaunchedEffect(hasChildDialog) {
+        if (!hasChildDialog) {
+            onRegisterGamepadHandler { latestActionHandler(it) }
+        }
+    }
+    LaunchedEffect(focusedSlotIdx, footerFocusIdx) {
+        if (footerFocusIdx < 0 && totalSlots > 0) {
+            val rowIdx = (focusedSlotIdx / 2).coerceIn(0, buttons.lastIndex)
+            listState.animateScrollToItem((rowIdx - 1).coerceAtLeast(0))
+        }
+    }
+
     CompactDialog(
         onDismissRequest = onDismiss,
+        inlineOverlay = true,
+        dimBehind = false,
         usePlatformDefaultWidth = false,
-        widthFraction = 0.80f,
+        widthFraction = 0.88f,
         maxWidth = 900.dp,
         maxHeight = mappingMaxHeight,
         title = {
@@ -742,12 +887,16 @@ private fun ButtonMappingDialog(
         },
         content = {
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(top = 6.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(GamepadButton.remappableEntries, key = { it.name }) { btn ->
+                items(buttons.size, key = { buttons[it].name }) { btnIdx ->
+                    val btn = buttons[btnIdx]
                     val shortCmd = prefs.gamepadShortBindings[btn] ?: GamepadCommand.NONE
                     val longCmd = prefs.gamepadLongBindings[btn] ?: GamepadCommand.NONE
+                    val shortSlotIdx = btnIdx * 2
+                    val longSlotIdx = shortSlotIdx + 1
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -785,12 +934,22 @@ private fun ButtonMappingDialog(
                                 ButtonMappingSlotRow(
                                     labelRes = R.string.gamepad_short_press,
                                     cmd = shortCmd,
-                                    onClick = { onEditSlot(btn to false) }
+                                    focused = usingController && footerFocusIdx < 0 && focusedSlotIdx == shortSlotIdx,
+                                    onClick = {
+                                        focusedSlotIdx = shortSlotIdx
+                                        footerFocusIdx = -1
+                                        onEditSlot(btn to false)
+                                    }
                                 )
                                 ButtonMappingSlotRow(
                                     labelRes = R.string.gamepad_long_press,
                                     cmd = longCmd,
-                                    onClick = { onEditSlot(btn to true) }
+                                    focused = usingController && footerFocusIdx < 0 && focusedSlotIdx == longSlotIdx,
+                                    onClick = {
+                                        focusedSlotIdx = longSlotIdx
+                                        footerFocusIdx = -1
+                                        onEditSlot(btn to true)
+                                    }
                                 )
                             }
                         }
@@ -799,13 +958,28 @@ private fun ButtonMappingDialog(
             }
         },
         footer = {
-            CompactDialogButton(onClick = onClearAll) {
+            CompactDialogButton(
+                onClick = onClearAll,
+                modifier = if (usingController && footerFocusIdx == 0) {
+                    Modifier.border(2.dp, colors.primary, CircleShape)
+                } else Modifier
+            ) {
                 Text(stringResource(R.string.gamepad_clear_all))
             }
-            CompactDialogButton(onClick = onResetDefaults) {
+            CompactDialogButton(
+                onClick = onResetDefaults,
+                modifier = if (usingController && footerFocusIdx == 1) {
+                    Modifier.border(2.dp, colors.primary, CircleShape)
+                } else Modifier
+            ) {
                 Text(stringResource(R.string.gamepad_reset_defaults))
             }
-            CompactDialogButton(onClick = onDismiss) {
+            CompactDialogButton(
+                onClick = onDismiss,
+                modifier = if (usingController && footerFocusIdx == 2) {
+                    Modifier.border(2.dp, colors.primary, CircleShape)
+                } else Modifier
+            ) {
                 Text(stringResource(R.string.action_done))
             }
         }
@@ -816,12 +990,17 @@ private fun ButtonMappingDialog(
 private fun ButtonMappingSlotRow(
     labelRes: Int,
     cmd: GamepadCommand,
+    focused: Boolean = false,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
+            .background(if (focused) colors.secondaryContainer else Color.Transparent)
+            .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -829,16 +1008,16 @@ private fun ButtonMappingSlotRow(
         Text(
             text = stringResource(labelRes),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (focused) colors.onSecondaryContainer else colors.onSurfaceVariant,
             modifier = Modifier.width(96.dp)
         )
         Text(
             text = stringResource(cmd.labelRes),
             style = MaterialTheme.typography.bodySmall,
             color = if (cmd == GamepadCommand.NONE) {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                if (focused) colors.onSecondaryContainer else colors.onSurfaceVariant
             } else {
-                MaterialTheme.colorScheme.primary
+                colors.primary
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -852,11 +1031,31 @@ private fun ConfirmMappingsActionDialog(
     titleRes: Int,
     messageRes: Int,
     confirmRes: Int,
+    onRegisterGamepadHandler: (((GamepadAction) -> Boolean)?) -> Unit = {},
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var focusedBtn by remember { mutableIntStateOf(0) } // 0 = Cancel, 1 = Confirm
+    val colors = MaterialTheme.colorScheme
+    val latestHandler by rememberUpdatedState<(GamepadAction) -> Boolean> { action ->
+        when (action) {
+            GamepadAction.DPAD_LEFT -> { focusedBtn = 0; true }
+            GamepadAction.DPAD_RIGHT -> { focusedBtn = 1; true }
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                if (focusedBtn == 1) onConfirm() else onDismiss()
+                true
+            }
+            GamepadAction.BACK -> { onDismiss(); true }
+            else -> true
+        }
+    }
+    LaunchedEffect(Unit) {
+        onRegisterGamepadHandler { latestHandler(it) }
+    }
     CompactDialog(
         onDismissRequest = onDismiss,
+        inlineOverlay = true,
+        dimBehind = false,
         maxWidth = 400.dp,
         title = {
             Text(
@@ -873,10 +1072,16 @@ private fun ConfirmMappingsActionDialog(
             )
         },
         footer = {
-            CompactDialogButton(onClick = onDismiss) {
+            CompactDialogButton(
+                onClick = onDismiss,
+                modifier = if (focusedBtn == 0) Modifier.border(2.dp, colors.primary, CircleShape) else Modifier
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
-            CompactDialogButton(onClick = onConfirm) {
+            CompactDialogButton(
+                onClick = onConfirm,
+                modifier = if (focusedBtn == 1) Modifier.border(2.dp, colors.primary, CircleShape) else Modifier
+            ) {
                 Text(stringResource(confirmRes))
             }
         }
@@ -890,6 +1095,7 @@ private fun EditButtonSlotDialog(
     btn: GamepadButton,
     isLong: Boolean,
     isDualScreenActive: Boolean,
+    onRegisterGamepadHandler: (((GamepadAction) -> Boolean)?) -> Unit = {},
     onReassigned: (Triple<GamepadCommand, GamepadButton, Boolean>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -903,8 +1109,66 @@ private fun EditButtonSlotDialog(
     } else {
         "${stringResource(btn.labelRes)} · ${stringResource(R.string.gamepad_short_press)}"
     }
+    val hubEnabled = LauncherSettings.prefs.value.gameHubEnabled
+    val availableCommands = remember(isDualScreenActive, hubEnabled) {
+        GamepadCommand.entries.filter {
+            it.isUserAssignable &&
+                (!it.dualScreenOnly || isDualScreenActive) &&
+                (hubEnabled || it != GamepadCommand.OPEN_POCKET_HUB)
+        }
+    }
+    var focusedIdx by remember(btn, isLong, availableCommands) {
+        mutableIntStateOf(availableCommands.indexOf(currentCmd).coerceAtLeast(0))
+    }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val colors = MaterialTheme.colorScheme
+
+    fun selectCommand(cmd: GamepadCommand) {
+        val prev = LauncherSettings.setGamepadBindingWithConflictCheck(
+            context = context,
+            button = btn,
+            isLongPress = isLong,
+            command = cmd
+        )
+        onDismiss()
+        if (prev != null) {
+            onReassigned(Triple(cmd, prev.first, prev.second))
+        }
+    }
+
+    val latestHandler by rememberUpdatedState<(GamepadAction) -> Boolean> { action ->
+        when (action) {
+            GamepadAction.DPAD_UP -> {
+                focusedIdx = (focusedIdx - 1).coerceAtLeast(0)
+                true
+            }
+            GamepadAction.DPAD_DOWN -> {
+                focusedIdx = (focusedIdx + 1).coerceAtMost((availableCommands.lastIndex).coerceAtLeast(0))
+                true
+            }
+            GamepadAction.FIRST_PAGE -> { focusedIdx = 0; true }
+            GamepadAction.LAST_PAGE -> { focusedIdx = (availableCommands.lastIndex).coerceAtLeast(0); true }
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                availableCommands.getOrNull(focusedIdx)?.let(::selectCommand)
+                true
+            }
+            GamepadAction.BACK -> { onDismiss(); true }
+            else -> true
+        }
+    }
+    LaunchedEffect(Unit) {
+        onRegisterGamepadHandler { latestHandler(it) }
+    }
+    LaunchedEffect(focusedIdx) {
+        if (availableCommands.isNotEmpty()) {
+            listState.animateScrollToItem((focusedIdx - 2).coerceAtLeast(0))
+        }
+    }
+
     CompactDialog(
         onDismissRequest = onDismiss,
+        inlineOverlay = true,
+        dimBehind = false,
         maxWidth = 440.dp,
         maxHeight = 520.dp,
         title = {
@@ -922,31 +1186,23 @@ private fun EditButtonSlotDialog(
             }
         },
         content = {
-            val availableCommands = GamepadCommand.entries.filter {
-                it.isUserAssignable && (!it.dualScreenOnly || isDualScreenActive)
-            }
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                items(availableCommands, key = { it.name }) { cmd ->
+                items(availableCommands.size, key = { availableCommands[it].name }) { idx ->
+                    val cmd = availableCommands[idx]
                     val selected = cmd == currentCmd
+                    val isFocused = idx == focusedIdx
+                    val rowShape = RoundedCornerShape(10.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                val prev = LauncherSettings.setGamepadBindingWithConflictCheck(
-                                    context = context,
-                                    button = btn,
-                                    isLongPress = isLong,
-                                    command = cmd
-                                )
-                                onDismiss()
-                                if (prev != null) {
-                                    onReassigned(Triple(cmd, prev.first, prev.second))
-                                }
-                            }
+                            .clip(rowShape)
+                            .background(if (isFocused) colors.secondaryContainer else Color.Transparent)
+                            .then(if (isFocused) Modifier.border(2.dp, colors.primary, rowShape) else Modifier)
+                            .clickable { selectCommand(cmd) }
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -955,7 +1211,7 @@ private fun EditButtonSlotDialog(
                         Text(
                             text = stringResource(cmd.labelRes),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = if (isFocused) colors.onSecondaryContainer else colors.onSurface
                         )
                     }
                 }
@@ -974,8 +1230,18 @@ private fun ReassignedNoticeDialog(
     cmd: GamepadCommand,
     prevBtn: GamepadButton,
     prevIsLong: Boolean,
+    onRegisterGamepadHandler: (((GamepadAction) -> Boolean)?) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val latestHandler by rememberUpdatedState<(GamepadAction) -> Boolean> { action ->
+        when (action) {
+            GamepadAction.ACTIVATE_PRIMARY, GamepadAction.BACK -> { onDismiss(); true }
+            else -> true
+        }
+    }
+    LaunchedEffect(Unit) {
+        onRegisterGamepadHandler { latestHandler(it) }
+    }
     val prevBtnLabel = stringResource(prevBtn.labelRes)
     val prevSlotText = if (prevIsLong) {
         stringResource(R.string.gamepad_hold_fmt, prevBtnLabel)
@@ -984,6 +1250,8 @@ private fun ReassignedNoticeDialog(
     }
     CompactDialog(
         onDismissRequest = onDismiss,
+        inlineOverlay = true,
+        dimBehind = false,
         maxWidth = 400.dp,
         title = {
             Text(

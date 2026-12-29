@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 private val PocketShapes = Shapes(
     extraSmall = RoundedCornerShape(16.dp),
@@ -95,3 +96,52 @@ val themeColorChoices = listOf(Color(0xFF6750A4), Color(0xFFB3261E), Color(0xFF9
 
 // Presentation order follows hue; stored color identifiers remain stable.
 val themeColorDisplayOrder = listOf(1, 6, 9, 2, 11, 3, 7, 4, 8, 0, 5, 10, 12)
+
+fun pocketHubAccentColor(colorIndex: Int): Color {
+    val idx = colorIndex.coerceIn(themeColorChoices.indices)
+    // Index 1 in themeColorChoices is Material 3's brick-red (#B3261E) which shifts orange on OLEDs;
+    // use a true crimson red for Pocket Hub so red looks unmistakably red.
+    return if (idx == 1) Color(0xFFD5001C) else themeColorChoices[idx]
+}
+
+@Composable
+fun pocketHubColorScheme(
+    prefs: com.pocketlauncher.data.LauncherPrefs,
+    darkTheme: Boolean = isSystemInDarkTheme()
+): androidx.compose.material3.ColorScheme {
+    val context = LocalContext.current
+    val baseScheme = if (prefs.gameHubThemeColor < 0) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        val accent = pocketHubAccentColor(prefs.gameHubThemeColor)
+        val base = if (darkTheme) darkColorScheme() else lightColorScheme()
+        val primaryColor = if (darkTheme) lerp(accent, Color.White, 0.08f) else accent
+        val onPrimaryColor = if (primaryColor.luminance() > 0.50f) Color.Black else Color.White
+        base.copy(
+            primary = primaryColor,
+            onPrimary = onPrimaryColor,
+            primaryContainer = if (darkTheme) lerp(accent, Color.Black, 0.30f) else lerp(accent, Color.White, 0.82f),
+            onPrimaryContainer = if (darkTheme) Color.White else lerp(accent, Color.Black, 0.75f),
+            secondary = if (darkTheme) lerp(accent, Color.White, 0.28f) else lerp(accent, Color.Black, 0.12f),
+            onSecondary = onPrimaryColor,
+            secondaryContainer = if (darkTheme) lerp(accent, Color.Black, 0.42f) else lerp(accent, Color.White, 0.82f),
+            onSecondaryContainer = if (darkTheme) Color.White else Color.Black,
+            surface = if (darkTheme) lerp(accent, Color.Black, 0.78f) else lerp(accent, Color.White, 0.96f),
+            background = if (darkTheme) lerp(accent, Color.Black, 0.78f) else lerp(accent, Color.White, 0.96f),
+            surfaceContainerLowest = if (darkTheme) lerp(accent, Color.Black, 0.84f) else Color.White,
+            surfaceContainerLow = if (darkTheme) lerp(accent, Color.Black, 0.72f) else lerp(accent, Color.White, 0.93f),
+            surfaceContainer = if (darkTheme) lerp(accent, Color.Black, 0.66f) else lerp(accent, Color.White, 0.90f),
+            surfaceContainerHigh = if (darkTheme) lerp(accent, Color.Black, 0.60f) else lerp(accent, Color.White, 0.87f),
+            surfaceContainerHighest = if (darkTheme) lerp(accent, Color.Black, 0.52f) else lerp(accent, Color.White, 0.83f)
+        )
+    }
+    return if (prefs.gameHubAmoledSurface && darkTheme) {
+        baseScheme.copy(
+            surface = Color.Black,
+            background = Color.Black,
+            surfaceContainerLowest = Color.Black
+        )
+    } else {
+        baseScheme
+    }
+}
