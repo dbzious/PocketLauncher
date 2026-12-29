@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.input.pointer.pointerInput
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,6 +80,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -282,6 +286,7 @@ fun HomeGameShortcutTile(
         width = if (isFocused) 2.5.dp else 1.dp,
         color = if (isFocused) colors.primary else Color.White.copy(alpha = 0.16f)
     )
+    val physicalUri = game?.physicalMediaUri?.takeIf { it.isNotBlank() }
 
     Surface(
         shape = cardShape,
@@ -294,15 +299,17 @@ fun HomeGameShortcutTile(
     ) {
         when {
             isSquareLarge -> {
-                // Square >= 2x2: Hero box art + subtle bottom scrim + title + trophy/system badge
+                // Square >= 2x2: Pure full-bleed box art + optional mini cartridge/disc overlay (no text, no badges)
                 val coverUri = game?.coverUri ?: game?.screenshotUri ?: game?.fanartUri
-                Box(modifier = Modifier.fillMaxSize()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val cartSize = (minOf(maxWidth, maxHeight) * 0.34f).coerceIn(34.dp, 72.dp)
                     if (game != null && !coverUri.isNullOrBlank()) {
                         GameArtImage(
                             game = game,
                             preferredUri = coverUri,
                             maxDimension = 512,
                             contentScale = ContentScale.Crop,
+                            showPlaceholder = false,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -315,88 +322,21 @@ fun HomeGameShortcutTile(
                             if (system != null) GameSystemBadgeMini(system = system, size = 44.dp, highlighted = true)
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.45f)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
-                                )
-                            )
-                    )
-                    if (isCompleted) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                    if (game != null && physicalUri != null && physicalUri != coverUri) {
+                        ShadowedPhysicalMediaArt(
+                            game = game,
+                            physicalUri = physicalUri,
                             modifier = Modifier
-                                .align(Alignment.TopStart)
+                                .align(Alignment.BottomEnd)
                                 .padding(8.dp)
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.68f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.EmojiEvents,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    }
-                    if (system != null) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(8.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black.copy(alpha = 0.68f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = system.shortCode,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(horizontal = if (item.colSpan >= 3) 14.dp else 10.dp, vertical = if (item.colSpan >= 3) 12.dp else 8.dp)
-                    ) {
-                        val squareMarqueeUri = game?.marqueeUri ?: game?.titlescreenUri
-                        if (game != null && !squareMarqueeUri.isNullOrBlank() && item.colSpan >= 3) {
-                            val bannerH = (44 + (item.rowSpan - 2) * 24).coerceIn(52, 116).dp
-                            RemoteOrLocalImage(
-                                uriString = squareMarqueeUri,
-                                contentDescription = title,
-                                maxDimension = 720,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.92f)
-                                    .height(bannerH)
-                            )
-                        } else {
-                            Text(
-                                text = title,
-                                style = if (item.colSpan >= 3) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                lineHeight = if (item.colSpan >= 3) 20.sp else 16.sp
-                            )
-                        }
+                                .size(cartSize)
+                        )
                     }
                 }
             }
 
             isHorizontal -> {
-                // Horizontal rectangle: Fanart/screenshot banner + uncropped cover + marquee/title + metadata
+                // Horizontal rectangle: Pure aesthetic assets (fanart backdrop + uncropped box art + banner/marquee or cartridge)
                 val bgUri = game?.fanartUri ?: game?.screenshotUri ?: game?.coverUri
                 val coverUri = game?.coverUri ?: game?.screenshotUri
                 val marqueeUri = game?.marqueeUri ?: game?.titlescreenUri
@@ -407,6 +347,7 @@ fun HomeGameShortcutTile(
                             preferredUri = bgUri,
                             maxDimension = 640,
                             contentScale = ContentScale.Crop,
+                            showPlaceholder = false,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -416,16 +357,16 @@ fun HomeGameShortcutTile(
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        Color.Black.copy(alpha = 0.78f),
-                                        Color.Black.copy(alpha = 0.56f),
-                                        Color.Black.copy(alpha = 0.35f)
+                                        Color.Black.copy(alpha = 0.62f),
+                                        Color.Black.copy(alpha = 0.36f),
+                                        Color.Black.copy(alpha = 0.24f)
                                     )
                                 )
                             )
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -438,9 +379,9 @@ fun HomeGameShortcutTile(
                             }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = colors.surfaceContainerHighest,
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                                shadowElevation = 4.dp,
+                                color = Color.Transparent,
+                                border = if (bmp != null) BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)) else null,
+                                shadowElevation = if (bmp != null) 4.dp else 0.dp,
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .aspectRatio(aspect, matchHeightConstraintsFirst = true)
@@ -453,71 +394,49 @@ fun HomeGameShortcutTile(
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
-                                    GameArtImage(game = game, preferredUri = coverUri, maxDimension = 320, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                                    GameArtImage(
+                                        game = game,
+                                        preferredUri = coverUri,
+                                        maxDimension = 320,
+                                        contentScale = ContentScale.Fit,
+                                        showPlaceholder = false,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
                             }
                         }
-                        Column(
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.weight(1f)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         ) {
-                            if (game != null && !marqueeUri.isNullOrBlank() && item.rowSpan >= 2) {
-                                val bannerHeight = (54 + (item.rowSpan - 2) * 32 + (item.colSpan - 3).coerceAtLeast(0) * 8)
-                                    .coerceIn(54, 148).dp
-                                RemoteOrLocalImage(
-                                    uriString = marqueeUri,
-                                    contentDescription = title,
-                                    maxDimension = 768,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.95f)
-                                        .height(bannerHeight)
-                                )
-                                Spacer(Modifier.height(6.dp))
-                            } else {
-                                Text(
-                                    text = title,
-                                    style = if (item.colSpan >= 4 && item.rowSpan >= 2) MaterialTheme.typography.titleLarge
-                                    else if (item.rowSpan >= 2) MaterialTheme.typography.titleMedium
-                                    else MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = if (item.rowSpan >= 2) 2 else 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            val meta = remember(system, game?.releaseYear, game?.playTimeSeconds) {
-                                buildList {
-                                    system?.shortCode?.let { add(it) }
-                                    game?.releaseYear?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                    if ((game?.playTimeSeconds ?: 0L) > 0L) {
-                                        add(GameLibraryUtils.formatPlayTime(game!!.playTimeSeconds))
-                                    }
-                                }.joinToString(" · ")
-                            }
-                            if (meta.isNotEmpty() || isCompleted) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier.padding(top = 2.dp)
-                                ) {
-                                    if (isCompleted) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.EmojiEvents,
-                                            contentDescription = null,
-                                            tint = colors.primary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    }
-                                    if (meta.isNotEmpty()) {
-                                        Text(
-                                            text = meta,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White.copy(alpha = 0.80f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                            when {
+                                game != null && !marqueeUri.isNullOrBlank() -> {
+                                    val bannerHeight = (44 + (item.rowSpan - 1) * 32 + (item.colSpan - 2).coerceAtLeast(0) * 8)
+                                        .coerceIn(44, 152).dp
+                                    RemoteOrLocalImage(
+                                        uriString = marqueeUri,
+                                        contentDescription = title,
+                                        maxDimension = 768,
+                                        contentScale = ContentScale.Fit,
+                                        showPlaceholder = false,
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.95f)
+                                            .height(bannerHeight)
+                                    )
+                                }
+                                game != null && physicalUri != null -> {
+                                    ShadowedPhysicalMediaArt(
+                                        game = game,
+                                        physicalUri = physicalUri,
+                                        modifier = Modifier
+                                            .fillMaxHeight(0.86f)
+                                            .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                                    )
+                                }
+                                system != null -> {
+                                    GameSystemBadgeMini(system = system, size = 38.dp, highlighted = true)
                                 }
                             }
                         }
@@ -526,79 +445,82 @@ fun HomeGameShortcutTile(
             }
 
             else -> {
-                // Vertical rectangle (rowSpan > colSpan): Poster card with uncropped cover + tonal footer
-                val coverUri = game?.coverUri ?: game?.screenshotUri ?: game?.fanartUri
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .background(colors.surfaceContainerHighest)
-                    ) {
-                        if (game != null && !coverUri.isNullOrBlank()) {
-                            GameArtImage(
-                                game = game,
-                                preferredUri = coverUri,
-                                maxDimension = 480,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else if (system != null) {
+                // Vertical rectangle (rowSpan > colSpan): Pure full-bleed cover/fanart + mini cartridge/disc overlaid cleanly at bottom (zero text, zero badges)
+                val coverUri = game?.coverUri ?: game?.fanartUri ?: game?.screenshotUri
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.surfaceContainerHighest)
+                ) {
+                    val cartSize = (maxWidth * 0.62f).coerceIn(36.dp, 68.dp)
+                    if (game != null && !coverUri.isNullOrBlank()) {
+                        GameArtImage(
+                            game = game,
+                            preferredUri = coverUri,
+                            maxDimension = 540,
+                            contentScale = ContentScale.Crop,
+                            showPlaceholder = false,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (system != null) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                             GameSystemBadgeMini(system = system, size = 40.dp, highlighted = true)
                         }
-                        if (isCompleted) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(6.dp)
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.68f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
-                        }
                     }
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 9.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = 14.sp
+                    if (game != null && physicalUri != null && physicalUri != coverUri) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(0.32f)
+                                .align(Alignment.BottomCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.52f))
+                                    )
+                                )
                         )
-                        val sub = listOfNotNull(
-                            system?.shortCode,
-                            game?.playTimeSeconds?.takeIf { it > 0L }?.let { GameLibraryUtils.formatPlayTime(it) }
-                        ).joinToString(" · ")
-                        if (sub.isNotEmpty()) {
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 10.sp,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        ShadowedPhysicalMediaArt(
+                            game = game,
+                            physicalUri = physicalUri,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 10.dp)
+                                .size(cartSize)
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ShadowedPhysicalMediaArt(
+    game: GameEntry,
+    physicalUri: String,
+    modifier: Modifier = Modifier
+) {
+    Box(contentAlignment = Alignment.Center, modifier = modifier) {
+        GameArtImage(
+            game = game,
+            preferredUri = physicalUri,
+            maxDimension = 256,
+            contentScale = ContentScale.Fit,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black.copy(alpha = 0.78f)),
+            showPlaceholder = false,
+            modifier = Modifier
+                .fillMaxSize()
+                .offset(y = 3.dp)
+                .blur(5.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+        )
+        GameArtImage(
+            game = game,
+            preferredUri = physicalUri,
+            maxDimension = 256,
+            contentScale = ContentScale.Fit,
+            showPlaceholder = false,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -646,7 +568,7 @@ fun HomeGameSystemFolderTile(
         GameHubCollection.Recents -> "recents"
         is GameHubCollection.Custom -> null
     }
-    val themeLogoUri = if (prefs.gameHubThemeUseLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null
+    val themeLogoUri = if (themeKey != null) themeAssets.systemLogos[themeKey] else null
     val featuredId = (collection as? GameHubCollection.System)?.let { prefs.gameHubSystemFeaturedGames[it.system.id] }
     val bgArtUri = remember(colGames, featuredId) {
         val featured = featuredId?.let { id -> colGames.firstOrNull { it.id == id } }
@@ -1232,6 +1154,31 @@ fun HomeGameAchievementsDialog(
     val loadingIds by RetroAchievementsService.loadingGameIds.collectAsState()
     val summary = raSummaries[game.id]
     val isLoading = game.id in loadingIds
+    val achListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val achScrollScope = rememberCoroutineScope()
+
+    RegisterHubModalGamepad(
+        hints = listOf(
+            com.pocketlauncher.input.GamepadHint(com.pocketlauncher.input.GamepadAction.DPAD_UP, R.string.gamepad_hint_scroll),
+            com.pocketlauncher.input.GamepadHint(com.pocketlauncher.input.GamepadAction.BACK, R.string.gamepad_hint_back)
+        )
+    ) { action ->
+        when (action) {
+            com.pocketlauncher.input.GamepadAction.BACK -> {
+                onDismiss()
+                true
+            }
+            com.pocketlauncher.input.GamepadAction.DPAD_UP -> {
+                achScrollScope.launch { achListState.animateScrollBy(-120f) }
+                true
+            }
+            com.pocketlauncher.input.GamepadAction.DPAD_DOWN -> {
+                achScrollScope.launch { achListState.animateScrollBy(120f) }
+                true
+            }
+            else -> true
+        }
+    }
 
     LaunchedEffect(game.id, summary?.numTotal, summary?.achievements?.size) {
         val needsFull = summary == null || (summary.numTotal > 0 && summary.achievements.size < summary.numTotal)
@@ -1351,6 +1298,7 @@ fun HomeGameAchievementsDialog(
                     )
                     if (sortedAchs.isNotEmpty()) {
                         LazyColumn(
+                            state = achListState,
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()

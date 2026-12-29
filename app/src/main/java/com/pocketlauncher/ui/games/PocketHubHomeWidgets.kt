@@ -700,6 +700,122 @@ private fun AchievementsWidgetContent(
                 )
         )
 
+        val displayUser = userSummary?.username?.takeIf { it.isNotBlank() }
+            ?: raUsername?.takeIf { it.isNotBlank() }
+            ?: stringResource(R.string.pocket_hub_widget_achievements_title)
+        val avatarUrl = userSummary?.userPicUrl?.takeIf { it.isNotBlank() }
+            ?: raUsername?.takeIf { it.isNotBlank() }?.let {
+                com.pocketlauncher.data.games.RetroAchievementsUrls.userPicUrl(it)
+            }
+
+        if (rowSpan == 1) {
+            // Compact 1-row layout: profile avatar + achievements badge strip only (no games row)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.45f),
+                        border = BorderStroke(1.5.dp, colors.primary),
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        if (!avatarUrl.isNullOrBlank()) {
+                            RemoteOrLocalImage(
+                                uriString = avatarUrl,
+                                contentDescription = displayUser,
+                                maxDimension = 128,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (totalPoints > 0) {
+                        Text(
+                            text = stringResource(R.string.pocket_hub_widget_pts_tiny, totalPoints),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (globalRecentAchievements.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(globalRecentAchievements, key = { "ach1r_${it.id}_${it.gameId}" }) { ach ->
+                            Box(contentAlignment = Alignment.BottomEnd) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.Black.copy(alpha = 0.45f),
+                                    border = BorderStroke(
+                                        width = if (ach.hardcore) 1.5.dp else 1.dp,
+                                        color = if (ach.hardcore) colors.primary else Color.White.copy(alpha = 0.24f)
+                                    ),
+                                    modifier = Modifier.size(42.dp)
+                                ) {
+                                    RemoteOrLocalImage(
+                                        uriString = ach.badgeUrl,
+                                        contentDescription = ach.title,
+                                        maxDimension = 128,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                if (ach.points > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color.Black.copy(alpha = 0.80f))
+                                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = "+${ach.points}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colors.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = displayUser,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            return@Box
+        }
+
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -707,13 +823,6 @@ private fun AchievementsWidgetContent(
                 .padding(vertical = 10.dp)
         ) {
             // Profile Header: RA User Avatar + Username + Global Points & Trophy stats
-            val displayUser = userSummary?.username?.takeIf { it.isNotBlank() }
-                ?: raUsername?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.pocket_hub_widget_achievements_title)
-            val avatarUrl = userSummary?.userPicUrl?.takeIf { it.isNotBlank() }
-                ?: raUsername?.takeIf { it.isNotBlank() }?.let {
-                    "https://media.retroachievements.org/UserPic/${java.net.URLEncoder.encode(it, "UTF-8")}.png"
-                }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
