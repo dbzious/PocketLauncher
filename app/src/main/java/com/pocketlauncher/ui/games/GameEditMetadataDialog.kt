@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pocketlauncher.R
+import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.data.games.GameEntry
 import com.pocketlauncher.data.games.GameHubStorage
 import com.pocketlauncher.data.games.GameLibraryRepository
@@ -94,6 +95,8 @@ internal fun GameEditMetadataDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
+    val prefs by LauncherSettings.prefs.collectAsState()
+    val preferMetadataByDefault = prefs.gameHubPreferMetadataTitles
     val libraryState by GameLibraryRepository.state.collectAsState()
     val raSummaries by RetroAchievementsService.summariesByGameId.collectAsState()
     val liveGame = libraryState.games.firstOrNull { it.id == game.id } ?: game
@@ -170,13 +173,14 @@ internal fun GameEditMetadataDialog(
             }
             GameArtCache.clear()
             GameLibraryRepository.setCompanionVideoUri(null)
-            val fallbackTitle = if (liveGame.systemId == com.pocketlauncher.data.games.GameSystem.ANDROID.id) {
-                liveGame.title
-            } else if (liveGame.useFileNameAsTitle) {
-                GameLibraryUtils.romBaseName(liveGame.fileName)
-            } else {
-                GameLibraryUtils.cleanRomTitle(liveGame.fileName)
-            }
+            val fallbackTitle = GameLibraryUtils.resolveEffectiveTitle(
+                systemId = liveGame.systemId,
+                rawTitle = liveGame.title,
+                fileName = liveGame.fileName,
+                scrapedTitle = null,
+                useFileNameOverride = liveGame.useFileNameAsTitle,
+                preferMetadataByDefault = preferMetadataByDefault
+            )
             applyEdit { g ->
                 g.copy(
                     cleanTitle = fallbackTitle,
@@ -251,19 +255,29 @@ internal fun GameEditMetadataDialog(
         if (rows.isNotEmpty()) listState.animateScrollToItem(safeFocus)
     }
 
+    val titleModeOrder = remember { listOf<Boolean?>(null, false, true) }
+
+    fun setTitleModeOverride(override: Boolean?) {
+        val nextTitle = GameLibraryUtils.resolveEffectiveTitle(
+            systemId = liveGame.systemId,
+            rawTitle = liveGame.title,
+            fileName = liveGame.fileName,
+            scrapedTitle = liveGame.scrapedTitle,
+            useFileNameOverride = override,
+            preferMetadataByDefault = preferMetadataByDefault
+        )
+        applyEdit { it.copy(useFileNameAsTitle = override, cleanTitle = nextTitle) }
+    }
+
+    fun stepTitleMode(delta: Int) {
+        val curIdx = titleModeOrder.indexOf(liveGame.useFileNameAsTitle).coerceAtLeast(0)
+        val nextIdx = (curIdx + delta + titleModeOrder.size) % titleModeOrder.size
+        setTitleModeOverride(titleModeOrder[nextIdx])
+    }
+
     fun activateRow(row: EditMetaRow) {
         when (row) {
-            EditMetaRow.TitleMode -> {
-                val nextUseFile = !liveGame.useFileNameAsTitle
-                val nextTitle = if (liveGame.systemId == com.pocketlauncher.data.games.GameSystem.ANDROID.id) {
-                    if (nextUseFile) liveGame.title else (liveGame.scrapedTitle ?: liveGame.title)
-                } else if (nextUseFile) {
-                    GameLibraryUtils.romBaseName(liveGame.fileName)
-                } else {
-                    liveGame.scrapedTitle ?: GameLibraryUtils.cleanRomTitle(liveGame.fileName)
-                }
-                applyEdit { it.copy(useFileNameAsTitle = nextUseFile, cleanTitle = nextTitle) }
-            }
+            EditMetaRow.TitleMode -> stepTitleMode(1)
             EditMetaRow.Rating -> adjustRating(0.5f)
             EditMetaRow.Favorite -> applyEdit { it.copy(isFavorite = !it.isFavorite) }
             EditMetaRow.Beaten -> applyEdit { it.copy(manualBeaten = !isBeatenNow) }
@@ -314,11 +328,19 @@ internal fun GameEditMetadataDialog(
                 true
             }
             GamepadAction.DPAD_LEFT -> {
-                if (rows.getOrNull(safeFocus) == EditMetaRow.Rating) adjustRating(-0.5f)
+                when (rows.getOrNull(safeFocus)) {
+                    EditMetaRow.TitleMode -> stepTitleMode(-1)
+                    EditMetaRow.Rating -> adjustRating(-0.5f)
+                    else -> Unit
+                }
                 true
             }
             GamepadAction.DPAD_RIGHT -> {
-                if (rows.getOrNull(safeFocus) == EditMetaRow.Rating) adjustRating(0.5f)
+                when (rows.getOrNull(safeFocus)) {
+                    EditMetaRow.TitleMode -> stepTitleMode(1)
+                    EditMetaRow.Rating -> adjustRating(0.5f)
+                    else -> Unit
+                }
                 true
             }
             GamepadAction.ACTIVATE_PRIMARY -> {
@@ -370,44 +392,83 @@ internal fun GameEditMetadataDialog(
 
                     when (row) {
                         EditMetaRow.TitleMode -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            val previewTitle = liveGame.resolvedCleanTitle(preferMetadataByDefault)
+                            val options = listOf(
+                                Triple<Boolean?, Int, String?>(
+                                    null,
+                                    R.string.pocket_hub_edit_meta_title_default,
+                                    null
+                                ),
+                                Triple(false, R.string.pocket_hub_edit_meta_title_metadata, null),
+                                Triple(true, R.string.pocket_hub_edit_meta_title_file, null)
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(rowBg)
-                                    .clickable { focusedIdx = idx; activateRow(row) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .clickable { focusedIdx = idx; stepTitleMode(1) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                Icon(Icons.Rounded.Title, contentDescription = null, tint = rowFg, modifier = Modifier.size(20.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.pocket_hub_edit_meta_use_filename),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = rowFg,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = if (liveGame.systemId == com.pocketlauncher.data.games.GameSystem.ANDROID.id) {
-                                            if (liveGame.useFileNameAsTitle) liveGame.title else (liveGame.scrapedTitle ?: liveGame.title)
-                                        } else if (liveGame.useFileNameAsTitle) {
-                                            GameLibraryUtils.romBaseName(liveGame.fileName)
-                                        } else {
-                                            liveGame.scrapedTitle ?: GameLibraryUtils.cleanRomTitle(liveGame.fileName)
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = subFg,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.Title, contentDescription = null, tint = rowFg, modifier = Modifier.size(20.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.pocket_hub_edit_meta_title_source),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = rowFg,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = previewTitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = subFg,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                                Switch(
-                                    checked = liveGame.useFileNameAsTitle,
-                                    onCheckedChange = { focusedIdx = idx; activateRow(row) }
-                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    options.forEach { (overrideValue, labelRes, _) ->
+                                        val selected = liveGame.useFileNameAsTitle == overrideValue
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                                            border = if (selected) BorderStroke(1.2.dp, colors.primary) else null,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    focusedIdx = idx
+                                                    setTitleModeOverride(overrideValue)
+                                                }
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(labelRes),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 

@@ -36,7 +36,8 @@ object GameLibraryRepository {
     private const val COLLECTIONS_FILE_NAME = "game_hub_collections.json"
     private const val SMART_COLLECTIONS_FILE_NAME = "game_hub_smart_collections.json"
     private const val HIDDEN_FILE_NAME = "game_hub_hidden.json"
-    private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
+    private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif")
+    private val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mkv")
     private const val MIN_SESSION_SECONDS = 5L
     private const val MAX_SESSION_SECONDS = 12L * 3600L
 
@@ -481,6 +482,8 @@ object GameLibraryRepository {
     private val secondaryHubSettingsBlurFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
     private val primaryHubModalDimFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
     private val secondaryHubModalDimFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val primarySearchBackdropBlurFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private val secondarySearchBackdropBlurFrac = androidx.compose.runtime.mutableFloatStateOf(0f)
 
     fun hubSettingsBlurFractionState(screenKey: String): androidx.compose.runtime.MutableFloatState =
         if (screenKey == "secondary") secondaryHubSettingsBlurFrac else primaryHubSettingsBlurFrac
@@ -488,6 +491,15 @@ object GameLibraryRepository {
     fun setHubSettingsBlurFraction(screenKey: String, fraction: Float) {
         val clamped = fraction.coerceIn(0f, 1f)
         val state = hubSettingsBlurFractionState(screenKey)
+        if (state.floatValue != clamped) state.floatValue = clamped
+    }
+
+    fun searchBackdropBlurFractionState(screenKey: String): androidx.compose.runtime.MutableFloatState =
+        if (screenKey == "secondary") secondarySearchBackdropBlurFrac else primarySearchBackdropBlurFrac
+
+    fun setSearchBackdropBlurFraction(screenKey: String, fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
+        val state = searchBackdropBlurFractionState(screenKey)
         if (state.floatValue != clamped) state.floatValue = clamped
     }
 
@@ -594,17 +606,21 @@ object GameLibraryRepository {
                             customEmulatorPackage = obj.optString("customEmulatorPackage").takeIf { it.isNotBlank() },
                             androidComponentName = obj.optString("androidComponentName").takeIf { it.isNotBlank() },
                             scrapedTitle = obj.optString("scrapedTitle").takeIf { it.isNotBlank() },
-                            useFileNameAsTitle = obj.optBoolean("useFileNameAsTitle", false),
+                            useFileNameAsTitle = if (obj.has("useFileNameAsTitle") && !obj.isNull("useFileNameAsTitle")) obj.optBoolean("useFileNameAsTitle") else null,
                             manualBeaten = if (obj.has("manualBeaten") && !obj.isNull("manualBeaten")) obj.optBoolean("manualBeaten") else null
                         )
                     )
                 }
             }
+            val preferMetadata = LauncherSettings.prefs.value.gameHubPreferMetadataTitles
             val customCats = LauncherSettings.prefs.value.customCategories
             val sanitizedList = list.filterNot { entry ->
                 entry.systemId == GameSystem.ANDROID.id &&
                     customCats[entry.fileName] != com.pocketlauncher.data.AppCategory.GAMES &&
                     (customCats[entry.fileName] != null || AppRepository.isKnownEmulator(entry.fileName, entry.title))
+            }.map { entry ->
+                val resolved = entry.resolvedCleanTitle(preferMetadata)
+                if (resolved != entry.cleanTitle) entry.copy(cleanTitle = resolved) else entry
             }
             _state.value = GameLibraryState(games = sanitizedList, isScanning = false, lastScanMs = lastScan)
             ActivityLogRepository.recordDiscoveredGames(context, sanitizedList.map { it.id })
@@ -647,7 +663,7 @@ object GameLibraryRepository {
                     put("customEmulatorPackage", g.customEmulatorPackage ?: "")
                     put("androidComponentName", g.androidComponentName ?: "")
                     if (!g.scrapedTitle.isNullOrBlank()) put("scrapedTitle", g.scrapedTitle)
-                    if (g.useFileNameAsTitle) put("useFileNameAsTitle", true)
+                    if (g.useFileNameAsTitle != null) put("useFileNameAsTitle", g.useFileNameAsTitle)
                     if (g.manualBeaten != null) put("manualBeaten", g.manualBeaten)
                 })
             }
@@ -676,8 +692,23 @@ object GameLibraryRepository {
         }
     }
 
+    private val pendingRescan = AtomicBoolean(false)
+
+    /**
+     * Launches a rescan on the repository's long-lived IO scope so leaving Settings or a picker
+     * screen never cancels an in-progress ROM/ES-DE media scan.
+     */
+    fun launchRescan(context: Context) {
+        val appCtx = context.applicationContext
+        ioScope.launch { rescan(appCtx) }
+    }
+
     suspend fun rescan(context: Context) {
-        if (!scanningFlag.compareAndSet(false, true)) return
+        val appCtx = context.applicationContext
+        if (!scanningFlag.compareAndSet(false, true)) {
+            pendingRescan.set(true)
+            return
+        }
         try {
         val existingById = _state.value.games.associateBy { it.id }
         _state.update {
@@ -696,12 +727,12 @@ object GameLibraryRepository {
             val customDataUri = prefs.gameHubDataTreeUri
 
             val romGames = if (romsUri != null) {
-                scanRomsTree(context, romsUri, mediaUri, customDataUri, prefs.gameHubCustomFolders)
+                scanRomsTree(appCtx, romsUri, mediaUri, customDataUri, prefs.gameHubCustomFolders)
             } else {
                 emptyList()
             }
             _state.update { it.copy(scanCurrentSystem = GameSystem.ANDROID.displayName) }
-            val androidGames = scanAndroidGames(context)
+            val androidGames = scanAndroidGames(appCtx)
             if (androidGames.isNotEmpty()) {
                 _state.update {
                     it.copy(
@@ -710,21 +741,25 @@ object GameLibraryRepository {
                     )
                 }
             }
+            val preferMetadata = prefs.gameHubPreferMetadataTitles
             (romGames + androidGames)
                 .map { entry ->
                     val prev = existingById[entry.id]
                     if (prev != null) {
-                        val keepUseFile = prev.useFileNameAsTitle || entry.useFileNameAsTitle
+                        val mergedUseFile = entry.useFileNameAsTitle ?: prev.useFileNameAsTitle
                         val mergedScraped = entry.scrapedTitle ?: prev.scrapedTitle
-                        val resolvedClean = if (keepUseFile) {
-                            GameLibraryUtils.romBaseName(entry.fileName)
-                        } else {
-                            mergedScraped ?: entry.cleanTitle
-                        }
+                        val resolvedClean = GameLibraryUtils.resolveEffectiveTitle(
+                            systemId = entry.systemId,
+                            rawTitle = entry.title,
+                            fileName = entry.fileName,
+                            scrapedTitle = mergedScraped,
+                            useFileNameOverride = mergedUseFile,
+                            preferMetadataByDefault = preferMetadata
+                        )
                         entry.copy(
                             cleanTitle = resolvedClean,
                             scrapedTitle = mergedScraped,
-                            useFileNameAsTitle = keepUseFile,
+                            useFileNameAsTitle = mergedUseFile,
                             manualBeaten = entry.manualBeaten ?: prev.manualBeaten,
                             isFavorite = prev.isFavorite || entry.isFavorite,
                             lastPlayedMs = maxOf(prev.lastPlayedMs, entry.lastPlayedMs),
@@ -760,12 +795,15 @@ object GameLibraryRepository {
         _selectedGame.value?.let { currentSel ->
             _selectedGame.value = scanned.firstOrNull { it.id == currentSel.id }
         }
-        ActivityLogRepository.loadIfNeeded(context)
-        ActivityLogRepository.recordDiscoveredGames(context, scanned.map { it.id }, now)
-        scheduleSaveCache(context)
+        ActivityLogRepository.loadIfNeeded(appCtx)
+        ActivityLogRepository.recordDiscoveredGames(appCtx, scanned.map { it.id }, now)
+        scheduleSaveCache(appCtx)
         } finally {
             scanningFlag.set(false)
             _state.update { if (it.isScanning) it.copy(isScanning = false, scanCurrentSystem = null) else it }
+            if (pendingRescan.compareAndSet(true, false)) {
+                ioScope.launch { rescan(appCtx) }
+            }
         }
     }
 
@@ -777,6 +815,32 @@ object GameLibraryRepository {
             _selectedGame.value = updatedEntry
         }
         scheduleSaveCache(context)
+    }
+
+    /**
+     * Immediately recomputes [GameEntry.cleanTitle] for every cached game when the user toggles
+     * the global default between metadata titles and ROM/file names.
+     */
+    fun recomputeGameTitles(context: Context, preferMetadataTitles: Boolean) {
+        val currentGames = _state.value.games
+        if (currentGames.isEmpty()) return
+        var changed = false
+        val updated = currentGames.map { g ->
+            val resolved = g.resolvedCleanTitle(preferMetadataTitles)
+            if (resolved != g.cleanTitle) {
+                changed = true
+                g.copy(cleanTitle = resolved)
+            } else g
+        }.sortedBy { it.cleanTitle.lowercase(Locale.ROOT) }
+        if (!changed) return
+        _state.update { it.copy(games = updated) }
+        _selectedGame.value?.let { sel ->
+            _selectedGame.value = updated.firstOrNull { it.id == sel.id } ?: sel
+        }
+        _activeSessionGame.value?.let { active ->
+            _activeSessionGame.value = updated.firstOrNull { it.id == active.id } ?: active
+        }
+        scheduleSaveCache(context.applicationContext)
     }
 
     /**
@@ -1118,7 +1182,7 @@ object GameLibraryRepository {
         _state.value.games.forEach { g ->
             val hasUserState = g.isFavorite || g.playTimeSeconds > 0L || g.playCount > 0 ||
                 g.lastPlayedMs > 0L || g.manualBeaten != null || !g.customEmulatorPackage.isNullOrBlank() ||
-                g.useFileNameAsTitle || !g.scrapedTitle.isNullOrBlank()
+                g.useFileNameAsTitle != null || !g.scrapedTitle.isNullOrBlank()
             if (!hasUserState) return@forEach
             statsArr.put(JSONObject().apply {
                 put("systemId", g.systemId)
@@ -1129,7 +1193,7 @@ object GameLibraryRepository {
                 put("lastPlayedMs", g.lastPlayedMs)
                 g.manualBeaten?.let { put("manualBeaten", it) }
                 g.customEmulatorPackage?.let { put("customEmulatorPackage", it) }
-                if (g.useFileNameAsTitle) put("useFileNameAsTitle", true)
+                g.useFileNameAsTitle?.let { put("useFileNameAsTitle", it) }
                 g.scrapedTitle?.let { put("scrapedTitle", it) }
                 g.description?.let { put("description", it) }
                 g.developer?.let { put("developer", it) }
@@ -1191,23 +1255,37 @@ object GameLibraryRepository {
                     isFavorite = obj.optBoolean("isFavorite", false),
                     playCount = obj.optInt("playCount", 0),
                     lastPlayedMs = obj.optLong("lastPlayedMs", 0L),
-                    useFileNameAsTitle = obj.optBoolean("useFileNameAsTitle", false),
+                    useFileNameAsTitle = if (obj.has("useFileNameAsTitle") && !obj.isNull("useFileNameAsTitle")) obj.optBoolean("useFileNameAsTitle") else null,
                     manualBeaten = if (obj.has("manualBeaten")) obj.optBoolean("manualBeaten") else null
                 )
                 metaBySystem.getOrPut(sysId) { mutableMapOf() }[baseKey] = meta
             }
             if (byKey.isNotEmpty() && _state.value.games.isNotEmpty()) {
+                val preferMetadata = LauncherSettings.prefs.value.gameHubPreferMetadataTitles
                 val updatedGames = _state.value.games.map { g ->
                     val obj = byKey["${g.systemId}::${g.fileName.lowercase(Locale.ROOT)}"] ?: return@map g
+                    val restoredUseFile = if (obj.has("useFileNameAsTitle") && !obj.isNull("useFileNameAsTitle")) {
+                        obj.optBoolean("useFileNameAsTitle")
+                    } else g.useFileNameAsTitle
+                    val restoredScraped = obj.optString("scrapedTitle").takeIf { it.isNotBlank() } ?: g.scrapedTitle
+                    val restoredClean = GameLibraryUtils.resolveEffectiveTitle(
+                        systemId = g.systemId,
+                        rawTitle = g.title,
+                        fileName = g.fileName,
+                        scrapedTitle = restoredScraped,
+                        useFileNameOverride = restoredUseFile,
+                        preferMetadataByDefault = preferMetadata
+                    )
                     g.copy(
+                        cleanTitle = restoredClean,
                         isFavorite = obj.optBoolean("isFavorite", g.isFavorite),
                         playTimeSeconds = maxOf(g.playTimeSeconds, obj.optLong("playTimeSeconds", 0L)),
                         playCount = maxOf(g.playCount, obj.optInt("playCount", 0)),
                         lastPlayedMs = maxOf(g.lastPlayedMs, obj.optLong("lastPlayedMs", 0L)),
                         manualBeaten = if (obj.has("manualBeaten")) obj.optBoolean("manualBeaten") else g.manualBeaten,
                         customEmulatorPackage = obj.optString("customEmulatorPackage").takeIf { it.isNotBlank() } ?: g.customEmulatorPackage,
-                        useFileNameAsTitle = obj.optBoolean("useFileNameAsTitle", g.useFileNameAsTitle),
-                        scrapedTitle = obj.optString("scrapedTitle").takeIf { it.isNotBlank() } ?: g.scrapedTitle,
+                        useFileNameAsTitle = restoredUseFile,
+                        scrapedTitle = restoredScraped,
                         description = obj.optString("description").takeIf { it.isNotBlank() } ?: g.description,
                         developer = obj.optString("developer").takeIf { it.isNotBlank() } ?: g.developer,
                         publisher = obj.optString("publisher").takeIf { it.isNotBlank() } ?: g.publisher,
@@ -1309,8 +1387,9 @@ object GameLibraryRepository {
         for ((dir, system) in matchedDirs) {
             _state.value = _state.value.copy(scanCurrentSystem = system.displayName)
             val beforeCount = collected.size
+            val cacheKey = "${system.id}|${dir.name.lowercase(Locale.ROOT)}"
 
-            val mediaIndex = mediaCache.getOrPut(system.id) {
+            val mediaIndex = mediaCache.getOrPut(cacheKey) {
                 val esDeMedia = if (mediaTreeUri != null && esDeMediaSystemDirs.isNotEmpty()) {
                     buildEsDeSystemMediaIndex(context, mediaTreeUri, esDeMediaSystemDirs, system, dir.name)
                 } else SystemMediaIndex()
@@ -1318,7 +1397,7 @@ object GameLibraryRepository {
                 esDeMedia.mergeWith(localMedia)
             }
 
-            val metadataMap = metadataCache.getOrPut(system.id) {
+            val metadataMap = metadataCache.getOrPut(cacheKey) {
                 val fromRomDirXml = readGamelistXmlInDir(context, romsTreeUri, dir.docId)
                 val fromEsDeXml = if (mediaTreeUri != null && esDeGamelistSystemDirs.isNotEmpty()) {
                     readEsDeGamelistXml(context, mediaTreeUri, esDeGamelistSystemDirs, system, dir.name)
@@ -1363,7 +1442,8 @@ object GameLibraryRepository {
         mediaIndex: SystemMediaIndex,
         metadataMap: Map<String, LocalGameMetadata>,
         out: MutableList<GameEntry>,
-        inheritedM3uRefs: Set<String> = emptySet()
+        inheritedM3uRefs: Set<String> = emptySet(),
+        parentSubdirName: String? = null
     ) {
         val children = queryChildren(context, romsTreeUri, dirDocId)
         val files = children.filter { !it.isDirectory && !GameLibraryUtils.isHiddenOrBiosPath(it.name) }
@@ -1385,11 +1465,18 @@ object GameLibraryRepository {
 
         for (rom in romFiles) {
             val base = GameLibraryUtils.romBaseName(rom.name)
-            val baseKey = base.lowercase(Locale.ROOT)
-            val meta = metadataMap[baseKey]
-            val useFileTitle = meta?.useFileNameAsTitle == true
+            val mediaKeys = GameLibraryUtils.mediaKeyCandidatesForRom(rom.name, parentSubdirName)
+            val meta = mediaKeys.firstNotNullOfOrNull { metadataMap[it] }
+            val useFileTitle = meta?.useFileNameAsTitle
             val scrapedName = meta?.name?.takeIf { it.isNotBlank() }
-            val clean = if (useFileTitle) base else (scrapedName ?: GameLibraryUtils.cleanRomTitle(rom.name))
+            val clean = GameLibraryUtils.resolveEffectiveTitle(
+                systemId = system.id,
+                rawTitle = base,
+                fileName = rom.name,
+                scrapedTitle = scrapedName,
+                useFileNameOverride = useFileTitle,
+                preferMetadataByDefault = LauncherSettings.prefs.value.gameHubPreferMetadataTitles
+            )
             out.add(
                 GameEntry(
                     id = "rom:${system.id}:${rom.docId}",
@@ -1398,15 +1485,15 @@ object GameLibraryRepository {
                     systemId = system.id,
                     romUri = rom.uri.toString(),
                     fileName = rom.name,
-                    coverUri = mediaIndex.covers[baseKey],
-                    screenshotUri = mediaIndex.screenshots[baseKey],
-                    marqueeUri = mediaIndex.marquees[baseKey],
-                    fanartUri = mediaIndex.fanart[baseKey],
-                    titlescreenUri = mediaIndex.titlescreens[baseKey],
-                    physicalMediaUri = mediaIndex.physicalMedia[baseKey],
-                    box3dUri = mediaIndex.boxes3d[baseKey],
-                    miximageUri = mediaIndex.miximages[baseKey],
-                    videoUri = mediaIndex.videos[baseKey],
+                    coverUri = GameLibraryUtils.resolveMediaUri(mediaIndex.covers, mediaKeys),
+                    screenshotUri = GameLibraryUtils.resolveMediaUri(mediaIndex.screenshots, mediaKeys),
+                    marqueeUri = GameLibraryUtils.resolveMediaUri(mediaIndex.marquees, mediaKeys),
+                    fanartUri = GameLibraryUtils.resolveMediaUri(mediaIndex.fanart, mediaKeys),
+                    titlescreenUri = GameLibraryUtils.resolveMediaUri(mediaIndex.titlescreens, mediaKeys),
+                    physicalMediaUri = GameLibraryUtils.resolveMediaUri(mediaIndex.physicalMedia, mediaKeys),
+                    box3dUri = GameLibraryUtils.resolveMediaUri(mediaIndex.boxes3d, mediaKeys),
+                    miximageUri = GameLibraryUtils.resolveMediaUri(mediaIndex.miximages, mediaKeys),
+                    videoUri = GameLibraryUtils.resolveMediaUri(mediaIndex.videos, mediaKeys),
                     description = meta?.description,
                     developer = meta?.developer,
                     publisher = meta?.publisher,
@@ -1425,7 +1512,7 @@ object GameLibraryRepository {
         }
 
         for (subDir in children.filter { it.isDirectory && !GameLibraryUtils.isHiddenOrBiosPath(it.name) }) {
-            collectRomsInDir(context, romsTreeUri, subDir.docId, system, mediaIndex, metadataMap, out, m3uRefs)
+            collectRomsInDir(context, romsTreeUri, subDir.docId, system, mediaIndex, metadataMap, out, m3uRefs, subDir.name)
         }
     }
 
@@ -1446,10 +1533,17 @@ object GameLibraryRepository {
 
     private fun resolveEsDeGamelistsRootDocId(context: Context, mediaTreeUri: Uri): String? {
         val rootDocId = DocumentsContract.getTreeDocumentId(mediaTreeUri)
-        val children = queryChildren(context, mediaTreeUri, rootDocId)
-        return children.firstOrNull {
-            it.isDirectory && it.name.equals("gamelists", ignoreCase = true)
-        }?.docId
+        val children = queryChildren(context, mediaTreeUri, rootDocId).filter { it.isDirectory }
+        children.firstOrNull { it.name.equals("gamelists", ignoreCase = true) }?.let { return it.docId }
+        val nestedEsDe = children.firstOrNull {
+            it.name.equals("ES-DE", ignoreCase = true) || it.name.equals("es_de", ignoreCase = true)
+        }
+        if (nestedEsDe != null) {
+            queryChildren(context, mediaTreeUri, nestedEsDe.docId)
+                .firstOrNull { it.isDirectory && it.name.equals("gamelists", ignoreCase = true) }
+                ?.let { return it.docId }
+        }
+        return null
     }
 
     private fun readEsDeGamelistXml(
@@ -1459,20 +1553,64 @@ object GameLibraryRepository {
         system: GameSystem,
         romFolderName: String
     ): Map<String, LocalGameMetadata> {
-        val matched = sysDirs.firstOrNull { it.name.equals(system.esDeFolderName, ignoreCase = true) }
-            ?: sysDirs.firstOrNull { it.name.equals(romFolderName, ignoreCase = true) }
-            ?: sysDirs.firstOrNull { GameLibraryUtils.normalizeFolderToken(it.name) in system.folderAliases }
-            ?: return emptyMap()
-        return readGamelistXmlInDir(context, mediaTreeUri, matched.docId)
+        val orderedNames = GameLibraryUtils.matchingEsDeSystemDirsOrdered(
+            availableDirNames = sysDirs.map { it.name },
+            system = system,
+            romFolderName = romFolderName
+        )
+        if (orderedNames.isEmpty()) return emptyMap()
+        val byName = sysDirs.associateBy { it.name }
+        val merged = LinkedHashMap<String, LocalGameMetadata>()
+        for (name in orderedNames) {
+            val dir = byName[name] ?: continue
+            merged.putAll(readGamelistXmlInDir(context, mediaTreeUri, dir.docId))
+        }
+        return merged
     }
 
     private fun resolveEsDeMediaRootDocId(context: Context, mediaTreeUri: Uri): String {
         val rootDocId = DocumentsContract.getTreeDocumentId(mediaTreeUri)
-        val children = queryChildren(context, mediaTreeUri, rootDocId)
-        val downloadedMedia = children.firstOrNull {
-            it.isDirectory && it.name.equals("downloaded_media", ignoreCase = true)
+        val children = queryChildren(context, mediaTreeUri, rootDocId).filter { it.isDirectory }
+        children.firstOrNull { it.name.equals("downloaded_media", ignoreCase = true) }?.let { return it.docId }
+        children.firstOrNull { it.name.equals("media", ignoreCase = true) }?.let { return it.docId }
+        val nestedEsDe = children.firstOrNull {
+            it.name.equals("ES-DE", ignoreCase = true) || it.name.equals("es_de", ignoreCase = true)
         }
-        return downloadedMedia?.docId ?: rootDocId
+        if (nestedEsDe != null) {
+            val nestedChildren = queryChildren(context, mediaTreeUri, nestedEsDe.docId).filter { it.isDirectory }
+            nestedChildren.firstOrNull { it.name.equals("downloaded_media", ignoreCase = true) }?.let { return it.docId }
+            nestedChildren.firstOrNull { it.name.equals("media", ignoreCase = true) }?.let { return it.docId }
+        }
+        return rootDocId
+    }
+
+    private fun collectSafMediaRecursive(
+        context: Context,
+        treeUri: Uri,
+        dirDocId: String,
+        extensions: Set<String>,
+        out: MutableMap<String, String>,
+        depth: Int = 0
+    ) {
+        if (depth > 4) return
+        val children = queryChildren(context, treeUri, dirDocId)
+        for (child in children) {
+            if (child.isDirectory) {
+                if (!child.name.startsWith(".")) {
+                    collectSafMediaRecursive(context, treeUri, child.docId, extensions, out, depth + 1)
+                }
+            } else if (GameLibraryUtils.fileExtension(child.name) in extensions) {
+                val uriStr = child.uri.toString()
+                val keys = GameLibraryUtils.mediaKeysForMediaFile(child.name)
+                if (keys.isNotEmpty()) {
+                    // Exact filename stem always wins; derived fallback keys fill only if absent
+                    out[keys.first()] = uriStr
+                    for (i in 1 until keys.size) {
+                        out.putIfAbsent(keys[i], uriStr)
+                    }
+                }
+            }
+        }
     }
 
     private fun buildEsDeSystemMediaIndex(
@@ -1482,28 +1620,44 @@ object GameLibraryRepository {
         system: GameSystem,
         romFolderName: String
     ): SystemMediaIndex {
-        val matchedSystemDir = systemDirs.firstOrNull { it.name.equals(system.esDeFolderName, ignoreCase = true) }
-            ?: systemDirs.firstOrNull { it.name.equals(romFolderName, ignoreCase = true) }
-            ?: systemDirs.firstOrNull { GameLibraryUtils.normalizeFolderToken(it.name) in system.folderAliases }
-            ?: return SystemMediaIndex()
-
-        val mediaTypeDirs = queryChildren(context, mediaTreeUri, matchedSystemDir.docId).filter { it.isDirectory }
-        fun readType(folderName: String): Map<String, String> {
-            val dir = mediaTypeDirs.firstOrNull { it.name.equals(folderName, ignoreCase = true) } ?: return emptyMap()
-            return queryChildren(context, mediaTreeUri, dir.docId)
-                .filter { !it.isDirectory && GameLibraryUtils.fileExtension(it.name) in IMAGE_EXTENSIONS }
-                .associate { GameLibraryUtils.romBaseName(it.name).lowercase(Locale.ROOT) to it.uri.toString() }
-        }
-        return SystemMediaIndex(
-            covers = readType("covers"),
-            screenshots = readType("screenshots"),
-            marquees = readType("marquees"),
-            fanart = readType("fanart"),
-            titlescreens = readType("titlescreens"),
-            physicalMedia = readType("physicalmedia"),
-            boxes3d = readType("3dboxes"),
-            miximages = readType("miximages")
+        val orderedNames = GameLibraryUtils.matchingEsDeSystemDirsOrdered(
+            availableDirNames = systemDirs.map { it.name },
+            system = system,
+            romFolderName = romFolderName
         )
+        if (orderedNames.isEmpty()) return SystemMediaIndex()
+        val byName = systemDirs.associateBy { it.name }
+
+        var combined = SystemMediaIndex()
+        for (dirName in orderedNames) {
+            val matchedSystemDir = byName[dirName] ?: continue
+            val mediaTypeDirs = queryChildren(context, mediaTreeUri, matchedSystemDir.docId).filter { it.isDirectory }
+            if (mediaTypeDirs.isEmpty()) continue
+
+            fun readTypes(folderNames: List<String>, extensions: Set<String> = IMAGE_EXTENSIONS): Map<String, String> {
+                val map = LinkedHashMap<String, String>()
+                // Scan fallback names first so canonical ES-DE folder name takes precedence on collisions
+                for (folderName in folderNames.asReversed()) {
+                    val dir = mediaTypeDirs.firstOrNull { it.name.equals(folderName, ignoreCase = true) } ?: continue
+                    collectSafMediaRecursive(context, mediaTreeUri, dir.docId, extensions, map)
+                }
+                return map
+            }
+
+            val indexForDir = SystemMediaIndex(
+                covers = readTypes(listOf("covers", "boxart", "box2dfront", "boxfront", "images")),
+                screenshots = readTypes(listOf("screenshots", "snaps", "snap")),
+                marquees = readTypes(listOf("marquees", "wheel", "wheels", "logos", "clearlogos")),
+                fanart = readTypes(listOf("fanart", "backdrops", "backgrounds")),
+                titlescreens = readTypes(listOf("titlescreens", "titles")),
+                physicalMedia = readTypes(listOf("physicalmedia", "cartridges", "discs")),
+                boxes3d = readTypes(listOf("3dboxes", "box3d")),
+                miximages = readTypes(listOf("miximages", "mix")),
+                videos = readTypes(listOf("videos", "video"), VIDEO_EXTENSIONS)
+            )
+            combined = combined.mergeWith(indexForDir)
+        }
+        return combined
     }
 
     fun refreshAndroidGamesFromAppCategories(context: Context) {
@@ -1550,9 +1704,16 @@ object GameLibraryRepository {
             if (!isGame) return@mapNotNull null
             val baseKey = app.packageName.lowercase(Locale.ROOT)
             val meta = metadataMap[baseKey]
-            val useFileTitle = meta?.useFileNameAsTitle == true
+            val useFileTitle = meta?.useFileNameAsTitle
             val scrapedName = meta?.name?.takeIf { it.isNotBlank() }
-            val clean = if (useFileTitle) app.label else (scrapedName ?: app.label)
+            val clean = GameLibraryUtils.resolveEffectiveTitle(
+                systemId = GameSystem.ANDROID.id,
+                rawTitle = app.label,
+                fileName = app.packageName,
+                scrapedTitle = scrapedName,
+                useFileNameOverride = useFileTitle,
+                preferMetadataByDefault = LauncherSettings.prefs.value.gameHubPreferMetadataTitles
+            )
             GameEntry(
                 id = "android:${app.componentKey}",
                 title = app.label,

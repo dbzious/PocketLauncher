@@ -62,9 +62,12 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_SYSTEM_VIEW_MODE = "game_hub_system_view_mode"
     private const val KEY_GAME_HUB_GAMES_VIEW_MODE = "game_hub_games_view_mode"
     private const val KEY_GAME_HUB_FAVORITES_FIRST = "game_hub_favorites_first"
+    private const val KEY_GAME_HUB_PREFER_METADATA_TITLES = "game_hub_prefer_metadata_titles"
     private const val KEY_GAME_HUB_SLIDESHOW_ENABLED = "game_hub_slideshow_enabled"
     private const val KEY_GAME_HUB_SHOW_ANDROID_GAMES = "game_hub_show_android_games"
     private const val KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS = "game_hub_show_empty_systems"
+    private const val KEY_GAME_HUB_SHOW_ACTIVITY_LOG = "game_hub_show_activity_log"
+    private const val KEY_GAME_HUB_SHOW_SURPRISE_ME = "game_hub_show_surprise_me"
     private const val KEY_GAME_HUB_SCRAPER_REGION = "game_hub_scraper_region"
     private const val KEY_GAME_HUB_RA_PREFER_HARDCORE = "game_hub_ra_prefer_hardcore"
     private const val KEY_GAME_HUB_ESDE_THEME = "game_hub_esde_theme"
@@ -312,9 +315,12 @@ object LauncherSettings {
             gameHubSystemViewMode = sp.getString(KEY_GAME_HUB_SYSTEM_VIEW_MODE, "GRID") ?: "GRID",
             gameHubGamesViewMode = sp.getString(KEY_GAME_HUB_GAMES_VIEW_MODE, "LIST") ?: "LIST",
             gameHubFavoritesFirst = sp.getBoolean(KEY_GAME_HUB_FAVORITES_FIRST, true),
+            gameHubPreferMetadataTitles = sp.getBoolean(KEY_GAME_HUB_PREFER_METADATA_TITLES, true),
             gameHubSlideshowEnabled = sp.getBoolean(KEY_GAME_HUB_SLIDESHOW_ENABLED, true),
             gameHubShowAndroidGames = sp.getBoolean(KEY_GAME_HUB_SHOW_ANDROID_GAMES, true),
             gameHubShowEmptySystems = sp.getBoolean(KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS, false),
+            gameHubShowActivityLog = sp.getBoolean(KEY_GAME_HUB_SHOW_ACTIVITY_LOG, true),
+            gameHubShowSurpriseMe = sp.getBoolean(KEY_GAME_HUB_SHOW_SURPRISE_ME, true),
             gameHubScraperRegion = sp.getString(KEY_GAME_HUB_SCRAPER_REGION, "eu") ?: "eu",
             gameHubRaPreferHardcore = sp.getBoolean(KEY_GAME_HUB_RA_PREFER_HARDCORE, false),
             gameHubEsDeThemeName = sp.getString(KEY_GAME_HUB_ESDE_THEME, "builtin:monochrome")?.takeIf { it.isNotBlank() },
@@ -1103,6 +1109,13 @@ object LauncherSettings {
             .putBoolean(KEY_GAME_HUB_FAVORITES_FIRST, enabled).apply()
     }
 
+    fun setGameHubPreferMetadataTitles(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubPreferMetadataTitles = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_PREFER_METADATA_TITLES, enabled).apply()
+        com.pocketlauncher.data.games.GameLibraryRepository.recomputeGameTitles(context, enabled)
+    }
+
     fun setGameHubSlideshowEnabled(context: Context, enabled: Boolean) {
         _prefs.value = _prefs.value.copy(gameHubSlideshowEnabled = enabled)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
@@ -1119,6 +1132,18 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubShowEmptySystems = enabled)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS, enabled).apply()
+    }
+
+    fun setGameHubShowActivityLog(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowActivityLog = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_ACTIVITY_LOG, enabled).apply()
+    }
+
+    fun setGameHubShowSurpriseMe(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubShowSurpriseMe = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_SURPRISE_ME, enabled).apply()
     }
 
     fun setGameHubScraperRegion(context: Context, region: String) {

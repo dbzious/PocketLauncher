@@ -1,0 +1,620 @@
+package com.pocketlauncher.ui.games
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.pocketlauncher.R
+import com.pocketlauncher.data.games.GameHubStorage
+import com.pocketlauncher.data.games.PendingSingleScrapeReview
+import com.pocketlauncher.data.games.StagedScrapeMedia
+import com.pocketlauncher.input.GamepadAction
+import com.pocketlauncher.input.GamepadHint
+import com.pocketlauncher.ui.components.drawerSurfaceColor
+import com.pocketlauncher.ui.components.etchedGlass
+import java.util.Locale
+
+private data class ReviewMetaField(
+    val key: String,
+    val labelRes: Int,
+    val value: String,
+    val multiline: Boolean = false
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SingleScrapeReviewDialog(
+    review: PendingSingleScrapeReview,
+    bottomInset: Dp = 0.dp,
+    onConfirm: (keptMediaTypes: Set<String>, keptMetadataFields: Set<String>) -> Unit,
+    onCancelAll: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val mediaOrder = remember {
+        listOf(
+            GameHubStorage.MEDIA_COVERS to R.string.scrape_review_media_cover,
+            GameHubStorage.MEDIA_FANART to R.string.scrape_review_media_fanart,
+            GameHubStorage.MEDIA_SCREENSHOTS to R.string.scrape_review_media_screenshot,
+            GameHubStorage.MEDIA_MARQUEES to R.string.scrape_review_media_marquee,
+            GameHubStorage.MEDIA_PHYSICAL to R.string.scrape_review_media_physical,
+            GameHubStorage.MEDIA_VIDEOS to R.string.scrape_review_media_video
+        )
+    }
+    val stagedItems = remember(review) {
+        mediaOrder.mapNotNull { (type, labelRes) ->
+            review.stagedMedia[type]?.let { it to labelRes }
+        }
+    }
+    val metaFields = remember(review) {
+        val d = review.data
+        buildList {
+            d.title?.takeIf { it.isNotBlank() }?.let { add(ReviewMetaField("title", R.string.scrape_review_field_title, it)) }
+            d.releaseYear?.takeIf { it.isNotBlank() }?.let { add(ReviewMetaField("releaseYear", R.string.scrape_review_field_year, it)) }
+            d.genre?.takeIf { it.isNotBlank() }?.let { add(ReviewMetaField("genre", R.string.scrape_review_field_genre, it)) }
+            d.developer?.takeIf { it.isNotBlank() }?.let { add(ReviewMetaField("developer", R.string.scrape_review_field_developer, it)) }
+            d.publisher?.takeIf { it.isNotBlank() }?.let { add(ReviewMetaField("publisher", R.string.scrape_review_field_publisher, it)) }
+            d.players?.takeIf { it.isNotBlank() }?.let { add(ReviewMetaField("players", R.string.scrape_review_field_players, it)) }
+            d.rating?.let { add(ReviewMetaField("rating", R.string.scrape_review_field_rating, String.format(Locale.US, "%.1f / 5.0", it * 5f))) }
+            d.description?.takeIf { it.isNotBlank() }?.let { add(ReviewMetaField("description", R.string.scrape_review_field_description, it, multiline = true)) }
+        }
+    }
+
+    var keptMedia by remember(review) { mutableStateOf(stagedItems.map { it.first.mediaType }.toSet()) }
+    var keptMeta by remember(review) { mutableStateOf(metaFields.map { it.key }.toSet()) }
+
+    val anythingSelected = keptMedia.isNotEmpty() || keptMeta.isNotEmpty()
+
+    RegisterHubModalGamepad(
+        hints = remember {
+            listOf(
+                GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.scrape_review_confirm_save),
+                GamepadHint(GamepadAction.BACK, R.string.scrape_review_cancel_all)
+            )
+        },
+        dimAndBlurBackdrop = true
+    ) { action ->
+        when (action) {
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                if (anythingSelected) onConfirm(keptMedia, keptMeta)
+                true
+            }
+            GamepadAction.BACK -> {
+                onCancelAll()
+                true
+            }
+            else -> true
+        }
+    }
+
+    BackHandler(enabled = true) { onCancelAll() }
+
+    val sheetTint = drawerSurfaceColor(0.12f)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(56f)
+            .background(Color.Transparent)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp + bottomInset)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = sheetTint,
+            contentColor = colors.onSurface,
+            tonalElevation = 0.dp,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.14f)),
+            modifier = Modifier
+                .widthIn(max = 920.dp)
+                .fillMaxWidth(0.96f)
+                .fillMaxHeight(0.92f)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(etchedGlass())
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                // Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.primaryContainer,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDone,
+                                contentDescription = null,
+                                tint = colors.onPrimaryContainer,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.scrape_review_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${review.game.cleanTitle} · ${review.system.displayName}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onCancelAll) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.scrape_review_cancel_all),
+                            tint = colors.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Body: 2-column wide layout on landscape/wide screens, stacked on narrow screens
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val isWide = maxWidth >= 560.dp
+                    if (isWide) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            ReviewMediaPane(
+                                stagedItems = stagedItems,
+                                keptMedia = keptMedia,
+                                onToggleMedia = { type ->
+                                    keptMedia = if (type in keptMedia) keptMedia - type else keptMedia + type
+                                },
+                                modifier = Modifier.weight(0.54f).fillMaxHeight()
+                            )
+                            ReviewMetadataPane(
+                                fields = metaFields,
+                                keptMeta = keptMeta,
+                                onToggleField = { key ->
+                                    keptMeta = if (key in keptMeta) keptMeta - key else keptMeta + key
+                                },
+                                modifier = Modifier.weight(0.46f).fillMaxHeight()
+                            )
+                        }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            ReviewMediaPane(
+                                stagedItems = stagedItems,
+                                keptMedia = keptMedia,
+                                onToggleMedia = { type ->
+                                    keptMedia = if (type in keptMedia) keptMedia - type else keptMedia + type
+                                },
+                                scrollable = false,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            ReviewMetadataPane(
+                                fields = metaFields,
+                                keptMeta = keptMeta,
+                                onToggleField = { key ->
+                                    keptMeta = if (key in keptMeta) keptMeta - key else keptMeta + key
+                                },
+                                scrollable = false,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                // Footer actions
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.scrape_review_summary_fmt, keptMedia.size, keptMeta.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = onCancelAll) {
+                        Text(stringResource(R.string.scrape_review_cancel_all))
+                    }
+                    Button(
+                        onClick = { onConfirm(keptMedia, keptMeta) },
+                        enabled = anythingSelected
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.scrape_review_confirm_save))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewMediaPane(
+    stagedItems: List<Pair<StagedScrapeMedia, Int>>,
+    keptMedia: Set<String>,
+    onToggleMedia: (String) -> Unit,
+    scrollable: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Rounded.Image, contentDescription = null, tint = colors.primary, modifier = Modifier.size(17.dp))
+            Text(
+                text = stringResource(R.string.scrape_review_media_section),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (stagedItems.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surfaceContainerLow.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.scrape_review_empty_media),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            val content: @Composable () -> Unit = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    stagedItems.chunked(2).forEach { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            pair.forEach { (staged, labelRes) ->
+                                val kept = staged.mediaType in keptMedia
+                                ReviewMediaCard(
+                                    staged = staged,
+                                    label = stringResource(labelRes),
+                                    kept = kept,
+                                    onToggle = { onToggleMedia(staged.mediaType) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            if (scrollable) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) { content() }
+            } else {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewMediaCard(
+    staged: StagedScrapeMedia,
+    label: String,
+    kept: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    val isVideo = staged.mediaType == GameHubStorage.MEDIA_VIDEOS
+    val isCover = staged.mediaType == GameHubStorage.MEDIA_COVERS
+
+    Surface(
+        shape = shape,
+        color = colors.surfaceContainerLow.copy(alpha = if (kept) 0.85f else 0.42f),
+        border = BorderStroke(
+            width = if (kept) 1.25.dp else 1.dp,
+            color = if (kept) colors.primary.copy(alpha = 0.40f) else colors.error.copy(alpha = 0.35f)
+        ),
+        modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onToggle)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(if (isCover) 0.82f else 1.48f)
+                    .background(colors.surfaceContainerHighest.copy(alpha = 0.65f))
+            ) {
+                if (isVideo) {
+                    Icon(
+                        imageVector = Icons.Rounded.Movie,
+                        contentDescription = label,
+                        tint = colors.primary,
+                        modifier = Modifier.size(38.dp).alpha(if (kept) 1f else 0.35f)
+                    )
+                } else {
+                    RemoteOrLocalImage(
+                        uriString = staged.previewUri,
+                        contentDescription = label,
+                        maxDimension = 420,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp)
+                            .alpha(if (kept) 1f else 0.28f)
+                    )
+                }
+                if (!kept) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.errorContainer.copy(alpha = 0.92f)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.scrape_review_removed_tag),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onErrorContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (kept) colors.onSurface else colors.onSurfaceVariant,
+                    textDecoration = if (kept) TextDecoration.None else TextDecoration.LineThrough,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onToggle, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (kept) Icons.Rounded.DeleteOutline else Icons.Rounded.Restore,
+                        contentDescription = stringResource(
+                            if (kept) R.string.scrape_review_remove_item else R.string.scrape_review_restore_item
+                        ),
+                        tint = if (kept) colors.error else colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewMetadataPane(
+    fields: List<ReviewMetaField>,
+    keptMeta: Set<String>,
+    onToggleField: (String) -> Unit,
+    scrollable: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(Icons.Rounded.TextFields, contentDescription = null, tint = colors.primary, modifier = Modifier.size(17.dp))
+            Text(
+                text = stringResource(R.string.scrape_review_metadata_section),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (fields.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = colors.surfaceContainerLow.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.scrape_review_empty_metadata),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+        } else if (scrollable) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 6.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) {
+                items(fields, key = { it.key }) { field ->
+                    ReviewMetadataRow(
+                        field = field,
+                        kept = field.key in keptMeta,
+                        onToggle = { onToggleField(field.key) }
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                fields.forEach { field ->
+                    ReviewMetadataRow(
+                        field = field,
+                        kept = field.key in keptMeta,
+                        onToggle = { onToggleField(field.key) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewMetadataRow(
+    field: ReviewMetaField,
+    kept: Boolean,
+    onToggle: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        shape = shape,
+        color = colors.surfaceContainerLow.copy(alpha = if (kept) 0.85f else 0.42f),
+        border = BorderStroke(
+            1.dp,
+            if (kept) colors.outlineVariant.copy(alpha = 0.35f) else colors.error.copy(alpha = 0.30f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onToggle)
+    ) {
+        Row(
+            verticalAlignment = if (field.multiline) Alignment.Top else Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.weight(1f).alpha(if (kept) 1f else 0.48f)
+            ) {
+                Text(
+                    text = stringResource(field.labelRes),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary
+                )
+                Text(
+                    text = field.value,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurface,
+                    textDecoration = if (kept) TextDecoration.None else TextDecoration.LineThrough,
+                    maxLines = if (field.multiline) 6 else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onToggle, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = if (kept) Icons.Rounded.DeleteOutline else Icons.Rounded.Restore,
+                    contentDescription = stringResource(
+                        if (kept) R.string.scrape_review_remove_item else R.string.scrape_review_restore_item
+                    ),
+                    tint = if (kept) colors.error else colors.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
