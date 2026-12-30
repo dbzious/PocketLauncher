@@ -123,33 +123,53 @@ object UniversalSearchEngine {
         val normClean = TextNormalization.normalizeTitleKey(game.cleanTitle)
         val normRaw = TextNormalization.normalizeTitleKey(game.title)
         val normScraped = game.scrapedTitle?.let { TextNormalization.normalizeTitleKey(it) }.orEmpty()
-        val normSystem = GameSystem.fromId(game.systemId)?.displayName?.let { TextNormalization.normalizeTitleKey(it) }.orEmpty()
-        val normGenre = game.genre?.let { TextNormalization.normalizeTitleKey(it) }.orEmpty()
-        val combined = "$normClean $normRaw $normScraped $normSystem $normGenre"
+        val sys = GameSystem.fromId(game.systemId)
+        val systemExactTokens = buildSet {
+            if (sys != null) {
+                val normDisplay = TextNormalization.normalizeTitleKey(sys.displayName)
+                val normShort = TextNormalization.normalizeTitleKey(sys.shortCode)
+                if (normDisplay.isNotBlank()) {
+                    add(normDisplay)
+                    normDisplay.split(' ').filter { it.length >= 2 }.forEach(::add)
+                }
+                if (normShort.isNotBlank()) add(normShort)
+            }
+        }
 
-        if (!tokens.all { token -> combined.contains(token) }) return Int.MAX_VALUE
+        fun tokenMatchesTitle(token: String): Boolean =
+            normClean.contains(token) || normRaw.contains(token) || normScraped.contains(token)
+
+        val allMatchTitle = tokens.all(::tokenMatchesTitle)
+        if (!allMatchTitle) {
+            // Only allow system tokens as an exact system name/code filter (never a mid-word substring like "droid" in "android")
+            val anyMatchesTitle = tokens.any(::tokenMatchesTitle)
+            val allMatchTitleOrExactSystem = tokens.all { token ->
+                tokenMatchesTitle(token) || token in systemExactTokens
+            }
+            val exactSystemQuery = tokens.size == 1 && normQuery in systemExactTokens
+            if (!exactSystemQuery && !(tokens.size >= 2 && anyMatchesTitle && allMatchTitleOrExactSystem)) {
+                return Int.MAX_VALUE
+            }
+        }
 
         return when {
             normClean == normQuery || normScraped == normQuery -> 0
             normClean.startsWith(normQuery) || normScraped.startsWith(normQuery) -> 1
             tokens.all { token -> hasWordPrefix(normClean, token) || hasWordPrefix(normScraped, token) } -> 2
-            tokens.all { token -> normClean.contains(token) || normRaw.contains(token) || normScraped.contains(token) } -> 3
+            allMatchTitle -> 3
             else -> 4
         }
     }
 
     private fun scoreApp(app: AppInfo, normQuery: String, tokens: List<String>): Int {
         val normLabel = TextNormalization.normalizeTitleKey(app.label)
-        val normPkg = TextNormalization.normalizeTitleKey(app.packageName)
-        val combined = "$normLabel $normPkg"
-        if (!tokens.all { token -> combined.contains(token) }) return Int.MAX_VALUE
+        if (!tokens.all { token -> normLabel.contains(token) }) return Int.MAX_VALUE
 
         return when {
             normLabel == normQuery -> 0
             normLabel.startsWith(normQuery) -> 1
             tokens.all { token -> hasWordPrefix(normLabel, token) } -> 2
-            tokens.all { token -> normLabel.contains(token) } -> 3
-            else -> 4
+            else -> 3
         }
     }
 

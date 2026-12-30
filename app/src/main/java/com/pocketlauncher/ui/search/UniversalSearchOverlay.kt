@@ -16,6 +16,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,15 +24,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,7 +43,9 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shop
 import androidx.compose.material.icons.rounded.SportsEsports
@@ -49,6 +53,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,23 +70,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.pocketlauncher.R
@@ -90,12 +104,16 @@ import com.pocketlauncher.data.IconPackManager
 import com.pocketlauncher.data.IconShape
 import com.pocketlauncher.data.games.GameEntry
 import com.pocketlauncher.data.games.GameLibraryRepository
+import com.pocketlauncher.data.games.GameLibraryUtils
 import com.pocketlauncher.data.games.GameSystem
 import com.pocketlauncher.data.games.RetroAchievementsService
+import com.pocketlauncher.data.games.RetroAchievementsSummary
 import com.pocketlauncher.input.GamepadAction
 import com.pocketlauncher.input.GamepadButton
 import com.pocketlauncher.input.GamepadDispatcher
 import com.pocketlauncher.input.GamepadHint
+import com.pocketlauncher.ui.components.composeMaterialPolygonShape
+import com.pocketlauncher.ui.components.drawerSurfaceColor
 import com.pocketlauncher.ui.components.etchedGlass
 import com.pocketlauncher.ui.components.verticalFade
 import com.pocketlauncher.ui.games.GameSystemBadgeMini
@@ -107,11 +125,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private sealed class SearchListRow {
-    data class Header(val id: String, val icon: ImageVector, val title: String) : SearchListRow()
-    data class GameRow(val flatIndex: Int, val game: GameEntry) : SearchListRow()
-    data class AppRow(val flatIndex: Int, val app: AppInfo) : SearchListRow()
-    data class QuickActionsRow(val webFlatIndex: Int, val playFlatIndex: Int) : SearchListRow()
+private sealed class SpotlightRow {
+    data class Header(val id: String, val icon: ImageVector, val title: String) : SpotlightRow()
+    data class GameRow(val flatIndex: Int, val game: GameEntry) : SpotlightRow()
+    data class RecentAppsGridRow(val startFlatIndex: Int, val apps: List<AppInfo>) : SpotlightRow()
+    data class AppRow(val flatIndex: Int, val app: AppInfo) : SpotlightRow()
+    data class QuickActionsRow(val webFlatIndex: Int, val playFlatIndex: Int) : SpotlightRow()
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
@@ -124,10 +143,12 @@ fun UniversalSearchOverlay(
     recentAppComponents: List<String>,
     iconPackPackage: String?,
     iconShape: IconShape,
+    drawerTransparency: Float = 0.22f,
     isDualScreenActive: Boolean,
     usingGamepad: Boolean,
     bottomInset: Dp = 0.dp,
     standaloneGamepadDispatcher: GamepadDispatcher,
+    onPullFractionChange: (Float) -> Unit = {},
     onFocusedGameChange: (GameEntry?) -> Unit = {},
     onLaunchGame: (GameEntry, Boolean) -> Unit,
     onOpenGameOptions: (GameEntry) -> Unit,
@@ -192,37 +213,42 @@ fun UniversalSearchOverlay(
             var flatIdx = 0
             if (searchResult.games.isNotEmpty()) {
                 add(
-                    SearchListRow.Header(
+                    SpotlightRow.Header(
                         id = "hdr_games",
                         icon = if (searchResult.isQuerying) Icons.Rounded.SportsEsports else Icons.Rounded.History,
                         title = gamesHeaderLabel
                     )
                 )
                 searchResult.games.forEach { game ->
-                    add(SearchListRow.GameRow(flatIdx++, game))
+                    add(SpotlightRow.GameRow(flatIdx++, game))
                 }
             }
             if (searchResult.apps.isNotEmpty()) {
                 add(
-                    SearchListRow.Header(
+                    SpotlightRow.Header(
                         id = "hdr_apps",
                         icon = Icons.Rounded.Apps,
                         title = appsHeaderLabel
                     )
                 )
-                searchResult.apps.forEach { app ->
-                    add(SearchListRow.AppRow(flatIdx++, app))
+                if (!searchResult.isQuerying) {
+                    add(SpotlightRow.RecentAppsGridRow(startFlatIndex = flatIdx, apps = searchResult.apps))
+                    flatIdx += searchResult.apps.size
+                } else {
+                    searchResult.apps.forEach { app ->
+                        add(SpotlightRow.AppRow(flatIdx++, app))
+                    }
                 }
             }
             if (query.trim().isNotEmpty()) {
                 add(
-                    SearchListRow.Header(
+                    SpotlightRow.Header(
                         id = "hdr_actions",
                         icon = Icons.Rounded.Public,
                         title = quickActionsHeaderLabel
                     )
                 )
-                add(SearchListRow.QuickActionsRow(webFlatIndex = flatIdx, playFlatIndex = flatIdx + 1))
+                add(SpotlightRow.QuickActionsRow(webFlatIndex = flatIdx, playFlatIndex = flatIdx + 1))
             }
         }
     }
@@ -266,10 +292,11 @@ fun UniversalSearchOverlay(
         if (displayRows.isEmpty()) return@LaunchedEffect
         val rowIdx = displayRows.indexOfFirst { row ->
             when (row) {
-                is SearchListRow.GameRow -> row.flatIndex == safeFocus
-                is SearchListRow.AppRow -> row.flatIndex == safeFocus
-                is SearchListRow.QuickActionsRow -> safeFocus == row.webFlatIndex || safeFocus == row.playFlatIndex
-                is SearchListRow.Header -> false
+                is SpotlightRow.GameRow -> row.flatIndex == safeFocus
+                is SpotlightRow.RecentAppsGridRow -> safeFocus in row.startFlatIndex until (row.startFlatIndex + row.apps.size)
+                is SpotlightRow.AppRow -> row.flatIndex == safeFocus
+                is SpotlightRow.QuickActionsRow -> safeFocus == row.webFlatIndex || safeFocus == row.playFlatIndex
+                is SpotlightRow.Header -> false
             }
         }
         if (rowIdx < 0) return@LaunchedEffect
@@ -279,7 +306,7 @@ fun UniversalSearchOverlay(
         val viewportCenter = info.viewportStartOffset + viewportHeight / 2
         val target = info.visibleItemsInfo.firstOrNull { it.index == rowIdx }
         if (target == null) {
-            val estSize = info.visibleItemsInfo.firstOrNull()?.size ?: 72
+            val estSize = info.visibleItemsInfo.firstOrNull()?.size ?: 84
             listState.scrollToItem(rowIdx, -((viewportHeight - estSize) / 2).coerceAtLeast(0))
         } else {
             val itemCenter = target.offset + target.size / 2
@@ -372,29 +399,47 @@ fun UniversalSearchOverlay(
         }
     }
 
+    val recentAppsStart = searchResult.games.size
+    val recentAppsEndExclusive = recentAppsStart + searchResult.apps.size
+    val isInRecentAppsGrid = !searchResult.isQuerying &&
+        searchResult.apps.isNotEmpty() &&
+        safeFocus in recentAppsStart until recentAppsEndExclusive
+
     val handleSearchAction: (GamepadAction) -> Boolean = { action ->
         when (action) {
             GamepadAction.DPAD_UP -> {
                 keyboardController?.hide()
-                if (flatItems.isNotEmpty() && focusedFlatIndex > 0) focusedFlatIndex--
+                if (isInRecentAppsGrid) {
+                    if (searchResult.games.isNotEmpty()) focusedFlatIndex = searchResult.games.lastIndex
+                } else if (flatItems.isNotEmpty() && focusedFlatIndex > 0) {
+                    focusedFlatIndex--
+                }
                 true
             }
             GamepadAction.DPAD_DOWN -> {
                 keyboardController?.hide()
-                if (flatItems.isNotEmpty() && focusedFlatIndex < flatItems.lastIndex) focusedFlatIndex++
+                if (isInRecentAppsGrid) {
+                    // Bottom row when idle
+                } else if (flatItems.isNotEmpty() && focusedFlatIndex < flatItems.lastIndex) {
+                    focusedFlatIndex++
+                }
                 true
             }
             GamepadAction.DPAD_LEFT -> {
                 val cur = flatItems.getOrNull(safeFocus)
-                if (cur is UniversalSearchItem.QuickAction && cur.type == UniversalSearchActionType.PLAY_STORE) {
-                    focusedFlatIndex = (safeFocus - 1).coerceAtLeast(0)
+                when {
+                    isInRecentAppsGrid && safeFocus > recentAppsStart -> focusedFlatIndex = safeFocus - 1
+                    cur is UniversalSearchItem.QuickAction && cur.type == UniversalSearchActionType.PLAY_STORE ->
+                        focusedFlatIndex = (safeFocus - 1).coerceAtLeast(0)
                 }
                 true
             }
             GamepadAction.DPAD_RIGHT -> {
                 val cur = flatItems.getOrNull(safeFocus)
-                if (cur is UniversalSearchItem.QuickAction && cur.type == UniversalSearchActionType.WEB_SEARCH) {
-                    focusedFlatIndex = (safeFocus + 1).coerceAtMost(flatItems.lastIndex)
+                when {
+                    isInRecentAppsGrid && safeFocus < recentAppsEndExclusive - 1 -> focusedFlatIndex = safeFocus + 1
+                    cur is UniversalSearchItem.QuickAction && cur.type == UniversalSearchActionType.WEB_SEARCH ->
+                        focusedFlatIndex = (safeFocus + 1).coerceAtMost(flatItems.lastIndex)
                 }
                 true
             }
@@ -485,110 +530,202 @@ fun UniversalSearchOverlay(
         if (query.isNotEmpty()) query = "" else onDismiss()
     }
 
-    var entered by remember { mutableStateOf(!animationsEnabled) }
-    LaunchedEffect(Unit) { entered = true }
-    val cardScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.92f,
-        animationSpec = if (animationsEnabled) spring(
+    val density = LocalDensity.current
+    val dismissThresholdPx = remember(density) { with(density) { 110.dp.toPx() } }
+    val maxBlurFadePx = remember(density) { with(density) { 220.dp.toPx() } }
+    var rawPullPx by remember { mutableStateOf(0f) }
+    var isPulling by remember { mutableStateOf(false) }
+    val animatedPullPx by animateFloatAsState(
+        targetValue = if (isPulling) rawPullPx else 0f,
+        animationSpec = if (animationsEnabled && !isPulling) spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ) else snap(),
-        label = "universalSearchScale"
+        label = "spotlightPull"
     )
-    val cardOffsetY by animateFloatAsState(
-        targetValue = if (entered) 0f else -24f,
-        animationSpec = if (animationsEnabled) spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ) else snap(),
-        label = "universalSearchOffsetY"
-    )
-    val cardAlpha by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultEffectsSpec() else snap(),
-        label = "universalSearchAlpha"
-    )
+    val effectivePullPx = if (isPulling) rawPullPx else animatedPullPx
+    val pullProgress = (effectivePullPx / maxBlurFadePx).coerceIn(0f, 1f)
+    LaunchedEffect(pullProgress) {
+        onPullFractionChange(pullProgress)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onPullFractionChange(0f) }
+    }
 
+    val searchBadgeShape = remember { composeMaterialPolygonShape(MaterialShapes.Cookie9Sided) }
+    val pillSurfaceColor = drawerSurfaceColor((drawerTransparency * 0.72f).coerceIn(0.10f, 0.48f))
+    val cardAlpha = (0.76f - drawerTransparency * 0.40f).coerceIn(0.42f, 0.80f)
+
+    val listPullNestedScroll = remember(dismissThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && rawPullPx > 0f && available.y < 0f) {
+                    val consumed = available.y.coerceAtLeast(-rawPullPx)
+                    rawPullPx = (rawPullPx + consumed).coerceAtLeast(0f)
+                    if (rawPullPx <= 0f) isPulling = false
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f &&
+                    listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    isPulling = true
+                    rawPullPx = (rawPullPx + available.y).coerceAtLeast(0f)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (rawPullPx > 0f) {
+                    val shouldClose = rawPullPx > dismissThresholdPx || available.y > 1400f
+                    isPulling = false
+                    rawPullPx = 0f
+                    if (shouldClose) {
+                        keyboardController?.hide()
+                        onDismiss()
+                    }
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    // Floating full-screen Spotlight (NOT a drawer) over the live blurred wallpaper
     Box(
         contentAlignment = Alignment.TopCenter,
         modifier = Modifier
             .fillMaxSize()
             .zIndex(55f)
-            .background(Color.Black.copy(alpha = 0.50f * cardAlpha))
+            .background(Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss
+                onClick = {
+                    keyboardController?.hide()
+                    onDismiss()
+                }
             )
             .padding(
-                start = 12.dp,
-                end = 12.dp,
-                top = 10.dp,
-                bottom = 10.dp + bottomInset
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = 8.dp + bottomInset
             )
     ) {
-        Surface(
-            shape = RoundedCornerShape(30.dp),
-            color = colors.surfaceContainerHigh.copy(alpha = 0.95f),
-            contentColor = colors.onSurface,
-            tonalElevation = 6.dp,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .widthIn(max = 780.dp)
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.95f)
+                .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = cardScale
-                    scaleY = cardScale
-                    translationY = cardOffsetY
-                    alpha = cardAlpha
+                    translationY = effectivePullPx.coerceAtLeast(0f)
+                    alpha = (1f - pullProgress * 0.45f).coerceIn(0.4f, 1f)
+                    val s = 1f - pullProgress * 0.04f
+                    scaleX = s
+                    scaleY = s
                 }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
         ) {
+            // Pull-down-to-dismiss floating Spotlight header pill
             Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .then(etchedGlass())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = {
+                                isPulling = true
+                                rawPullPx = 0f
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                rawPullPx = (rawPullPx + dragAmount).coerceAtLeast(0f)
+                            },
+                            onDragEnd = {
+                                val shouldClose = rawPullPx > dismissThresholdPx
+                                isPulling = false
+                                rawPullPx = 0f
+                                if (shouldClose) {
+                                    keyboardController?.hide()
+                                    onDismiss()
+                                }
+                            },
+                            onDragCancel = {
+                                isPulling = false
+                                rawPullPx = 0f
+                            }
+                        )
+                    }
             ) {
-                // Expressive pill search bar
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(colors.onSurface.copy(alpha = 0.28f))
+                )
+
+                // Floating Material 3 Expressive frosted Search Pill (tight M3 shape badge, no border)
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = colors.surfaceContainerHighest,
-                    border = BorderStroke(1.35.dp, colors.primary.copy(alpha = 0.50f)),
-                    modifier = Modifier.fillMaxWidth()
+                    shape = CircleShape,
+                    color = pillSurfaceColor,
+                    contentColor = colors.onSurface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
-                            .height(46.dp)
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        colors.primary.copy(alpha = 0.14f),
+                                        Color.Transparent,
+                                        colors.tertiary.copy(alpha = 0.10f)
+                                    )
+                                )
+                            )
+                            .then(etchedGlass())
+                            .padding(start = 3.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Surface(
+                            shape = searchBadgeShape,
+                            color = colors.primaryContainer.copy(alpha = 0.94f),
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    tint = colors.onPrimaryContainer,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                         Box(
                             contentAlignment = Alignment.CenterStart,
                             modifier = Modifier.weight(1f)
                         ) {
                             if (query.isEmpty()) {
                                 Text(
-                                    text = stringResource(
-                                        if (includeGames) R.string.universal_search_placeholder
-                                        else R.string.universal_search_placeholder_apps_only
-                                    ),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.onSurfaceVariant.copy(alpha = 0.72f),
+                                    text = stringResource(R.string.universal_search_widget_label),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.70f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -597,7 +734,7 @@ fun UniversalSearchOverlay(
                                 value = query,
                                 onValueChange = { query = it },
                                 singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                                textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.onSurface),
                                 cursorBrush = SolidColor(colors.primary),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(
@@ -642,24 +779,32 @@ fun UniversalSearchOverlay(
                         }
                     }
                 }
+            }
 
-                // Body
-                if (displayRows.isEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+            // Floating Material 3 Expressive Rows (Rich ROM banner cards -> Clean App rows -> Web & Play Store pills)
+            if (displayRows.isEmpty()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        color = colors.surfaceContainerHigh.copy(alpha = cardAlpha)
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .then(etchedGlass())
+                                .padding(horizontal = 28.dp, vertical = 22.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Search,
                                 contentDescription = null,
-                                tint = colors.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(34.dp)
+                                tint = colors.onSurfaceVariant.copy(alpha = 0.65f),
+                                modifier = Modifier.size(32.dp)
                             )
                             Text(
                                 text = stringResource(R.string.universal_search_no_results),
@@ -668,133 +813,196 @@ fun UniversalSearchOverlay(
                             )
                         }
                     }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalFade(listState)
-                    ) {
-                        items(
-                            count = displayRows.size,
-                            key = { idx ->
-                                when (val row = displayRows[idx]) {
-                                    is SearchListRow.Header -> row.id
-                                    is SearchListRow.GameRow -> "g_${row.game.id}"
-                                    is SearchListRow.AppRow -> "a_${row.app.componentKey}"
-                                    is SearchListRow.QuickActionsRow -> "quick_actions"
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .nestedScroll(listPullNestedScroll)
+                        .verticalFade(listState)
+                ) {
+                    items(
+                        count = displayRows.size,
+                        key = { idx ->
+                            when (val row = displayRows[idx]) {
+                                is SpotlightRow.Header -> row.id
+                                is SpotlightRow.GameRow -> "g_${row.game.id}"
+                                is SpotlightRow.RecentAppsGridRow -> "recent_apps_grid"
+                                is SpotlightRow.AppRow -> "a_${row.app.componentKey}"
+                                is SpotlightRow.QuickActionsRow -> "quick_actions"
+                            }
+                        }
+                    ) { idx ->
+                        when (val row = displayRows[idx]) {
+                            is SpotlightRow.Header -> {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = if (idx == 0) 2.dp else 8.dp, bottom = 2.dp)
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.surfaceContainerHigh.copy(alpha = (cardAlpha * 0.85f).coerceIn(0.35f, 0.72f))
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier
+                                                .then(etchedGlass())
+                                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = row.icon,
+                                                contentDescription = null,
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = row.title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.onSurface
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        ) { idx ->
-                            when (val row = displayRows[idx]) {
-                                is SearchListRow.Header -> {
+
+                            is SpotlightRow.GameRow -> {
+                                val selected = row.flatIndex == safeFocus
+                                val raSummary = raSummaries[row.game.id]
+                                SpotlightRichGameRow(
+                                    game = row.game,
+                                    raSummary = raSummary,
+                                    cardAlpha = cardAlpha,
+                                    isSelected = selected,
+                                    showFocusRing = usingGamepad && selected,
+                                    isCompleted = row.game.isBeaten(raSummary),
+                                    onClick = {
+                                        focusedFlatIndex = row.flatIndex
+                                        activateItem(UniversalSearchItem.Game(row.game), onOpposite = false)
+                                    },
+                                    onLongClick = {
+                                        focusedFlatIndex = row.flatIndex
+                                        keyboardController?.hide()
+                                        onOpenGameOptions(row.game)
+                                    }
+                                )
+                            }
+
+                            is SpotlightRow.RecentAppsGridRow -> {
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = colors.surfaceContainerHigh.copy(alpha = cardAlpha * 0.88f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 6.dp, end = 6.dp, top = if (idx == 0) 2.dp else 8.dp, bottom = 2.dp)
+                                            .then(etchedGlass())
+                                            .padding(horizontal = 10.dp, vertical = 10.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = row.icon,
-                                            contentDescription = null,
-                                            tint = colors.primary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Text(
-                                            text = row.title,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = colors.onSurfaceVariant
-                                        )
+                                        row.apps.forEachIndexed { localIdx, app ->
+                                            val itemFlatIdx = row.startFlatIndex + localIdx
+                                            val selected = itemFlatIdx == safeFocus
+                                            val iconBitmap = remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
+                                                IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
+                                            }
+                                            SpotlightRecentAppIconTile(
+                                                app = app,
+                                                iconBitmap = iconBitmap,
+                                                iconShape = iconShape,
+                                                isSelected = selected,
+                                                showFocusRing = usingGamepad && selected,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    focusedFlatIndex = itemFlatIdx
+                                                    activateItem(UniversalSearchItem.App(app), onOpposite = false)
+                                                },
+                                                onLongClick = {
+                                                    focusedFlatIndex = itemFlatIdx
+                                                    if (isDualScreenActive) {
+                                                        activateItem(UniversalSearchItem.App(app), onOpposite = true)
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
+                            }
 
-                                is SearchListRow.GameRow -> {
-                                    val selected = row.flatIndex == safeFocus
-                                    UniversalSearchGameRow(
-                                        game = row.game,
-                                        isSelected = selected,
-                                        showFocusRing = usingGamepad && selected,
-                                        isCompleted = row.game.isBeaten(raSummaries[row.game.id]),
+                            is SpotlightRow.AppRow -> {
+                                val selected = row.flatIndex == safeFocus
+                                val iconBitmap = remember(row.app.componentKey, iconPackPackage, packVersion, materialBgColor) {
+                                    IconPackManager.resolveIcon(row.app, iconPackPackage, materialBgColor)
+                                }
+                                SpotlightAppRow(
+                                    app = row.app,
+                                    iconBitmap = iconBitmap,
+                                    iconShape = iconShape,
+                                    cardAlpha = cardAlpha,
+                                    isFavorite = row.app.componentKey in favoriteAppComponents,
+                                    isSelected = selected,
+                                    showFocusRing = usingGamepad && selected,
+                                    onClick = {
+                                        focusedFlatIndex = row.flatIndex
+                                        activateItem(UniversalSearchItem.App(row.app), onOpposite = false)
+                                    },
+                                    onLongClick = {
+                                        focusedFlatIndex = row.flatIndex
+                                        if (isDualScreenActive) {
+                                            activateItem(UniversalSearchItem.App(row.app), onOpposite = true)
+                                        }
+                                    }
+                                )
+                            }
+
+                            is SpotlightRow.QuickActionsRow -> {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp)
+                                ) {
+                                    SpotlightActionPill(
+                                        icon = Icons.Rounded.Public,
+                                        label = stringResource(R.string.universal_search_web),
+                                        subtitle = query.trim(),
+                                        cardAlpha = cardAlpha,
+                                        isSelected = safeFocus == row.webFlatIndex,
+                                        showFocusRing = usingGamepad && safeFocus == row.webFlatIndex,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
-                                            focusedFlatIndex = row.flatIndex
-                                            activateItem(UniversalSearchItem.Game(row.game), onOpposite = false)
-                                        },
-                                        onLongClick = {
-                                            focusedFlatIndex = row.flatIndex
-                                            keyboardController?.hide()
-                                            onOpenGameOptions(row.game)
+                                            focusedFlatIndex = row.webFlatIndex
+                                            activateItem(
+                                                UniversalSearchItem.QuickAction(UniversalSearchActionType.WEB_SEARCH),
+                                                onOpposite = false
+                                            )
                                         }
                                     )
-                                }
-
-                                is SearchListRow.AppRow -> {
-                                    val selected = row.flatIndex == safeFocus
-                                    val iconBitmap = remember(row.app.componentKey, iconPackPackage, packVersion, materialBgColor) {
-                                        IconPackManager.resolveIcon(row.app, iconPackPackage, materialBgColor)
-                                    }
-                                    UniversalSearchAppRow(
-                                        app = row.app,
-                                        iconBitmap = iconBitmap,
-                                        iconShape = iconShape,
-                                        isFavorite = row.app.componentKey in favoriteAppComponents,
-                                        isSelected = selected,
-                                        showFocusRing = usingGamepad && selected,
+                                    SpotlightActionPill(
+                                        icon = Icons.Rounded.Shop,
+                                        label = stringResource(R.string.universal_search_play_store),
+                                        subtitle = query.trim(),
+                                        cardAlpha = cardAlpha,
+                                        isSelected = safeFocus == row.playFlatIndex,
+                                        showFocusRing = usingGamepad && safeFocus == row.playFlatIndex,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
-                                            focusedFlatIndex = row.flatIndex
-                                            activateItem(UniversalSearchItem.App(row.app), onOpposite = false)
-                                        },
-                                        onLongClick = {
-                                            focusedFlatIndex = row.flatIndex
-                                            if (isDualScreenActive) {
-                                                activateItem(UniversalSearchItem.App(row.app), onOpposite = true)
-                                            }
+                                            focusedFlatIndex = row.playFlatIndex
+                                            activateItem(
+                                                UniversalSearchItem.QuickAction(UniversalSearchActionType.PLAY_STORE),
+                                                onOpposite = false
+                                            )
                                         }
                                     )
-                                }
-
-                                is SearchListRow.QuickActionsRow -> {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 4.dp, bottom = 6.dp)
-                                    ) {
-                                        UniversalSearchActionChip(
-                                            icon = Icons.Rounded.Public,
-                                            label = stringResource(R.string.universal_search_web),
-                                            subtitle = query.trim(),
-                                            isSelected = safeFocus == row.webFlatIndex,
-                                            showFocusRing = usingGamepad && safeFocus == row.webFlatIndex,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                focusedFlatIndex = row.webFlatIndex
-                                                activateItem(
-                                                    UniversalSearchItem.QuickAction(UniversalSearchActionType.WEB_SEARCH),
-                                                    onOpposite = false
-                                                )
-                                            }
-                                        )
-                                        UniversalSearchActionChip(
-                                            icon = Icons.Rounded.Shop,
-                                            label = stringResource(R.string.universal_search_play_store),
-                                            subtitle = query.trim(),
-                                            isSelected = safeFocus == row.playFlatIndex,
-                                            showFocusRing = usingGamepad && safeFocus == row.playFlatIndex,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = {
-                                                focusedFlatIndex = row.playFlatIndex
-                                                activateItem(
-                                                    UniversalSearchItem.QuickAction(UniversalSearchActionType.PLAY_STORE),
-                                                    onOpposite = false
-                                                )
-                                            }
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -807,8 +1015,10 @@ fun UniversalSearchOverlay(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UniversalSearchGameRow(
+private fun SpotlightRichGameRow(
     game: GameEntry,
+    raSummary: RetroAchievementsSummary?,
+    cardAlpha: Float,
     isSelected: Boolean,
     showFocusRing: Boolean,
     isCompleted: Boolean,
@@ -820,120 +1030,246 @@ private fun UniversalSearchGameRow(
     val system = remember(game.systemId) { GameSystem.fromId(game.systemId) }
     val focusProgress by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = if (animationsEnabled) tween(120, easing = FastOutSlowInEasing) else snap(),
-        label = "uSearchGameFocus"
+        animationSpec = if (animationsEnabled) tween(140, easing = FastOutSlowInEasing) else snap(),
+        label = "spotlightGameRowFocus"
     )
-    val bg = lerp(colors.surfaceContainerLow.copy(alpha = 0.6f), colors.secondaryContainer, focusProgress)
-    val fg = lerp(colors.onSurface, colors.onSecondaryContainer, focusProgress)
-    val subFg = lerp(colors.onSurfaceVariant, colors.onSecondaryContainer.copy(alpha = 0.78f), focusProgress)
-    val rowShape = RoundedCornerShape(18.dp)
+    val baseSurface = lerp(
+        colors.surfaceContainerHigh.copy(alpha = cardAlpha),
+        colors.primaryContainer.copy(alpha = 0.88f),
+        focusProgress
+    )
+    val fg = lerp(colors.onSurface, colors.onPrimaryContainer, focusProgress)
+    val subFg = lerp(colors.onSurfaceVariant, colors.onPrimaryContainer.copy(alpha = 0.82f), focusProgress)
+    val rowShape = RoundedCornerShape(24.dp)
     val coverUri = game.coverUri ?: game.screenshotUri ?: game.fanartUri
+    val backdropUri = game.fanartUri ?: game.screenshotUri ?: game.coverUri
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                val s = 1f + 0.01f * focusProgress
+                val s = 1f + 0.006f * focusProgress
                 scaleX = s
                 scaleY = s
             }
             .clip(rowShape)
-            .background(bg)
+            .background(baseSurface)
             .then(
-                if (showFocusRing && focusProgress > 0.01f) Modifier.border(1.5.dp, colors.primary.copy(alpha = focusProgress), rowShape)
+                if (showFocusRing && focusProgress > 0.01f) Modifier.border(2.dp, colors.primary.copy(alpha = focusProgress), rowShape)
                 else Modifier
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(width = 44.dp, height = 56.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceContainerHighest)
-        ) {
-            if (!coverUri.isNullOrBlank()) {
-                RemoteOrLocalImage(
-                    uriString = coverUri,
-                    contentDescription = game.cleanTitle,
-                    maxDimension = 180,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else if (system != null) {
-                GameSystemBadgeMini(system = system, size = 30.dp, highlighted = isSelected)
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.SportsEsports,
-                    contentDescription = null,
-                    tint = colors.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+        // Atmospheric art banner wash so every ROM card feels rich and alive
+        if (!backdropUri.isNullOrBlank()) {
+            RemoteOrLocalImage(
+                uriString = backdropUri,
+                contentDescription = null,
+                maxDimension = 320,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .alpha(0.20f + 0.10f * focusProgress)
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to baseSurface.copy(alpha = 0.84f),
+                            0.55f to baseSurface.copy(alpha = 0.56f),
+                            1f to baseSurface.copy(alpha = 0.34f)
+                        )
+                    )
+            )
         }
-        Column(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.weight(1f)
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(etchedGlass())
+                .padding(horizontal = 11.dp, vertical = 10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Crisp poster artwork
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(width = 56.dp, height = 72.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(colors.surfaceContainerHighest.copy(alpha = 0.72f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(15.dp))
             ) {
-                if (isCompleted) {
+                if (!coverUri.isNullOrBlank()) {
+                    RemoteOrLocalImage(
+                        uriString = coverUri,
+                        contentDescription = game.cleanTitle,
+                        maxDimension = 220,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (system != null) {
+                    GameSystemBadgeMini(system = system, size = 34.dp, highlighted = isSelected)
+                } else {
                     Icon(
-                        imageVector = Icons.Rounded.EmojiEvents,
+                        imageVector = Icons.Rounded.SportsEsports,
                         contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(15.dp)
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
+            }
+
+            // Title + expressive metadata chips
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
                 Text(
                     text = game.cleanTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            val meta = remember(system?.displayName, game.releaseYear, game.genre) {
-                listOfNotNull(
-                    system?.displayName,
-                    game.releaseYear?.takeIf { it.isNotBlank() },
-                    game.genre?.takeIf { it.isNotBlank() }
-                ).joinToString(" · ")
-            }
-            if (meta.isNotBlank()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = subFg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (system != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isSelected) colors.primary.copy(alpha = 0.22f) else colors.secondaryContainer.copy(alpha = 0.85f)
+                        ) {
+                            Text(
+                                text = system.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) colors.onPrimaryContainer else colors.onSecondaryContainer,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    val secondaryMeta = remember(game.releaseYear, game.genre, game.players) {
+                        listOfNotNull(
+                            game.releaseYear?.takeIf { it.isNotBlank() },
+                            game.genre?.takeIf { it.isNotBlank() },
+                            game.players?.takeIf { it.isNotBlank() }?.let { "${it}P" }
+                        ).joinToString(" · ")
+                    }
+                    if (secondaryMeta.isNotBlank()) {
+                        Text(
+                            text = secondaryMeta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = subFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                }
             }
-        }
-        if (game.isFavorite) {
-            Icon(
-                imageVector = Icons.Rounded.Star,
-                contentDescription = null,
-                tint = if (isSelected) colors.primary else colors.tertiary,
-                modifier = Modifier.size(16.dp)
-            )
+
+            // Trailing expressive badges (playtime, RA / beaten, favorite) + action pill
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                if (game.playTimeSeconds > 0L) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.surfaceContainerHighest.copy(alpha = 0.72f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = GameLibraryUtils.formatPlayTime(game.playTimeSeconds),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface
+                            )
+                        }
+                    }
+                }
+
+                if (isCompleted || (raSummary != null && raSummary.numTotal > 0)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isCompleted) colors.tertiaryContainer.copy(alpha = 0.88f) else colors.surfaceContainerHighest.copy(alpha = 0.72f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EmojiEvents,
+                                contentDescription = null,
+                                tint = if (isCompleted) colors.onTertiaryContainer else colors.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            if (raSummary != null && raSummary.numTotal > 0) {
+                                Text(
+                                    text = "${raSummary.numAwarded}/${raSummary.numTotal}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isCompleted) colors.onTertiaryContainer else colors.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (game.isFavorite) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = null,
+                        tint = if (isSelected) colors.primary else colors.tertiary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = if (isSelected) colors.primary else colors.surfaceContainerHighest.copy(alpha = 0.72f),
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(R.string.game_hub_play),
+                            tint = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UniversalSearchAppRow(
+private fun SpotlightAppRow(
     app: AppInfo,
     iconBitmap: androidx.compose.ui.graphics.ImageBitmap?,
     iconShape: IconShape,
+    cardAlpha: Float,
     isFavorite: Boolean,
     isSelected: Boolean,
     showFocusRing: Boolean,
@@ -944,13 +1280,17 @@ private fun UniversalSearchAppRow(
     val animationsEnabled = LocalAnimationsEnabled.current
     val focusProgress by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = if (animationsEnabled) tween(120, easing = FastOutSlowInEasing) else snap(),
-        label = "uSearchAppFocus"
+        animationSpec = if (animationsEnabled) tween(130, easing = FastOutSlowInEasing) else snap(),
+        label = "spotlightAppRowFocus"
     )
-    val bg = lerp(colors.surfaceContainerLow.copy(alpha = 0.6f), colors.secondaryContainer, focusProgress)
-    val fg = lerp(colors.onSurface, colors.onSecondaryContainer, focusProgress)
-    val subFg = lerp(colors.onSurfaceVariant, colors.onSecondaryContainer.copy(alpha = 0.78f), focusProgress)
-    val rowShape = RoundedCornerShape(18.dp)
+    val bg = lerp(
+        colors.surfaceContainerHigh.copy(alpha = cardAlpha * 0.90f),
+        colors.primaryContainer.copy(alpha = 0.88f),
+        focusProgress
+    )
+    val fg = lerp(colors.onSurface, colors.onPrimaryContainer, focusProgress)
+    val subFg = lerp(colors.onSurfaceVariant, colors.onPrimaryContainer.copy(alpha = 0.78f), focusProgress)
+    val rowShape = RoundedCornerShape(22.dp)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -958,18 +1298,19 @@ private fun UniversalSearchAppRow(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                val s = 1f + 0.01f * focusProgress
+                val s = 1f + 0.006f * focusProgress
                 scaleX = s
                 scaleY = s
             }
             .clip(rowShape)
             .background(bg)
+            .then(etchedGlass())
             .then(
-                if (showFocusRing && focusProgress > 0.01f) Modifier.border(1.5.dp, colors.primary.copy(alpha = focusProgress), rowShape)
+                if (showFocusRing && focusProgress > 0.01f) Modifier.border(2.dp, colors.primary.copy(alpha = focusProgress), rowShape)
                 else Modifier
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -1017,7 +1358,7 @@ private fun UniversalSearchAppRow(
             )
             Text(
                 text = stringResource(app.category.labelRes),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = subFg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1034,26 +1375,97 @@ private fun UniversalSearchAppRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UniversalSearchActionChip(
+private fun SpotlightRecentAppIconTile(
+    app: AppInfo,
+    iconBitmap: androidx.compose.ui.graphics.ImageBitmap?,
+    iconShape: IconShape,
+    isSelected: Boolean,
+    showFocusRing: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val focusProgress by animateFloatAsState(
+        targetValue = if (isSelected) 1f else 0f,
+        animationSpec = if (animationsEnabled) tween(130, easing = FastOutSlowInEasing) else snap(),
+        label = "recentAppIconFocus"
+    )
+    val tileShape = RoundedCornerShape(18.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(tileShape)
+            .background(
+                lerp(
+                    Color.Transparent,
+                    colors.primaryContainer.copy(alpha = 0.85f),
+                    focusProgress
+                )
+            )
+            .then(
+                if (showFocusRing && focusProgress > 0.01f) Modifier.border(2.dp, colors.primary.copy(alpha = focusProgress), tileShape)
+                else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = 8.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(48.dp)
+                .clipIconShape(iconShape)
+        ) {
+            if (iconBitmap != null) {
+                Image(
+                    bitmap = iconBitmap,
+                    contentDescription = app.label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scaleForIconShape(iconShape)
+                )
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surfaceContainerHighest)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Apps,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotlightActionPill(
     icon: ImageVector,
     label: String,
     subtitle: String,
+    cardAlpha: Float,
     isSelected: Boolean,
     showFocusRing: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     Surface(
         shape = shape,
-        color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHighest,
+        color = if (isSelected) colors.primaryContainer.copy(alpha = 0.92f) else colors.surfaceContainerHigh.copy(alpha = cardAlpha),
         contentColor = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
-        border = BorderStroke(
-            width = if (showFocusRing) 1.75.dp else 1.dp,
-            color = if (showFocusRing) colors.primary else colors.outlineVariant.copy(alpha = 0.45f)
-        ),
+        border = if (showFocusRing) BorderStroke(2.dp, colors.primary) else null,
         modifier = modifier
             .clip(shape)
             .clickable(onClick = onClick)
@@ -1061,14 +1473,24 @@ private fun UniversalSearchActionChip(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            modifier = Modifier
+                .then(etchedGlass())
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isSelected) colors.primary else colors.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
+            Surface(
+                shape = CircleShape,
+                color = if (isSelected) colors.primary.copy(alpha = 0.18f) else colors.surfaceContainerHighest.copy(alpha = 0.65f),
+                modifier = Modifier.size(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isSelected) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(1.dp),
                 modifier = Modifier.weight(1f)

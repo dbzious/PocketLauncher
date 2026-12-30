@@ -54,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -408,6 +409,44 @@ fun LauncherScreen(
         }
     }
 
+    val searchOverlayOpen by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.collectAsState()
+    val searchOverlayScreenKey by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayScreenKey.collectAsState()
+    val hostSearchDefaultHere = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM") {
+        isSecondaryScreen
+    } else {
+        !isSecondaryScreen
+    }
+    val isSearchOpenOnThisScreen = searchOverlayOpen &&
+        (searchOverlayScreenKey == homeScreenKey || (searchOverlayScreenKey == null && hostSearchDefaultHere))
+    val isHubCompanionHere = showGameHub && isHubDualScreen && !isHostScreenForHub
+    val singleScreenHeroHere by remember(homeScreenKey) {
+        com.pocketlauncher.data.games.GameLibraryRepository.singleScreenHeroState(homeScreenKey)
+    }.collectAsState()
+    val hasActiveSingleHeroArtHere = showGameHub && !isHubCompanionHere &&
+        singleScreenHeroHere.active && !singleScreenHeroHere.artUri.isNullOrBlank()
+    val hubUsesOwnBackdropHere = showGameHub &&
+        (isHubCompanionHere || !prefs.gameHubUseLauncherWallpaper || hasActiveSingleHeroArtHere)
+
+    val searchBackdropBlurAnim by animateFloatAsState(
+        targetValue = if (isSearchOpenOnThisScreen && showGameHub) 1f else 0f,
+        animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultEffectsSpec()),
+        label = "search_backdrop_blur"
+    )
+    val effectiveSearchBackdropBlurFrac = if (showGameHub) {
+        (searchBackdropBlurAnim * (1f - overlayPullFraction.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+    } else 0f
+    androidx.compose.runtime.SideEffect {
+        com.pocketlauncher.data.games.GameLibraryRepository.setSearchBackdropBlurFraction(
+            homeScreenKey,
+            effectiveSearchBackdropBlurFrac
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(homeScreenKey) {
+        onDispose {
+            com.pocketlauncher.data.games.GameLibraryRepository.setSearchBackdropBlurFraction(homeScreenKey, 0f)
+        }
+    }
+
     LauncherWindowBlurEffect(
         homeScreenKey = homeScreenKey,
         pocketHubPageIndex = pagerLayout.pocketHubPageIndex,
@@ -419,7 +458,7 @@ fun LauncherScreen(
         externalDraggedApp = externalDraggedApp,
         showWidgetPicker = showWidgetPicker,
         externalDraggedWidget = externalDraggedWidget,
-        forceWallpaperBlur = forceWallpaperBlur || com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.collectAsState().value,
+        forceWallpaperBlur = forceWallpaperBlur || (isSearchOpenOnThisScreen && !hubUsesOwnBackdropHere),
         homeEditPageEnabled = homeEditPageEnabled,
         isFolderOpen = isFolderOpen,
         isHomeContextMenuOpen = isHomeContextMenuOpen,
@@ -447,15 +486,6 @@ fun LauncherScreen(
     val gameHubGamepadDispatcher = remember { GamepadDispatcher() }
     val settingsGamepadDispatcher = remember { GamepadDispatcher() }
     val searchGamepadDispatcher = remember { GamepadDispatcher() }
-    val searchOverlayOpen by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.collectAsState()
-    val searchOverlayScreenKey by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayScreenKey.collectAsState()
-    val hostSearchDefaultHere = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM") {
-        isSecondaryScreen
-    } else {
-        !isSecondaryScreen
-    }
-    val isSearchOpenOnThisScreen = searchOverlayOpen &&
-        (searchOverlayScreenKey == homeScreenKey || (searchOverlayScreenKey == null && hostSearchDefaultHere))
     val homeRightStickX = gamepadDispatcher?.rightStickX ?: 0f
     val homeRightStickY = gamepadDispatcher?.rightStickY ?: 0f
     val reserveRightStickForHome = homeGamepadDispatcher.rightStickReservedForHome
@@ -585,9 +615,10 @@ fun LauncherScreen(
             }
             action == GamepadAction.UNIVERSAL_SEARCH -> {
                 val currentlyOpen = com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.value
+                val targetScreen = if (isDualScreenActive) "primary" else homeScreenKey
                 com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(
                     open = !currentlyOpen,
-                    targetScreenKey = if (!currentlyOpen) homeScreenKey else null
+                    targetScreenKey = if (!currentlyOpen) targetScreen else null
                 )
                 true
             }
@@ -710,6 +741,7 @@ fun LauncherScreen(
     }
 
     val isFullOverlayOpen = showSettings ||
+        isSearchOpenOnThisScreen ||
         (showDrawer && externalDraggedApp == null) ||
         (showWidgetPicker && externalDraggedWidget == null)
 
@@ -726,7 +758,7 @@ fun LauncherScreen(
     )
 
     val homeBlurDp by animateDpAsState(
-        targetValue = if (isFullOverlayOpen) 6.dp else 0.dp,
+        targetValue = if (isFullOverlayOpen && !(isSearchOpenOnThisScreen && hubUsesOwnBackdropHere)) 6.dp else 0.dp,
         animationSpec = com.pocketlauncher.ui.theme.animSpecOrSnap(MaterialTheme.motionScheme.defaultEffectsSpec()),
         label = "home_blur"
     )
@@ -1320,9 +1352,15 @@ fun LauncherScreen(
                 displayState.primaryDisplayId
             },
             secondaryGameDisplayId = displayState.secondaryDisplayId,
+            syncInfoScreenOnFocus = !isHubCompanionHere,
             usingGamepad = gamepadDispatcher?.usingGamepad == true,
             legendBottomInset = legendBottomInset,
             searchGamepadDispatcher = searchGamepadDispatcher,
+            onPullFractionChange = { fraction ->
+                if (isSearchOpenOnThisScreen) {
+                    overlayPullFraction = fraction
+                }
+            },
             onLaunchAppOnDisplay = onLaunchOnDisplay
         )
         AnimatedVisibility(visible = showGamepadHints, modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom)),
@@ -1502,6 +1540,7 @@ private fun LauncherHomeButtonEffect(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun UniversalSearchHost(
     visible: Boolean,
@@ -1513,9 +1552,11 @@ private fun UniversalSearchHost(
     oppositeAppDisplayId: Int?,
     primaryGameDisplayId: Int,
     secondaryGameDisplayId: Int?,
+    syncInfoScreenOnFocus: Boolean = true,
     usingGamepad: Boolean,
     legendBottomInset: androidx.compose.ui.unit.Dp,
     searchGamepadDispatcher: GamepadDispatcher,
+    onPullFractionChange: (Float) -> Unit,
     onLaunchAppOnDisplay: (AppInfo, Int?) -> Unit
 ) {
     val context = LocalContext.current
@@ -1525,6 +1566,7 @@ private fun UniversalSearchHost(
     val hubHiddenIds by com.pocketlauncher.data.games.GameLibraryRepository.hiddenGameIds.collectAsState()
 
     LaunchedEffect(visible) {
+        if (!visible) onPullFractionChange(0f)
         if (visible && prefs.gameHubEnabled) {
             com.pocketlauncher.data.games.GameLibraryRepository.loadCacheIfNeeded(context)
         }
@@ -1568,10 +1610,21 @@ private fun UniversalSearchHost(
         }
     }
 
+    val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(androidx.compose.animation.core.tween(180)),
-        exit = fadeOut(androidx.compose.animation.core.tween(140))
+        enter = if (animationsEnabled) {
+            androidx.compose.animation.scaleIn(
+                initialScale = 0.94f,
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()
+            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+        } else androidx.compose.animation.EnterTransition.None,
+        exit = if (animationsEnabled) {
+            androidx.compose.animation.scaleOut(
+                targetScale = 0.95f,
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()
+            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+        } else ExitTransition.None
     ) {
         com.pocketlauncher.ui.search.UniversalSearchOverlay(
             visibleGames = searchVisibleGames,
@@ -1581,12 +1634,14 @@ private fun UniversalSearchHost(
             recentAppComponents = prefs.recentComponents,
             iconPackPackage = screenSettings.iconPackPackage,
             iconShape = screenSettings.iconShape,
+            drawerTransparency = screenSettings.drawerTransparency,
             isDualScreenActive = isDualScreenActive,
             usingGamepad = usingGamepad,
             bottomInset = legendBottomInset,
             standaloneGamepadDispatcher = searchGamepadDispatcher,
+            onPullFractionChange = onPullFractionChange,
             onFocusedGameChange = { focusedGame ->
-                if (focusedGame != null) {
+                if (syncInfoScreenOnFocus && focusedGame != null) {
                     com.pocketlauncher.data.games.GameLibraryRepository.setSelectedGame(focusedGame)
                 }
             },
@@ -1790,7 +1845,7 @@ private fun LauncherWindowBlurEffect(
     val hubWallpaperBlurTarget = if (isHostScreenForHub && prefs.gameHubUseLauncherWallpaper) {
         LauncherSettings.blurFractionToWindowRadius(prefs.gameHubBackdropBlur)
     } else 0f
-    val snapBlurImmediately = drawerOverlayOpen || hubSettingsOpen || hubSettingsBlurFrac > 0.01f ||
+    val snapBlurImmediately = drawerOverlayOpen || forceWallpaperBlur || hubSettingsOpen || hubSettingsBlurFrac > 0.01f ||
         (horizontalPagerState.isScrollInProgress && hubLiveFrac > 0.005f)
     val prevHostRef = remember { booleanArrayOf(isHostScreenForHub) }
 
@@ -1809,9 +1864,11 @@ private fun LauncherWindowBlurEffect(
     }
 
     val targetBlurRadius = when {
-        drawerOverlayOpen -> screenSettings.maxBlurRadius * (1f - overlayPullFraction.coerceIn(0f, 1f))
-        hubSettingsOpen || hubSettingsBlurFrac > 0.01f -> maxOf(screenSettings.maxBlurRadius, 60f) * hubSettingsBlurFrac
-        forceWallpaperBlur -> screenSettings.maxBlurRadius
+        drawerOverlayOpen || forceWallpaperBlur -> screenSettings.maxBlurRadius * (1f - overlayPullFraction.coerceIn(0f, 1f))
+        hubSettingsOpen || hubSettingsBlurFrac > 0.01f -> maxOf(
+            hubWallpaperBlurTarget * hubLiveFrac,
+            maxOf(screenSettings.maxBlurRadius, 60f) * hubSettingsBlurFrac
+        )
         showGameHub || hubLiveFrac > 0.005f -> hubWallpaperBlurTarget * hubLiveFrac
         homeEditPageEnabled -> screenSettings.maxBlurRadius.toFloat()
         isFolderOpen && screenSettings.folderStyle == com.pocketlauncher.data.FolderStyle.IMMERSIVE -> screenSettings.maxBlurRadius.toFloat()

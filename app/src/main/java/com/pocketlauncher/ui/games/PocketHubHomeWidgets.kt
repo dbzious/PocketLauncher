@@ -117,15 +117,36 @@ fun PocketHubHomeWidgetCard(
         HubWidgetType.fromName(item.widgetType) ?: HubWidgetType.LAST_PLAYED
     }
 
-    val shape = RoundedCornerShape(24.dp)
+    // Search Bar renders as its own sleek floating Material 3 Expressive glass pill (not trapped in a bulky rectangle)
+    if (widgetType == HubWidgetType.SEARCH_BAR) {
+        SearchBarWidgetContent(
+            gameHubEnabled = prefs.gameHubEnabled,
+            isFocused = isFocused,
+            onOpenUniversalSearch = {
+                GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = screenKey)
+            },
+            onLongClick = onLongClick,
+            modifier = modifier
+        )
+        return
+    }
+
+    val isFrostedExtra = widgetType == HubWidgetType.ACTIVITY_LOG || widgetType == HubWidgetType.SURPRISE_ME
+    val shape = RoundedCornerShape(if (isFrostedExtra) 28.dp else 24.dp)
+    val cardColor = if (isFrostedExtra) {
+        androidx.compose.ui.graphics.lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.20f)
+            .copy(alpha = 0.68f)
+    } else {
+        colors.surfaceContainerHigh.copy(alpha = 0.90f)
+    }
     Surface(
         shape = shape,
-        color = colors.surfaceContainerHigh.copy(alpha = 0.90f),
+        color = cardColor,
         border = BorderStroke(
             width = if (isFocused) 2.5.dp else 1.dp,
-            color = if (isFocused) colors.primary else Color.White.copy(alpha = 0.16f)
+            color = if (isFocused) colors.primary else Color.White.copy(alpha = if (isFrostedExtra) 0.24f else 0.16f)
         ),
-        shadowElevation = if (isFocused) 8.dp else 3.dp,
+        shadowElevation = if (isFocused) 8.dp else if (isFrostedExtra) 2.dp else 3.dp,
         modifier = modifier
             .fillMaxSize()
             .padding(4.dp)
@@ -195,13 +216,7 @@ fun PocketHubHomeWidgetCard(
                 },
                 onLongClick = onLongClick
             )
-            HubWidgetType.SEARCH_BAR -> SearchBarWidgetContent(
-                gameHubEnabled = prefs.gameHubEnabled,
-                onOpenUniversalSearch = {
-                    GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = screenKey)
-                },
-                onLongClick = onLongClick
-            )
+            HubWidgetType.SEARCH_BAR -> Unit
         }
     }
 }
