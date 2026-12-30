@@ -53,6 +53,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -131,6 +133,7 @@ internal fun GameHubGameExplorer(
     focusedHeaderAction: GamesHeaderAction? = null,
     heroContent: (@Composable (isExpandedShowcase: Boolean) -> Unit)? = null,
     heroVisible: Boolean = false,
+    heroSyncKey: Any = Unit,
     onHeroBottomPxChanged: (Float) -> Unit = {},
     onHeroRevealFracChanged: (Float) -> Unit = {},
     rightStickY: Float = 0f,
@@ -138,6 +141,8 @@ internal fun GameHubGameExplorer(
     canSwitchPrev: Boolean,
     canSwitchNext: Boolean,
     onOpenFilters: () -> Unit,
+    onOpenActivityLog: () -> Unit = {},
+    onOpenSurpriseMe: () -> Unit = {},
     onClearFilters: () -> Unit = {},
     onFavoritesFirstChange: (Boolean) -> Unit,
     onSwitchPrevCollection: () -> Unit,
@@ -148,9 +153,11 @@ internal fun GameHubGameExplorer(
     onToggleFavorite: (GameEntry) -> Unit,
     onShowAchievements: (GameEntry) -> Unit = {},
     onScrapeGame: (GameEntry) -> Unit,
+    onScrapeGameWithProvider: (GameEntry, String?) -> Unit = { game, _ -> onScrapeGame(game) },
     onBackToSystems: () -> Unit,
     onOpenSettings: () -> Unit,
     onGridColumnsChange: (Int) -> Unit = {},
+    savedScrollByCollection: MutableMap<String, Pair<Int, Int>> = remember { mutableMapOf() },
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
@@ -162,7 +169,8 @@ internal fun GameHubGameExplorer(
     }
     val raSummaries by com.pocketlauncher.data.games.RetroAchievementsService.summariesByGameId.collectAsState()
     val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = (focusedIndex - 3).coerceAtLeast(0)
+        initialFirstVisibleItemIndex = savedScrollByCollection[activeCollection.key]?.first ?: (focusedIndex - 3).coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = savedScrollByCollection[activeCollection.key]?.second ?: 0
     )
     val selectedGame = games.getOrNull(focusedIndex)
 
@@ -170,6 +178,15 @@ internal fun GameHubGameExplorer(
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 220f) }
     var didInitialSnap by remember(activeCollection.key, gamesViewMode) { mutableStateOf(false) }
     var lastScrolledFocusIndex by remember(activeCollection.key, gamesViewMode) { mutableStateOf(-1) }
+    LaunchedEffect(activeCollection.key, listState, didInitialSnap) {
+        if (!didInitialSnap) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { pos ->
+                if (games.isNotEmpty()) {
+                    savedScrollByCollection[activeCollection.key] = pos
+                }
+            }
+    }
     val focusedGameId = selectedGame?.id
     LaunchedEffect(activeCollection.key, focusedIndex, focusedGameId, gamesViewMode) {
         if (gamesViewMode != GameHubViewMode.LIST) return@LaunchedEffect
@@ -180,11 +197,16 @@ internal fun GameHubGameExplorer(
             if (listState.layoutInfo.visibleItemsInfo.isEmpty()) {
                 snapshotFlow { listState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
             }
-            val info = listState.layoutInfo
-            val viewportHeight = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
-            val estItemHeight = info.visibleItemsInfo.firstOrNull()?.size ?: 48
-            val centerOffset = -((viewportHeight - estItemHeight) / 2).coerceAtLeast(0)
-            listState.scrollToItem(focusedIndex, centerOffset)
+            val savedPos = savedScrollByCollection[activeCollection.key]
+            if (savedPos != null && savedPos.first in games.indices) {
+                listState.scrollToItem(savedPos.first, savedPos.second)
+            } else {
+                val info = listState.layoutInfo
+                val viewportHeight = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
+                val estItemHeight = info.visibleItemsInfo.firstOrNull()?.size ?: 48
+                val centerOffset = -((viewportHeight - estItemHeight) / 2).coerceAtLeast(0)
+                listState.scrollToItem(focusedIndex, centerOffset)
+            }
             didInitialSnap = true
             return@LaunchedEffect
         }
@@ -282,6 +304,7 @@ internal fun GameHubGameExplorer(
         transparentSheetWhenFlat = usesWindowThemeBg,
         bottomInset = bottomContentPadding,
         hapticEnabled = prefs.hapticEnabled,
+        syncKey = heroSyncKey,
         onSheetTopInWindowChanged = onHeroBottomPxChanged,
         onRevealFractionChanged = onHeroRevealFracChanged,
         heroContent = heroContent,
@@ -292,6 +315,7 @@ internal fun GameHubGameExplorer(
         val nextFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.NEXT_COLLECTION
         val shrinkFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SHRINK_GRID
         val enlargeFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.ENLARGE_GRID
+        val surpriseFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SURPRISE_ME
         val filtersFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.FILTERS
         val favFirstFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.FAVORITES_FIRST
         val settingsFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SETTINGS
@@ -434,6 +458,23 @@ internal fun GameHubGameExplorer(
                             }
                         )
                     }
+                }
+            }
+
+            // Surprise Me quick action
+            if (prefs.gameHubShowSurpriseMe) {
+                FilledTonalIconButton(
+                    onClick = onOpenSurpriseMe,
+                    shape = squircleShape,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .then(if (surpriseFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Casino,
+                        contentDescription = stringResource(R.string.surprise_me_title),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
@@ -587,6 +628,7 @@ internal fun GameHubGameExplorer(
                 onFocusGame = onFocusGame,
                 onPlayGame = onPlayGame,
                 onOpenGameOptions = onOpenGameOptions,
+                savedScrollByCollection = savedScrollByCollection,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -616,7 +658,7 @@ internal fun GameHubGameExplorer(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp + bottomContentPadding)
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp)
             ) {
                 val panelCorner = when (prefs.gameHubCornerRadius) {
                     "SOFT" -> 12.dp
@@ -624,60 +666,37 @@ internal fun GameHubGameExplorer(
                     else -> 20.dp
                 }
                 val isSplitLayout = maxWidth >= 500.dp
+                val listPanelColor = colors.surfaceContainerLow.copy(alpha = if (hasBackdrop) 0.84f else 1f)
                 if (isSplitLayout) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Left column (~42%): Fast game list
-                        val panelShape = RoundedCornerShape(panelCorner)
-                        Surface(
-                            shape = panelShape,
-                            color = colors.surfaceContainerLow.copy(alpha = if (hasBackdrop) 0.84f else 1f),
+                        // Left column (~42%): Edge-to-edge fast game list with rounded start & end inside scroll
+                        EdgeToEdgeGamesList(
+                            games = games,
+                            listState = listState,
+                            focusedIndex = focusedIndex,
+                            itemFocusActive = itemFocusActive,
+                            showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
+                            showPlaytime = prefs.gameHubShowPlaytimeInList,
+                            recentGameIds = recentGameIds,
+                            raSummaries = raSummaries,
+                            panelCorner = panelCorner,
+                            panelColor = listPanelColor,
+                            bottomContentPadding = bottomContentPadding,
+                            onFocusGame = onFocusGame,
+                            onPlayGame = onPlayGame,
+                            onOpenGameOptions = onOpenGameOptions,
                             modifier = Modifier
                                 .weight(0.42f)
                                 .fillMaxHeight()
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(com.pocketlauncher.ui.components.etchedGlass())
-                            ) {
-                                LazyColumn(
-                                    state = listState,
-                                    contentPadding = PaddingValues(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalFade(listState, topOnly = true)
-                                ) {
-                                    itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
-                                        GameListRow(
-                                            game = game,
-                                            isSelected = idx == focusedIndex,
-                                            showFocusRing = itemFocusActive && idx == focusedIndex,
-                                            showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
-                                            showPlaytime = prefs.gameHubShowPlaytimeInList,
-                                            isRecent = game.id in recentGameIds,
-                                            isCompleted = game.isBeaten(raSummaries[game.id]),
-                                            onClick = {
-                                                if (idx == focusedIndex) onPlayGame(game)
-                                                else onFocusGame(idx)
-                                            },
-                                            onLongClick = {
-                                                onFocusGame(idx)
-                                                onOpenGameOptions(game)
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        )
 
-                        // Right column (~58%): Cover + physical media (top) & rich metadata (bottom)
+                        // Right column (~58%): Cover + physical media (top) & rich metadata (bottom), flush to bottom edge
                         Surface(
-                            shape = panelShape,
-                            color = colors.surfaceContainerLow.copy(alpha = if (hasBackdrop) 0.84f else 1f),
+                            shape = RoundedCornerShape(topStart = panelCorner, topEnd = panelCorner),
+                            color = listPanelColor,
                             modifier = Modifier
                                 .weight(0.58f)
                                 .fillMaxHeight()
@@ -687,23 +706,27 @@ internal fun GameHubGameExplorer(
                                 prefs = prefs,
                                 rightStickY = rightStickY,
                                 showInlineActions = true,
+                                bottomContentPadding = bottomContentPadding,
                                 onPlay = { selectedGame?.let(onPlayGame) },
                                 onToggleFavorite = { selectedGame?.let(onToggleFavorite) },
                                 onAchievements = { selectedGame?.let(onShowAchievements) },
                                 onScrape = { selectedGame?.let(onScrapeGame) },
+                                onScrapeWithProvider = { provider ->
+                                    selectedGame?.let { onScrapeGameWithProvider(it, provider) }
+                                },
                                 onDetails = { selectedGame?.let(onOpenGameOptions) }
                             )
                         }
                     }
                 } else {
-                    // Compact portrait/phone layout: stacked inspector + list
+                    // Compact portrait/square layout: stacked inspector + edge-to-edge game list
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = colors.surfaceContainerLow,
+                            shape = RoundedCornerShape(panelCorner),
+                            color = listPanelColor,
                             border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -714,50 +737,36 @@ internal fun GameHubGameExplorer(
                                 prefs = prefs,
                                 rightStickY = rightStickY,
                                 showInlineActions = true,
+                                bottomContentPadding = 0.dp,
                                 onPlay = { selectedGame?.let(onPlayGame) },
                                 onToggleFavorite = { selectedGame?.let(onToggleFavorite) },
                                 onAchievements = { selectedGame?.let(onShowAchievements) },
                                 onScrape = { selectedGame?.let(onScrapeGame) },
+                                onScrapeWithProvider = { provider ->
+                                    selectedGame?.let { onScrapeGameWithProvider(it, provider) }
+                                },
                                 onDetails = { selectedGame?.let(onOpenGameOptions) }
                             )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = colors.surfaceContainerLow,
-                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f)),
+                        EdgeToEdgeGamesList(
+                            games = games,
+                            listState = listState,
+                            focusedIndex = focusedIndex,
+                            itemFocusActive = itemFocusActive,
+                            showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
+                            showPlaytime = prefs.gameHubShowPlaytimeInList,
+                            recentGameIds = recentGameIds,
+                            raSummaries = raSummaries,
+                            panelCorner = panelCorner,
+                            panelColor = listPanelColor,
+                            bottomContentPadding = bottomContentPadding,
+                            onFocusGame = onFocusGame,
+                            onPlayGame = onPlayGame,
+                            onOpenGameOptions = onOpenGameOptions,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(0.54f)
-                        ) {
-                            LazyColumn(
-                                state = listState,
-                                contentPadding = PaddingValues(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalFade(listState, topOnly = true)
-                            ) {
-                                itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
-                                    GameListRow(
-                                        game = game,
-                                        isSelected = idx == focusedIndex,
-                                        showFocusRing = itemFocusActive && idx == focusedIndex,
-                                        showSystemTag = prefs.gameHubShowSystemBadges && activeCollection !is GameHubCollection.System,
-                                        showPlaytime = prefs.gameHubShowPlaytimeInList,
-                                        isRecent = game.id in recentGameIds,
-                                        isCompleted = game.isBeaten(raSummaries[game.id]),
-                                        onClick = {
-                                            if (idx == focusedIndex) onPlayGame(game)
-                                            else onFocusGame(idx)
-                                        },
-                                        onLongClick = {
-                                            onFocusGame(idx)
-                                            onOpenGameOptions(game)
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
             }
@@ -791,6 +800,9 @@ internal fun GameHubGameExplorer(
     )
     val hudChar = displayedAlphaChar
     if (hudChar != null && hudAlpha > 0.01f) {
+        val alphaBadgeShape = remember {
+            com.pocketlauncher.ui.components.composeMaterialPolygonShape(androidx.compose.material3.MaterialShapes.Cookie9Sided)
+        }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -802,12 +814,11 @@ internal fun GameHubGameExplorer(
                 }
         ) {
             Surface(
-                shape = RoundedCornerShape(26.dp),
-                color = colors.surfaceContainerHighest.copy(alpha = 0.94f),
-                border = BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.55f)),
+                shape = alphaBadgeShape,
+                color = colors.primaryContainer.copy(alpha = 0.96f),
                 tonalElevation = 6.dp,
                 shadowElevation = 10.dp,
-                modifier = Modifier.size(84.dp)
+                modifier = Modifier.size(96.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -815,17 +826,95 @@ internal fun GameHubGameExplorer(
                         .fillMaxSize()
                         .then(com.pocketlauncher.ui.components.etchedGlass())
                 ) {
-                    Text(
-                        text = hudChar.toString(),
-                        style = MaterialTheme.typography.displayMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.primary,
-                        maxLines = 1
-                    )
+                    if (hudChar == '★') {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.size(44.dp)
+                        )
+                    } else {
+                        Text(
+                            text = hudChar.toString(),
+                            style = MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
     }
+    }
+}
+
+@Composable
+private fun EdgeToEdgeGamesList(
+    games: List<GameEntry>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    focusedIndex: Int,
+    itemFocusActive: Boolean,
+    showSystemTag: Boolean,
+    showPlaytime: Boolean,
+    recentGameIds: Set<String>,
+    raSummaries: Map<String, com.pocketlauncher.data.games.RetroAchievementsSummary>,
+    panelCorner: androidx.compose.ui.unit.Dp,
+    panelColor: androidx.compose.ui.graphics.Color,
+    bottomContentPadding: androidx.compose.ui.unit.Dp,
+    onFocusGame: (Int) -> Unit,
+    onPlayGame: (GameEntry) -> Unit,
+    onOpenGameOptions: (GameEntry) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(bottom = 12.dp + bottomContentPadding),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(topStart = panelCorner, topEnd = panelCorner))
+            .verticalFade(listState, topOnly = true)
+    ) {
+        itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
+            val isFirst = idx == 0
+            val isLast = idx == games.lastIndex
+            val itemShape = when {
+                isFirst && isLast -> RoundedCornerShape(panelCorner)
+                isFirst -> RoundedCornerShape(topStart = panelCorner, topEnd = panelCorner)
+                isLast -> RoundedCornerShape(bottomStart = panelCorner, bottomEnd = panelCorner)
+                else -> androidx.compose.ui.graphics.RectangleShape
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(itemShape)
+                    .background(panelColor)
+                    .padding(
+                        start = 8.dp,
+                        end = 8.dp,
+                        top = if (isFirst) 8.dp else 2.dp,
+                        bottom = if (isLast) 8.dp else 2.dp
+                    )
+            ) {
+                GameListRow(
+                    game = game,
+                    isSelected = idx == focusedIndex,
+                    showFocusRing = itemFocusActive && idx == focusedIndex,
+                    showSystemTag = showSystemTag,
+                    showPlaytime = showPlaytime,
+                    isRecent = game.id in recentGameIds,
+                    isCompleted = game.isBeaten(raSummaries[game.id]),
+                    onClick = {
+                        if (idx == focusedIndex) onPlayGame(game)
+                        else onFocusGame(idx)
+                    },
+                    onLongClick = {
+                        onFocusGame(idx)
+                        onOpenGameOptions(game)
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -968,10 +1057,12 @@ private fun GameInspectorPane(
     prefs: LauncherPrefs,
     rightStickY: Float = 0f,
     showInlineActions: Boolean,
+    bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
     onAchievements: () -> Unit,
     onScrape: () -> Unit,
+    onScrapeWithProvider: (String?) -> Unit = { onScrape() },
     onDetails: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1004,9 +1095,13 @@ private fun GameInspectorPane(
                 )
             }
         } else {
-            val secondaryArtUri = if (prefs.gameHubShowPhysicalArt) {
+            val (primaryCoverUri, preferFitPrimary) = remember(target, prefs.gameHubArtStyle) {
+                target.resolvePreferredArt(prefs.gameHubArtStyle)
+            }
+            val rawSecondaryArtUri = if (prefs.gameHubShowPhysicalArt) {
                 target.physicalMediaUri ?: target.box3dUri ?: target.miximageUri ?: target.screenshotUri
             } else target.screenshotUri
+            val secondaryArtUri = rawSecondaryArtUri?.takeIf { it != primaryCoverUri }
             val isSecondaryScreenshot = secondaryArtUri != null && secondaryArtUri == target.screenshotUri
             val installedForSystem = remember(target.systemId) {
                 if (target.androidComponentName != null) emptyList()
@@ -1022,12 +1117,12 @@ private fun GameInspectorPane(
                         ?: pkg?.substringAfterLast('.')
                 }
             }
-            val heroBackdropUri = target.fanartUri ?: target.screenshotUri ?: target.coverUri
+            val heroBackdropUri = target.effectiveBackdropUri
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(12.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + bottomContentPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Top Showcase Stage: Atmospheric art stage with crisp Cover + Screenshot/Physical art
@@ -1074,18 +1169,23 @@ private fun GameInspectorPane(
                         val hasSecondary = !secondaryArtUri.isNullOrBlank()
                         val coverBitmap = rememberLoadedArtBitmap(
                             game = target,
-                            preferredUri = target.coverUri,
+                            preferredUri = primaryCoverUri,
                             maxDimension = 540
                         )
-                        val coverAspect = remember(coverBitmap, target.systemId) {
+                        val defaultCoverAspect = remember(target.systemId, preferFitPrimary, primaryCoverUri) {
+                            if (preferFitPrimary && primaryCoverUri == target.miximageUri) 1.35f
+                            else systemDefaultBoxAspect(target.systemId)
+                        }
+                        val coverAspect = remember(coverBitmap, defaultCoverAspect) {
                             if (coverBitmap != null && coverBitmap.height > 0) {
                                 (coverBitmap.width.toFloat() / coverBitmap.height.toFloat()).coerceIn(0.54f, 1.85f)
                             } else {
-                                systemDefaultBoxAspect(target.systemId)
+                                defaultCoverAspect
                             }
                         }
-                        // Give the uncropped box art priority (up to 64% width when physical media/screenshot is shown)
-                        val maxCoverW = stageW * (if (hasSecondary) 0.64f else 0.52f)
+                        // Left asset (Miximage / Box Art / 3D Box) occupies full height of the stage;
+                        // right asset (cartridge/disc or screenshot) uses the remaining width.
+                        val maxCoverW = stageW * (if (hasSecondary) 0.68f else 0.72f)
                         val rawCoverW = stageH * coverAspect
                         val coverW: androidx.compose.ui.unit.Dp
                         val coverH: androidx.compose.ui.unit.Dp
@@ -1099,58 +1199,84 @@ private fun GameInspectorPane(
 
                         Row(
                             modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Uncropped box art at its exact natural aspect ratio
                             val coverShape = RoundedCornerShape(12.dp)
                             val hasCoverLoaded = coverBitmap != null
-                            Surface(
-                                shape = coverShape,
-                                color = androidx.compose.ui.graphics.Color.Transparent,
-                                border = if (hasCoverLoaded) BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)) else null,
-                                shadowElevation = if (hasCoverLoaded) 6.dp else 0.dp,
-                                modifier = Modifier
-                                    .width(coverW)
-                                    .height(coverH)
-                            ) {
-                                if (coverBitmap != null) {
-                                    androidx.compose.foundation.Image(
-                                        bitmap = coverBitmap,
-                                        contentDescription = target.title,
-                                        contentScale = ContentScale.FillBounds,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    GameArtImage(
-                                        game = target,
-                                        preferredUri = target.coverUri,
-                                        maxDimension = 540,
-                                        contentScale = ContentScale.Fit,
-                                        showPlaceholder = target.coverUri.isNullOrBlank(),
-                                        modifier = Modifier.fillMaxSize()
-                                    )
+                            if (preferFitPrimary) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .width(coverW)
+                                        .height(coverH)
+                                ) {
+                                    if (coverBitmap != null) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = coverBitmap,
+                                            contentDescription = target.title,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else if (primaryCoverUri.isNullOrBlank()) {
+                                        GameArtImage(
+                                            game = target,
+                                            preferredUri = null,
+                                            maxDimension = 540,
+                                            contentScale = ContentScale.Fit,
+                                            showPlaceholder = true,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    shape = coverShape,
+                                    color = androidx.compose.ui.graphics.Color.Transparent,
+                                    border = if (hasCoverLoaded) BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)) else null,
+                                    shadowElevation = if (hasCoverLoaded) 6.dp else 0.dp,
+                                    modifier = Modifier
+                                        .width(coverW)
+                                        .height(coverH)
+                                ) {
+                                    if (coverBitmap != null) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = coverBitmap,
+                                            contentDescription = target.title,
+                                            contentScale = ContentScale.FillBounds,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else if (primaryCoverUri.isNullOrBlank()) {
+                                        GameArtImage(
+                                            game = target,
+                                            preferredUri = null,
+                                            maxDimension = 540,
+                                            contentScale = ContentScale.Fit,
+                                            showPlaceholder = true,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                 }
                             }
 
                             if (hasSecondary) {
-                                val artShape = RoundedCornerShape(14.dp)
-                                Surface(
-                                    shape = artShape,
-                                    color = androidx.compose.ui.graphics.Color.Transparent,
-                                    shadowElevation = 0.dp,
+                                val remainingW = (stageW - coverW - 12.dp).coerceAtLeast(48.dp)
+                                val secondaryMaxW = minOf(remainingW, stageW * 0.34f)
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(if (isSecondaryScreenshot) 1f else 0.84f)
+                                        .width(secondaryMaxW)
+                                        .fillMaxHeight()
                                 ) {
                                     GameArtImage(
                                         game = target,
                                         preferredUri = secondaryArtUri,
-                                        maxDimension = 540,
+                                        maxDimension = 420,
                                         contentScale = ContentScale.Fit,
                                         showPlaceholder = false,
                                         modifier = Modifier
-                                            .fillMaxSize()
+                                            .fillMaxWidth()
+                                            .fillMaxHeight(if (isSecondaryScreenshot) 0.80f else 0.60f)
                                             .padding(if (isSecondaryScreenshot) 2.dp else 4.dp)
                                     )
                                 }
@@ -1326,15 +1452,78 @@ private fun GameInspectorPane(
                                 )
                             }
                         }
-                        FilledTonalIconButton(
-                            onClick = onScrape,
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudDownload,
-                                contentDescription = stringResource(R.string.game_hub_scrape_game),
-                                modifier = Modifier.size(19.dp)
-                            )
+                        Box {
+                            var showScraperMenu by remember(target.id) { mutableStateOf(false) }
+                            val view = androidx.compose.ui.platform.LocalView.current
+                            val availableProviders = remember(
+                                target.id,
+                                prefs.gameHubTgdbApiKey,
+                                prefs.gameHubScreenScraperUser,
+                                prefs.gameHubScreenScraperPassword,
+                                prefs.gameHubSteamGridDbApiKey
+                            ) {
+                                com.pocketlauncher.data.games.GameScraper.availableProvidersForGame(target, prefs)
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.secondaryContainer,
+                                contentColor = colors.onSecondaryContainer,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        onClick = onScrape,
+                                        onLongClick = {
+                                            if (availableProviders.isNotEmpty()) {
+                                                if (prefs.hapticEnabled) {
+                                                    view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                                }
+                                                showScraperMenu = true
+                                            }
+                                        }
+                                    )
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CloudDownload,
+                                        contentDescription = stringResource(R.string.game_hub_scrape_game),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = showScraperMenu,
+                                onDismissRequest = { showScraperMenu = false }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.pocket_hub_scrape_with_title),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                                availableProviders.forEach { providerCode ->
+                                    val labelRes = when (providerCode) {
+                                        "SCREENSCRAPER" -> R.string.pocket_hub_scraper_provider_ss
+                                        "STEAMGRIDDB" -> R.string.pocket_hub_scraper_provider_sgdb
+                                        else -> R.string.pocket_hub_scraper_provider_tgdb
+                                    }
+                                    val isDefault = prefs.gameHubScraperProvider.equals(providerCode, ignoreCase = true)
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isDefault) colors.primary else colors.onSurface
+                                            )
+                                        },
+                                        onClick = {
+                                            showScraperMenu = false
+                                            onScrapeWithProvider(providerCode)
+                                        }
+                                    )
+                                }
+                            }
                         }
                         FilledTonalIconButton(
                             onClick = onDetails,

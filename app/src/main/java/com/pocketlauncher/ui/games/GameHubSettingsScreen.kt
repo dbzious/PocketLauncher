@@ -128,6 +128,8 @@ import com.pocketlauncher.data.games.GameSystem
 import com.pocketlauncher.data.games.RetroAchievementsService
 import com.pocketlauncher.input.GamepadAction
 import com.pocketlauncher.ui.components.CompactDialog
+import com.pocketlauncher.ui.components.drawerBottomBleed
+import com.pocketlauncher.ui.components.drawerOpenBottomBorder
 import com.pocketlauncher.ui.components.CompactDialogButton
 import com.pocketlauncher.ui.settings.nextPercentage
 import kotlinx.coroutines.launch
@@ -167,6 +169,7 @@ internal fun GameHubSettingsScreen(
 
     val libraryState by GameLibraryRepository.state.collectAsState()
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
+    val smartCollections by GameLibraryRepository.smartCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val scrapeProgress by GameScraper.progress.collectAsState()
     val failedScrapeIds by GameScraper.lastFailedGameIds.collectAsState()
@@ -201,6 +204,8 @@ internal fun GameHubSettingsScreen(
 
     var newCollectionDialog by remember { mutableStateOf(false) }
     var renameCollectionTarget by remember { mutableStateOf<GameCollection?>(null) }
+    var showSmartCollectionEditor by remember { mutableStateOf(false) }
+    var editingSmartCollection by remember { mutableStateOf<com.pocketlauncher.data.games.SmartGameCollection?>(null) }
     var emuPickerSystem by remember { mutableStateOf<GameSystem?>(null) }
     var scrapePickerOnlyMissing by remember { mutableStateOf<Boolean?>(null) }
     var showSsCredsDialog by remember { mutableStateOf(false) }
@@ -267,6 +272,7 @@ internal fun GameHubSettingsScreen(
         hiddenGameIds.size,
         prefs.gameHubHiddenSystems.size,
         customCollections,
+        smartCollections,
         detectedSystems,
         scrapeableSystems,
         scrapeProgress?.active,
@@ -280,8 +286,11 @@ internal fun GameHubSettingsScreen(
                         titleRes = R.string.pocket_hub_group_lists,
                         rows = listOf(
                             HubSettingRow.FavoritesFirst,
+                            HubSettingRow.PreferMetadataTitles,
                             HubSettingRow.ShowAndroid,
-                            HubSettingRow.ShowEmpty
+                            HubSettingRow.ShowEmpty,
+                            HubSettingRow.ShowActivityLog,
+                            HubSettingRow.ShowSurpriseMe
                         )
                     )
                 )
@@ -392,6 +401,7 @@ internal fun GameHubSettingsScreen(
                             add(HubSettingRow.ShowPlaytimeInList)
                             add(HubSettingRow.UsageStatsPlaytime)
                             add(HubSettingRow.CoverFit)
+                            add(HubSettingRow.ArtStyle)
                             add(HubSettingRow.ShowPhysicalArt)
                         }
                     )
@@ -419,6 +429,8 @@ internal fun GameHubSettingsScreen(
                 HubSettingsGroup(
                     titleRes = R.string.pocket_hub_group_collections,
                     rows = buildList {
+                        add(HubSettingRow.CreateSmartCollection)
+                        smartCollections.forEach { add(HubSettingRow.SmartCol(it)) }
                         add(HubSettingRow.CreateCollection)
                         customCollections.forEach { add(HubSettingRow.CustomCol(it)) }
                     }
@@ -504,7 +516,7 @@ internal fun GameHubSettingsScreen(
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             LauncherSettings.setGameHubRomsTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            GameLibraryRepository.launchRescan(context)
         }
     }
     val dataPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -516,14 +528,24 @@ internal fun GameHubSettingsScreen(
                 )
             }
             LauncherSettings.setGameHubDataTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            GameArtCache.clear()
+            GameLibraryRepository.launchRescan(context)
         }
     }
     val esDePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             LauncherSettings.setGameHubMediaTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            GameArtCache.clear()
+            scope.launch {
+                com.pocketlauncher.data.games.EsDeThemeLoader.refreshThemes(
+                    context,
+                    uri.toString(),
+                    prefs.gameHubEsDeThemeName,
+                    force = true
+                )
+            }
+            GameLibraryRepository.launchRescan(context)
         }
     }
 
@@ -665,6 +687,7 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, 1))
             HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, 1))
             HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, 1))
+            HubSettingRow.ArtStyle -> LauncherSettings.setGameHubArtStyle(context, cycleList(listOf("AUTO", "COVERS", "3DBOXES", "MIXIMAGES"), prefs.gameHubArtStyle, 1))
             HubSettingRow.SystemCardGameArt -> LauncherSettings.setGameHubSystemCardGameArt(context, !prefs.gameHubSystemCardGameArt)
             HubSettingRow.ShowPhysicalArt -> LauncherSettings.setGameHubShowPhysicalArt(context, !prefs.gameHubShowPhysicalArt)
             HubSettingRow.ShowMarquee -> LauncherSettings.setGameHubShowMarquee(context, !prefs.gameHubShowMarquee)
@@ -695,36 +718,50 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.CompanionDim -> adjustCompanionDim(true)
             HubSettingRow.CompanionBlur -> adjustCompanionBlur(true)
             HubSettingRow.FavoritesFirst -> LauncherSettings.setGameHubFavoritesFirst(context, !prefs.gameHubFavoritesFirst)
+            HubSettingRow.PreferMetadataTitles -> LauncherSettings.setGameHubPreferMetadataTitles(context, !prefs.gameHubPreferMetadataTitles)
             HubSettingRow.Slideshow -> LauncherSettings.setGameHubSlideshowEnabled(context, !prefs.gameHubSlideshowEnabled)
             HubSettingRow.SlideshowSpeed -> cycleSlideshowSpeed(1)
             HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, !prefs.gameHubShowAndroidGames)
             HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, !prefs.gameHubShowEmptySystems)
+            HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, !prefs.gameHubShowActivityLog)
+            HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, !prefs.gameHubShowSurpriseMe)
             HubSettingRow.LaunchTour -> onLaunchTour()
             HubSettingRow.RomsFolder -> {
                 if (useSecondary && prefs.gameHubRomsTreeUri != null) {
                     LauncherSettings.setGameHubRomsTreeUri(context, null)
-                    scope.launch { GameLibraryRepository.rescan(context) }
+                    GameLibraryRepository.launchRescan(context)
                 } else romsPicker.launch(null)
             }
             HubSettingRow.DataFolder -> {
                 if (useSecondary && prefs.gameHubDataTreeUri != null) {
                     LauncherSettings.setGameHubDataTreeUri(context, null)
-                    scope.launch { GameLibraryRepository.rescan(context) }
+                    GameLibraryRepository.launchRescan(context)
                 } else dataPicker.launch(null)
             }
             HubSettingRow.EsDeFolder -> {
                 if (useSecondary && prefs.gameHubMediaTreeUri != null) {
                     LauncherSettings.setGameHubMediaTreeUri(context, null)
-                    scope.launch { GameLibraryRepository.rescan(context) }
+                    GameLibraryRepository.launchRescan(context)
                 } else esDePicker.launch(null)
             }
-            HubSettingRow.ScanNow -> if (!libraryState.isScanning) scope.launch { GameLibraryRepository.rescan(context) }
+            HubSettingRow.ScanNow -> if (!libraryState.isScanning) GameLibraryRepository.launchRescan(context)
             HubSettingRow.UnhideAll -> showHiddenGamesDialog = true
             HubSettingRow.UnhideAllSystems -> showHiddenSystemsDialog = true
             HubSettingRow.CreateCollection -> newCollectionDialog = true
+            HubSettingRow.CreateSmartCollection -> {
+                editingSmartCollection = null
+                showSmartCollectionEditor = true
+            }
             is HubSettingRow.CustomCol -> {
                 if (useSecondary) GameLibraryRepository.deleteCollection(context, row.col.id)
                 else renameCollectionTarget = row.col
+            }
+            is HubSettingRow.SmartCol -> {
+                if (useSecondary) GameLibraryRepository.deleteSmartCollection(context, row.col.id)
+                else {
+                    editingSmartCollection = row.col
+                    showSmartCollectionEditor = true
+                }
             }
             is HubSettingRow.SystemEmu -> emuPickerSystem = row.system
             HubSettingRow.ScraperProvider -> LauncherSettings.setGameHubScraperProvider(context, cycleList(scraperProviders, prefs.gameHubScraperProvider, 1))
@@ -852,6 +889,7 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, 1))
                         HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, 1))
                         HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, 1))
+                        HubSettingRow.ArtStyle -> LauncherSettings.setGameHubArtStyle(context, cycleList(listOf("AUTO", "COVERS", "3DBOXES", "MIXIMAGES"), prefs.gameHubArtStyle, 1))
                         HubSettingRow.BackdropBlur -> adjustBlur(true)
                         HubSettingRow.BackdropDim -> adjustDim(true)
                         HubSettingRow.HeroDim -> adjustHeroDim(true)
@@ -877,14 +915,18 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.ShowSystemNames -> LauncherSettings.setGameHubShowSystemNames(context, !prefs.gameHubShowSystemNames)
                         HubSettingRow.ShowPlaytimeInList -> LauncherSettings.setGameHubShowPlaytimeInList(context, !prefs.gameHubShowPlaytimeInList)
                         HubSettingRow.FavoritesFirst -> LauncherSettings.setGameHubFavoritesFirst(context, !prefs.gameHubFavoritesFirst)
+                        HubSettingRow.PreferMetadataTitles -> LauncherSettings.setGameHubPreferMetadataTitles(context, !prefs.gameHubPreferMetadataTitles)
                         HubSettingRow.Slideshow -> LauncherSettings.setGameHubSlideshowEnabled(context, !prefs.gameHubSlideshowEnabled)
                         HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, !prefs.gameHubShowAndroidGames)
                         HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, !prefs.gameHubShowEmptySystems)
+                        HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, !prefs.gameHubShowActivityLog)
+                        HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, !prefs.gameHubShowSurpriseMe)
                         HubSettingRow.RaHardcore -> LauncherSettings.setGameHubRaPreferHardcore(context, !prefs.gameHubRaPreferHardcore)
                         HubSettingRow.RomsFolder -> if (prefs.gameHubRomsTreeUri != null) secondaryActionSelected = true
                         HubSettingRow.DataFolder -> if (prefs.gameHubDataTreeUri != null) secondaryActionSelected = true
                         HubSettingRow.EsDeFolder -> if (prefs.gameHubMediaTreeUri != null) secondaryActionSelected = true
-                        is HubSettingRow.CustomCol -> secondaryActionSelected = true
+                        is HubSettingRow.CustomCol,
+                        is HubSettingRow.SmartCol -> secondaryActionSelected = true
                         else -> Unit
                     }
                 }
@@ -907,6 +949,7 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, -1))
                         HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, -1))
                         HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, -1))
+                        HubSettingRow.ArtStyle -> LauncherSettings.setGameHubArtStyle(context, cycleList(listOf("AUTO", "COVERS", "3DBOXES", "MIXIMAGES"), prefs.gameHubArtStyle, -1))
                         HubSettingRow.BackdropBlur -> adjustBlur(false)
                         HubSettingRow.BackdropDim -> adjustDim(false)
                         HubSettingRow.HeroDim -> adjustHeroDim(false)
@@ -920,7 +963,8 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.RomsFolder,
                         HubSettingRow.DataFolder,
                         HubSettingRow.EsDeFolder,
-                        is HubSettingRow.CustomCol -> {
+                        is HubSettingRow.CustomCol,
+                        is HubSettingRow.SmartCol -> {
                             if (secondaryActionSelected) secondaryActionSelected = false
                             else focusInDrawer = true
                         }
@@ -993,7 +1037,8 @@ internal fun GameHubSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { translationY = effectivePullPx.coerceAtLeast(0f) }
-                .border(1.dp, colors.onSurface.copy(alpha = 0.08f), sheetShape)
+                .drawerBottomBleed(sheetTint)
+                .drawerOpenBottomBorder(colors.onSurface.copy(alpha = 0.08f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1080,9 +1125,12 @@ internal fun GameHubSettingsScreen(
                     HubSettingRow.ShowSystemNames -> LauncherSettings.setGameHubShowSystemNames(context, value)
                     HubSettingRow.ShowPlaytimeInList -> LauncherSettings.setGameHubShowPlaytimeInList(context, value)
                     HubSettingRow.FavoritesFirst -> LauncherSettings.setGameHubFavoritesFirst(context, value)
+                    HubSettingRow.PreferMetadataTitles -> LauncherSettings.setGameHubPreferMetadataTitles(context, value)
                     HubSettingRow.Slideshow -> LauncherSettings.setGameHubSlideshowEnabled(context, value)
                     HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, value)
                     HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, value)
+                    HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, value)
+                    HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, value)
                     HubSettingRow.RaHardcore -> LauncherSettings.setGameHubRaPreferHardcore(context, value)
                     else -> Unit
                 }
@@ -1315,4 +1363,16 @@ internal fun GameHubSettingsScreen(
         showHiddenSystemsDialog = showHiddenSystemsDialog,
         onDismissHiddenSystemsDialog = { showHiddenSystemsDialog = false }
     )
+
+    if (showSmartCollectionEditor) {
+        SmartCollectionEditorDialog(
+            existing = editingSmartCollection,
+            allGames = libraryState.games.filterNot { it.id in hiddenGameIds },
+            onSaved = {},
+            onDismiss = {
+                showSmartCollectionEditor = false
+                editingSmartCollection = null
+            }
+        )
+    }
 }

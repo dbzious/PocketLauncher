@@ -33,8 +33,11 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -94,6 +97,7 @@ fun GameHubWindowBackdrop(
     val companionBackdropUri by GameLibraryRepository.companionBackdropUri.collectAsState()
     val companionVideoUri by GameLibraryRepository.companionVideoUri.collectAsState()
     val hubSettingsBlurFracState = remember(screenKey) { GameLibraryRepository.hubSettingsBlurFractionState(screenKey) }
+    val searchBackdropBlurFracState = remember(screenKey) { GameLibraryRepository.searchBackdropBlurFractionState(screenKey) }
     val hubModalDimFracState = remember(screenKey) { GameLibraryRepository.hubModalDimFractionState(screenKey) }
     val liveBackdropAlphaState = remember(screenKey) { GameLibraryRepository.liveBackdropAlphaState(screenKey) }
     val singleScreenHero by remember(screenKey) { GameLibraryRepository.singleScreenHeroState(screenKey) }.collectAsState()
@@ -138,10 +142,10 @@ fun GameHubWindowBackdrop(
         }
         val featuredId = focusedSysId?.let { prefs.gameHubSystemFeaturedGames[it] }
         val featured = featuredId?.let { id -> pool.firstOrNull { it.id == id } }
-        val pick = featured?.takeIf { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() || !it.coverUri.isNullOrBlank() }
+        val pick = featured?.takeIf { !it.effectiveBackdropUri.isNullOrBlank() }
             ?: pool.firstOrNull { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() }
-            ?: pool.firstOrNull { !it.coverUri.isNullOrBlank() }
-        pick?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri }
+            ?: pool.firstOrNull { !it.effectiveBackdropUri.isNullOrBlank() }
+        pick?.effectiveBackdropUri
     }
     val bgUri = remember(
         isCompanion,
@@ -159,13 +163,27 @@ fun GameHubWindowBackdrop(
             isCompanion -> companionArtUri
             prefs.gameHubUseLauncherWallpaper -> null
             prefs.gameHubUseGameArtBackdrop ->
-                selectedGame?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri } ?: focusedSystemGameArtUri
+                selectedGame?.effectiveBackdropUri ?: focusedSystemGameArtUri
             !prefs.gameHubThemeUseBackgrounds -> null
             else -> themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, focusedSysId)
         }
     }
     val useWallpaper = !isCompanion && prefs.gameHubUseLauncherWallpaper
     val densityValue = LocalDensity.current.density
+    val searchOverlayOpen by GameLibraryRepository.searchOverlayOpen.collectAsState()
+    val isSearchBlurActive by remember(searchBackdropBlurFracState, liveBackdropAlphaState) {
+        derivedStateOf {
+            liveBackdropAlphaState.floatValue > 0.01f && searchBackdropBlurFracState.floatValue > 0.001f
+        }
+    }
+    val searchTargetBlurDp = maxOf(22f, LauncherSettings.blurFractionToRenderDp(1f, densityValue))
+    val hasActiveSingleHeroArt = !isCompanion && singleScreenHero.active && !singleScreenHero.artUri.isNullOrBlank()
+    val currentLiveArtUri = bgUri ?: singleScreenHero.artUri.takeIf { hasActiveSingleHeroArt }
+    var frozenSearchArtUri by remember(screenKey) { mutableStateOf<String?>(null) }
+    if (!searchOverlayOpen && !isSearchBlurActive) {
+        frozenSearchArtUri = currentLiveArtUri
+    }
+    val useBlurredHubArtOverlay = !useWallpaper || hasActiveSingleHeroArt || (!frozenSearchArtUri.isNullOrBlank() && isSearchBlurActive)
     val backdropFrameState = HubBackdropFrameState(
         uri = bgUri,
         isCompanion = isCompanion,
@@ -235,10 +253,17 @@ fun GameHubWindowBackdrop(
         ) { frame ->
             val targetUri = frame.uri
             if (frame.useWallpaper) {
+                val effectiveWallpaperDim = if (!useBlurredHubArtOverlay && isSearchBlurActive) {
+                    val frac = searchBackdropBlurFracState.floatValue.coerceIn(0f, 1f)
+                    val targetDim = frame.dim.coerceAtMost(0.32f)
+                    frame.dim + (targetDim - frame.dim) * frac
+                } else {
+                    frame.dim
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(hubSurfaceColor.copy(alpha = frame.dim))
+                        .background(hubSurfaceColor.copy(alpha = effectiveWallpaperDim))
                 )
             } else if (!targetUri.isNullOrBlank()) {
                 val frameIsCompanion = frame.isCompanion
@@ -309,13 +334,9 @@ fun GameHubWindowBackdrop(
                         showPlaceholder = false,
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(
-                                if (applyBlur) {
-                                    Modifier.blur(
-                                        radius = blurDp.dp,
-                                        edgeTreatment = BlurredEdgeTreatment.Rectangle
-                                    )
-                                } else Modifier
+                            .blur(
+                                radius = if (applyBlur) blurDp.dp else 0.dp,
+                                edgeTreatment = BlurredEdgeTreatment.Rectangle
                             )
                     )
                     val dim = frame.dim
@@ -359,7 +380,10 @@ fun GameHubWindowBackdrop(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = singleHeroAlpha }
+                    .graphicsLayer {
+                        val sFrac = if (!useBlurredHubArtOverlay) searchBackdropBlurFracState.floatValue.coerceIn(0f, 1f) else 0f
+                        alpha = singleHeroAlpha * (1f - sFrac)
+                    }
                     .drawWithContent {
                         val measured = singleScreenHeroBottomPxState.floatValue
                         val sheetTop = (if (measured > 1f) measured else fallbackBandPx)
@@ -408,10 +432,9 @@ fun GameHubWindowBackdrop(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(
-                            if (heroBlurDp > 0.2.dp) {
-                                Modifier.blur(heroBlurDp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                            } else Modifier
+                        .blur(
+                            radius = if (heroBlurDp > 0.2.dp) heroBlurDp else 0.dp,
+                            edgeTreatment = BlurredEdgeTreatment.Rectangle
                         )
                         .graphicsLayer {
                             if (animationsEnabled) {
@@ -460,6 +483,54 @@ fun GameHubWindowBackdrop(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                }
+            }
+        }
+        // Dedicated GPU-composited full-bleed blurred overlay for Universal Search inside PocketHub.
+        // Uses maxDimension = 960 (same cache key as the live backdrop/hero for a synchronous frame-0
+        // cache hit) and a fixed blur radius faded cleanly by alpha over the frozen Hub art
+        // (including behind status & navigation bars) so there is zero pop-in, zero RenderEffect
+        // thrashing, and zero wallpaper/asset fighting.
+        if (useBlurredHubArtOverlay && isSearchBlurActive) {
+            val lockedArtUri = frozenSearchArtUri ?: currentLiveArtUri
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = searchBackdropBlurFracState.floatValue.coerceIn(0f, 1f) }
+                    .background(hubSurfaceColor)
+            ) {
+                if (!lockedArtUri.isNullOrBlank()) {
+                    RemoteOrLocalImage(
+                        uriString = lockedArtUri,
+                        contentDescription = null,
+                        maxDimension = 960,
+                        contentScale = ContentScale.Crop,
+                        showPlaceholder = false,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .blur(
+                                radius = searchTargetBlurDp.dp,
+                                edgeTreatment = BlurredEdgeTreatment.Rectangle
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = maxOf(backdropFrameState.dim, 0.30f).coerceAtMost(0.55f)))
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(
+                                        hubColorScheme.primaryContainer.copy(alpha = 0.26f),
+                                        hubSurfaceColor
+                                    )
+                                )
+                            )
+                    )
                 }
             }
         }

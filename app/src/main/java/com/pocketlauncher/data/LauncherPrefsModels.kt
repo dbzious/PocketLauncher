@@ -149,7 +149,8 @@ enum class SwipeDownAction(@StringRes val labelRes: Int) {
     QUICK_SETTINGS(R.string.gesture_action_quick_settings),
     APP_DRAWER(R.string.gesture_action_drawer),
     LAUNCHER_SETTINGS(R.string.gesture_action_settings),
-    POCKET_HUB(R.string.gesture_action_pocket_hub)
+    POCKET_HUB(R.string.gesture_action_pocket_hub),
+    UNIVERSAL_SEARCH(R.string.gesture_action_universal_search)
 }
 
 enum class AppLanguage(val tag: String, @StringRes val labelRes: Int) {
@@ -213,9 +214,12 @@ data class LauncherPrefs(
     val gameHubSystemViewMode: String = "GRID",
     val gameHubGamesViewMode: String = "LIST",
     val gameHubFavoritesFirst: Boolean = true,
+    val gameHubPreferMetadataTitles: Boolean = true,
     val gameHubSlideshowEnabled: Boolean = true,
     val gameHubShowAndroidGames: Boolean = true,
     val gameHubShowEmptySystems: Boolean = false,
+    val gameHubShowActivityLog: Boolean = true,
+    val gameHubShowSurpriseMe: Boolean = true,
     val gameHubScraperRegion: String = "eu",
     val gameHubRaPreferHardcore: Boolean = false,
     val gameHubEsDeThemeName: String? = "builtin:monochrome",
@@ -233,6 +237,7 @@ data class LauncherPrefs(
     val gameHubDisplayMode: String = "BOTH", // BOTTOM, BOTH, TOP
     val gameHubDensity: String = "LARGE",
     val gameHubCoverFit: String = "CROP",
+    val gameHubArtStyle: String = "AUTO", // AUTO, COVERS, 3DBOXES, MIXIMAGES
     val gameHubShowPhysicalArt: Boolean = true,
     val gameHubSlideshowIntervalSec: Int = 12,
     val gameHubCornerRadius: String = "SOFT",
@@ -252,11 +257,16 @@ data class LauncherPrefs(
     val gameHubUseUsageStatsPlaytime: Boolean = true,
     val gameHubScrapeMetadata: Boolean = true,
     val gameHubScrapeCovers: Boolean = true,
+    val gameHubScrapeBackcovers: Boolean = false,
+    val gameHubScrape3dBoxes: Boolean = false,
     val gameHubScrapeScreenshots: Boolean = true,
+    val gameHubScrapeTitlescreens: Boolean = false,
     val gameHubScrapeFanart: Boolean = true,
     val gameHubScrapeMarquees: Boolean = true,
     val gameHubScrapePhysicalMedia: Boolean = true,
+    val gameHubScrapeMiximages: Boolean = false,
     val gameHubScrapeVideos: Boolean = false,
+    val gameHubScrapeManuals: Boolean = false,
     val gameHubVideoSoundEnabled: Boolean = false,
     val gameHubEnabled: Boolean = false,
     val gameHubUseLauncherWallpaper: Boolean = true,

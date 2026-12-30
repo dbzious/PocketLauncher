@@ -94,6 +94,12 @@ class SecondaryHomeAccessibilityService : AccessibilityService() {
             service.handler.post { service.dispatchCursorTap(durationMs = 45L) }
         }
 
+        fun tapPrimaryDisplayAt(x: Float, y: Float): Boolean {
+            val service = activeInstance?.get() ?: return false
+            service.handler.post { service.dispatchTapAt(x, y) }
+            return true
+        }
+
         fun longPressAtCursor() {
             val service = activeInstance?.get() ?: return
             service.handler.post { service.dispatchCursorTap(durationMs = 550L) }

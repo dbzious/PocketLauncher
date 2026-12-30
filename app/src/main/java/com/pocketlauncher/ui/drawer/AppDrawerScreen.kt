@@ -82,6 +82,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import com.pocketlauncher.ui.components.drawerBottomBleed
+import com.pocketlauncher.ui.components.drawerOpenBottomBorder
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -481,11 +483,8 @@ fun AppDrawerScreen(
                 .graphicsLayer {
                     translationY = pullAnim.value
                 }
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    shape = sheetShape
-                )
+                .drawerBottomBleed(sheetTintColor)
+                .drawerOpenBottomBorder(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

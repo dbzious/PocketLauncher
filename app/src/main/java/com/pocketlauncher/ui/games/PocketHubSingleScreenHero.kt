@@ -21,7 +21,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
@@ -94,11 +97,19 @@ import com.pocketlauncher.data.games.GameLibraryRepository
 import com.pocketlauncher.data.games.GameLibraryUtils
 import com.pocketlauncher.data.games.GameSystem
 import com.pocketlauncher.data.games.RetroAchievementsService
+import com.pocketlauncher.ui.components.drawerBottomBleed
+import com.pocketlauncher.ui.components.drawerOpenBottomBorder
 import com.pocketlauncher.ui.theme.LocalAnimationsEnabled
 import kotlinx.coroutines.delay
 
 internal fun clampHeroExtraDrag(rawOffsetPx: Float, maxExtraDragPx: Float): Float =
     rawOffsetPx.coerceIn(0f, maxExtraDragPx.coerceAtLeast(0f))
+
+internal fun computeHeroSheetHeightPx(
+    containerHeightPx: Float,
+    safeRestTopPx: Float,
+    headerChromeHeightPx: Float
+): Float = (containerHeightPx - safeRestTopPx).coerceAtLeast(headerChromeHeightPx)
 
 internal fun resolveHeroSheetShowcaseDetent(
     wasShowcase: Boolean,
@@ -140,6 +151,7 @@ internal fun PocketHubHeroSheetContainer(
     transparentSheetWhenFlat: Boolean,
     bottomInset: Dp,
     hapticEnabled: Boolean,
+    syncKey: Any = Unit,
     heroBlurDp: Dp = 0.dp,
     headerBlurDp: Dp = 0.dp,
     onSheetTopInWindowChanged: (Float) -> Unit,
@@ -210,7 +222,7 @@ internal fun PocketHubHeroSheetContainer(
         }
 
         // Sync live sheet top & reveal fraction to GameHubWindowBackdrop without recomposing this container
-        LaunchedEffect(heroSupported, containerTopInWindowPx, safeRestTopPx, maxExtraDragPx, maxAllowedTopPx, softMinExtraPx, softMaxExtraPx) {
+        LaunchedEffect(syncKey, heroSupported, isHeroActive, containerTopInWindowPx, containerHeightPx, headerChromeHeightPx, safeRestTopPx, maxExtraDragPx, maxAllowedTopPx, softMinExtraPx, softMaxExtraPx) {
             if (!heroSupported) return@LaunchedEffect
             snapshotFlow { extraDragAnim.value }.collect { rawExtra ->
                 val boundedExtra = rawExtra.coerceIn(softMinExtraPx, softMaxExtraPx)
@@ -302,14 +314,13 @@ internal fun PocketHubHeroSheetContainer(
 
         // Layer 2: Unified drawer-style rounded sheet — translated purely in GPU graphicsLayer (120fps, 0 recomposition)
         val sheetHeightDp = with(density) {
-            (containerHeightPx - safeRestTopPx + overdragLimitPx).coerceAtLeast(headerChromeHeightPx).toDp()
+            computeHeroSheetHeightPx(containerHeightPx, safeRestTopPx, headerChromeHeightPx).toDp()
         }
         val effectiveSheetColor = if (!isRounded && transparentSheetWhenFlat) Color.Transparent else sheetBgColor
         val sheetIsTranslucent = isRounded && transparentSheetWhenFlat
         Surface(
             shape = RoundedCornerShape(topStart = safeTopCorner, topEnd = safeTopCorner),
             color = effectiveSheetColor,
-            border = if (sheetIsTranslucent) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.34f)) else null,
             shadowElevation = if (isRounded && !sheetIsTranslucent) 12.dp else 0.dp,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -320,6 +331,15 @@ internal fun PocketHubHeroSheetContainer(
                     val maxY = (containerHeightPx - headerChromeHeightPx * 0.7f).coerceAtLeast(0f)
                     translationY = (safeRestTopPx + extra).coerceIn(0f, maxY)
                 }
+                .drawerBottomBleed(effectiveSheetColor)
+                .then(
+                    if (sheetIsTranslucent) {
+                        Modifier.drawerOpenBottomBorder(
+                            color = colors.outlineVariant.copy(alpha = 0.34f),
+                            cornerRadius = safeTopCorner
+                        )
+                    } else Modifier
+                )
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 val dragMod = if (isHeroActive && maxExtraDragPx > 1f) {
@@ -410,7 +430,6 @@ internal fun PocketHubHeroSheetContainer(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(bottom = with(density) { overdragLimitPx.toDp() })
                         .graphicsLayer {
                             val extra = clampHeroExtraDrag(extraDragAnim.value, maxExtraDragPx)
                             val frac = if (maxExtraDragPx > 1f) (extra / maxExtraDragPx).coerceIn(0f, 1f) else 0f
@@ -445,7 +464,9 @@ internal fun HubMediaGalleryPill(
     ) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(3.dp)
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(3.dp)
         ) {
             items.forEachIndexed { idx, (labelRes, _) ->
                 val active = idx == selectedIndex
@@ -488,9 +509,7 @@ internal fun PocketHubSingleScreenSystemHero(
     val raSummaries by RetroAchievementsService.summariesByGameId.collectAsState()
 
     val artGames = remember(gamesInCollection, prefs.gameHubSystemFeaturedGames, collection.key) {
-        val withArt = gamesInCollection.filter {
-            !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() || !it.coverUri.isNullOrBlank()
-        }
+        val withArt = gamesInCollection.filter { !it.effectiveBackdropUri.isNullOrBlank() }
         val featuredId = (collection as? GameHubCollection.System)?.system?.id?.let {
             prefs.gameHubSystemFeaturedGames[it]
         }
@@ -511,7 +530,7 @@ internal fun PocketHubSingleScreenSystemHero(
     }
 
     val activeGame = artGames.getOrNull(slideIdx)
-    val artUri = activeGame?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri }
+    val artUri = activeGame?.effectiveBackdropUri
     LaunchedEffect(isHeroActive, screenKey, artUri) {
         if (isHeroActive) {
             GameLibraryRepository.setSingleScreenHeroBackdrop(screenKey, active = true, artUri = artUri)
@@ -523,7 +542,12 @@ internal fun PocketHubSingleScreenSystemHero(
         GameHubCollection.All -> "all"
         GameHubCollection.Favorites -> "favorites"
         GameHubCollection.Recents -> "recents"
-        is GameHubCollection.Custom -> null
+        is GameHubCollection.Custom -> com.pocketlauncher.util.TextNormalization
+            .stripDiacritics(collection.collection.name)
+            .lowercase(java.util.Locale.ROOT)
+            .replace(Regex("""[^a-z0-9]+"""), "")
+            .takeIf { it.isNotBlank() }
+        is GameHubCollection.Smart -> smartCollectionThemeSlug(collection.smartCollection).takeIf { it.isNotBlank() }
     }
     val logoUri = remember(themeAssets, logoKey) {
         if (logoKey != null) themeAssets.systemLogos[logoKey] else null
@@ -626,18 +650,23 @@ internal fun PocketHubSingleScreenGameHero(
     isHeroActive: Boolean,
     isExpandedShowcase: Boolean = false,
     onOpenInfo: (GameEntry) -> Unit,
+    onOpenManual: ((GameEntry) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val raSummaries by RetroAchievementsService.summariesByGameId.collectAsState()
     val animEnabled = LocalAnimationsEnabled.current
     val motionScheme = MaterialTheme.motionScheme
 
-    val galleryItems = remember(game?.id, game?.videoUri, game?.fanartUri, game?.screenshotUri, game?.coverUri) {
+    val galleryItems = remember(
+        game?.id,
+        game?.videoUri,
+        game?.fanartUri,
+        game?.screenshotUri
+    ) {
         buildList {
             game?.videoUri?.let { add(R.string.game_hub_gallery_video to it) }
             game?.fanartUri?.let { add(R.string.game_hub_gallery_fanart to it) }
             game?.screenshotUri?.let { add(R.string.game_hub_gallery_screenshot to it) }
-            if (isEmpty()) game?.coverUri?.let { add(R.string.game_hub_gallery_cover to it) }
         }
     }
     var galleryIndex by remember(game?.id) { mutableIntStateOf(0) }
@@ -647,9 +676,9 @@ internal fun PocketHubSingleScreenGameHero(
         activeGalleryItem.second
     } else null
     val bgUri = if (activeVideoUri != null) {
-        game?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri }
+        game?.effectiveBackdropUri
     } else {
-        activeGalleryItem?.second ?: game?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri }
+        activeGalleryItem?.second ?: game?.effectiveBackdropUri
     }
     LaunchedEffect(isHeroActive, screenKey, bgUri, activeVideoUri) {
         if (isHeroActive) {
@@ -676,27 +705,73 @@ internal fun PocketHubSingleScreenGameHero(
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         if (game != null) {
-            // Animated Video / Fanart / Screenshot switcher pill when hero is expanded to full showcase
-            AnimatedVisibility(
-                visible = isExpandedShowcase && galleryItems.size > 1,
-                enter = if (animEnabled) {
-                    fadeIn(motionScheme.defaultEffectsSpec()) +
-                        scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.86f) +
-                        slideInVertically(motionScheme.defaultSpatialSpec()) { -it / 3 }
-                } else EnterTransition.None,
-                exit = if (animEnabled) {
-                    fadeOut(motionScheme.fastEffectsSpec()) +
-                        scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.88f) +
-                        slideOutVertically(motionScheme.fastSpatialSpec()) { -it / 3 }
-                } else ExitTransition.None,
-                modifier = Modifier.align(Alignment.TopStart)
+            // Top bar: scrollable media gallery switcher (when expanded) + Manual & Info buttons
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
             ) {
-                HubMediaGalleryPill(
-                    items = galleryItems,
-                    selectedIndex = safeGalleryIdx,
-                    onSelectIndex = { galleryIndex = it }
-                )
+                Box(modifier = Modifier.weight(1f)) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isExpandedShowcase && galleryItems.size > 1,
+                        enter = if (animEnabled) {
+                            fadeIn(motionScheme.defaultEffectsSpec()) +
+                                scaleIn(motionScheme.defaultSpatialSpec(), initialScale = 0.86f) +
+                                slideInVertically(motionScheme.defaultSpatialSpec()) { -it / 3 }
+                        } else EnterTransition.None,
+                        exit = if (animEnabled) {
+                            fadeOut(motionScheme.fastEffectsSpec()) +
+                                scaleOut(motionScheme.fastSpatialSpec(), targetScale = 0.88f) +
+                                slideOutVertically(motionScheme.fastSpatialSpec()) { -it / 3 }
+                        } else ExitTransition.None
+                    ) {
+                        HubMediaGalleryPill(
+                            items = galleryItems,
+                            selectedIndex = safeGalleryIdx,
+                            onSelectIndex = { galleryIndex = it }
+                        )
+                    }
+                }
+                if (onOpenManual != null && !game.manualUri.isNullOrBlank()) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.56f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
+                    ) {
+                        IconButton(
+                            onClick = { onOpenManual(game) },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                contentDescription = stringResource(R.string.manual_viewer_button),
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.48f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                ) {
+                    IconButton(
+                        onClick = { onOpenInfo(game) },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = stringResource(R.string.pocket_hub_game_info_title),
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
+
             // Centered game banner / title — scales continuously 1.0x -> 1.35x tied to sheet drag progress
             Box(
                 contentAlignment = Alignment.Center,
@@ -792,26 +867,6 @@ internal fun PocketHubSingleScreenGameHero(
                         icon = Icons.Rounded.EmojiEvents,
                         text = "✓",
                         accent = true
-                    )
-                }
-            }
-
-            // Quick Info action tucked cleanly at TopEnd so banner & metadata stay perfectly centered
-            Surface(
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.48f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-                modifier = Modifier.align(Alignment.TopEnd)
-            ) {
-                IconButton(
-                    onClick = { onOpenInfo(game) },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = stringResource(R.string.pocket_hub_game_info_title),
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

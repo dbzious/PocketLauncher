@@ -530,7 +530,30 @@ internal fun installHomeGamepadHandler(
                                         com.pocketlauncher.ui.games.launchPocketHubGameFromHome(context, g, homeScreenKey, coroutineScope)
                                     }
                                     is HomeItem.GameSystemFolder -> homeAux.openGameSystemFolderId = item.id
-                                    is HomeItem.HubWidget -> onOpenPocketHub()
+                                    is HomeItem.HubWidget -> {
+                                        val prefs = com.pocketlauncher.data.LauncherSettings.prefs.value
+                                        val hostTarget = if (prefs.isPocketHubDualScreen()) prefs.gameHubPreferredHostScreen else homeScreenKey
+                                        when (com.pocketlauncher.data.HubWidgetType.fromName(item.widgetType)) {
+                                            com.pocketlauncher.data.HubWidgetType.SEARCH_BAR -> {
+                                                com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = homeScreenKey)
+                                            }
+                                            com.pocketlauncher.data.HubWidgetType.ACTIVITY_LOG -> {
+                                                onOpenPocketHub()
+                                                com.pocketlauncher.data.games.GameLibraryRepository.requestOpenOverlay(
+                                                    hostTarget,
+                                                    com.pocketlauncher.data.games.GameLibraryRepository.HubQuickOverlay.ACTIVITY_LOG
+                                                )
+                                            }
+                                            com.pocketlauncher.data.HubWidgetType.SURPRISE_ME -> {
+                                                onOpenPocketHub()
+                                                com.pocketlauncher.data.games.GameLibraryRepository.requestOpenOverlay(
+                                                    hostTarget,
+                                                    com.pocketlauncher.data.games.GameLibraryRepository.HubQuickOverlay.SURPRISE_ME
+                                                )
+                                            }
+                                            else -> onOpenPocketHub()
+                                        }
+                                    }
                                     null -> {
                                         enterHomeEdit(page, cell.first, cell.second)
                                         com.pocketlauncher.audio.SoundEffectManager.playMenuOpen()

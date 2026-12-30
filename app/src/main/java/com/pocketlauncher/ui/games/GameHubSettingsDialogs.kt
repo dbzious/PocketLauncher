@@ -894,10 +894,30 @@ internal fun ScrapeMediaOptionsDialog(
             prefs.gameHubScrapeCovers
         ) { LauncherSettings.setGameHubScrapeCovers(context, it) },
         ScrapeToggleItem(
+            R.string.pocket_hub_scrape_opt_backcovers,
+            R.string.pocket_hub_scrape_opt_backcovers_sub,
+            prefs.gameHubScrapeBackcovers
+        ) { LauncherSettings.setGameHubScrapeBackcovers(context, it) },
+        ScrapeToggleItem(
+            R.string.pocket_hub_scrape_opt_3dboxes,
+            R.string.pocket_hub_scrape_opt_3dboxes_sub,
+            prefs.gameHubScrape3dBoxes
+        ) { LauncherSettings.setGameHubScrape3dBoxes(context, it) },
+        ScrapeToggleItem(
+            R.string.pocket_hub_scrape_opt_miximages,
+            R.string.pocket_hub_scrape_opt_miximages_sub,
+            prefs.gameHubScrapeMiximages
+        ) { LauncherSettings.setGameHubScrapeMiximages(context, it) },
+        ScrapeToggleItem(
             R.string.pocket_hub_scrape_opt_screenshots,
             R.string.pocket_hub_scrape_opt_screenshots_sub,
             prefs.gameHubScrapeScreenshots
         ) { LauncherSettings.setGameHubScrapeScreenshots(context, it) },
+        ScrapeToggleItem(
+            R.string.pocket_hub_scrape_opt_titlescreens,
+            R.string.pocket_hub_scrape_opt_titlescreens_sub,
+            prefs.gameHubScrapeTitlescreens
+        ) { LauncherSettings.setGameHubScrapeTitlescreens(context, it) },
         ScrapeToggleItem(
             R.string.pocket_hub_scrape_opt_fanart,
             R.string.pocket_hub_scrape_opt_fanart_sub,
@@ -912,7 +932,12 @@ internal fun ScrapeMediaOptionsDialog(
             R.string.pocket_hub_scrape_opt_physical,
             R.string.pocket_hub_scrape_opt_physical_sub,
             prefs.gameHubScrapePhysicalMedia
-        ) { LauncherSettings.setGameHubScrapePhysicalMedia(context, it) }
+        ) { LauncherSettings.setGameHubScrapePhysicalMedia(context, it) },
+        ScrapeToggleItem(
+            R.string.pocket_hub_scrape_opt_manuals,
+            R.string.pocket_hub_scrape_opt_manuals_sub,
+            prefs.gameHubScrapeManuals
+        ) { LauncherSettings.setGameHubScrapeManuals(context, it) }
     ) + if (prefs.isDualScreenActive()) {
         listOf(
             ScrapeToggleItem(

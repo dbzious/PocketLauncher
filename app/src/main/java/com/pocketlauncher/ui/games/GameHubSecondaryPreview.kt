@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -136,6 +138,7 @@ internal fun GameHubSecondaryPreview(
 
     val libraryState by GameLibraryRepository.state.collectAsState()
     val customCollections by GameLibraryRepository.customCollections.collectAsState()
+    val smartCollections by GameLibraryRepository.smartCollections.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val focusedCollectionKey by GameLibraryRepository.focusedCollectionKey.collectAsState()
     val activeSessionGame by GameLibraryRepository.activeSessionGame.collectAsState()
@@ -156,6 +159,7 @@ internal fun GameHubSecondaryPreview(
     var showEmulatorPicker by remember(displayGame?.id) { mutableStateOf(false) }
     var showOptionsDialog by remember(displayGame?.id) { mutableStateOf(false) }
     var showRaDialog by remember(displayGame?.id) { mutableStateOf(false) }
+    var showManualViewer by remember(displayGame?.id) { mutableStateOf(false) }
 
     LaunchedEffect(prefs.gameHubRaUsername, prefs.gameHubRaApiKey, libraryState.games.size) {
         RetroAchievementsService.syncUserCompletionAwardsIfNeeded(context)
@@ -254,7 +258,7 @@ internal fun GameHubSecondaryPreview(
                         g.id !in hiddenGameIds && (prefs.gameHubShowAndroidGames || g.systemId != GameSystem.ANDROID.id)
                     }
                 }
-                val activeCol = remember(focusedCollectionKey, customCollections) {
+                val activeCol = remember(focusedCollectionKey, customCollections, smartCollections) {
                     when {
                         focusedCollectionKey == null || focusedCollectionKey == GameHubCollection.All.key -> GameHubCollection.All
                         focusedCollectionKey == GameHubCollection.Favorites.key -> GameHubCollection.Favorites
@@ -262,6 +266,10 @@ internal fun GameHubSecondaryPreview(
                         focusedCollectionKey?.startsWith("custom:") == true -> {
                             val id = focusedCollectionKey!!.removePrefix("custom:")
                             customCollections.firstOrNull { it.id == id }?.let { GameHubCollection.Custom(it) } ?: GameHubCollection.All
+                        }
+                        focusedCollectionKey?.startsWith("smart:") == true -> {
+                            val id = focusedCollectionKey!!.removePrefix("smart:")
+                            smartCollections.firstOrNull { it.id == id }?.let { GameHubCollection.Smart(it) } ?: GameHubCollection.All
                         }
                         focusedCollectionKey?.startsWith("sys:") == true -> {
                             val sysId = focusedCollectionKey!!.removePrefix("sys:")
@@ -293,7 +301,12 @@ internal fun GameHubSecondaryPreview(
                     GameHubCollection.All -> "all"
                     GameHubCollection.Favorites -> "favorites"
                     GameHubCollection.Recents -> "recents"
-                    is GameHubCollection.Custom -> null
+                    is GameHubCollection.Custom -> com.pocketlauncher.util.TextNormalization
+                        .stripDiacritics(activeCol.collection.name)
+                        .lowercase(java.util.Locale.ROOT)
+                        .replace(Regex("""[^a-z0-9]+"""), "")
+                        .takeIf { it.isNotBlank() }
+                    is GameHubCollection.Smart -> smartCollectionThemeSlug(activeCol.smartCollection).takeIf { it.isNotBlank() }
                 }
                 val themeLogoUri = if (activeThemeKey != null) themeAssets.systemLogos[activeThemeKey] else null
                 val themeBgUri = if (prefs.gameHubThemeUseBackgrounds) themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, activeThemeKey) else null
@@ -519,13 +532,17 @@ internal fun GameHubSecondaryPreview(
                     }
                 }
             } else {
-                // Step 2 Companion View: Video (if available) or full-screen art + UNDIMMED marquee/title on top + corner pills
-                val galleryItems = remember(target.id, target.videoUri, target.fanartUri, target.screenshotUri, target.coverUri) {
+                // Step 2 Companion View: Video (if available) or Fanart first, then Screenshot
+                val galleryItems = remember(
+                    target.id,
+                    target.videoUri,
+                    target.fanartUri,
+                    target.screenshotUri
+                ) {
                     buildList {
                         target.videoUri?.let { add(R.string.game_hub_gallery_video to it) }
                         target.fanartUri?.let { add(R.string.game_hub_gallery_fanart to it) }
                         target.screenshotUri?.let { add(R.string.game_hub_gallery_screenshot to it) }
-                        if (isEmpty()) target.coverUri?.let { add(R.string.game_hub_gallery_cover to it) }
                     }
                 }
                 var galleryIndex by remember(target.id) { mutableIntStateOf(0) }
@@ -710,32 +727,40 @@ internal fun GameHubSecondaryPreview(
                                 }
                             }.joinToString(" · ")
                         }
-                        if (metaLabel.isNotBlank()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = pillBg,
-                                border = pillBorder,
-                                modifier = Modifier.align(Alignment.TopStart)
-                            ) {
-                                Text(
-                                    text = metaLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White.copy(alpha = 0.94f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
-                                )
+                        // Top bar: Meta pill on start + scrollable Gallery switcher pill on end
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                        ) {
+                            if (metaLabel.isNotBlank()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = pillBg,
+                                    border = pillBorder,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) {
+                                    Text(
+                                        text = metaLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White.copy(alpha = 0.94f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
+                            Spacer(Modifier.weight(1f))
+                            HubMediaGalleryPill(
+                                items = galleryItems,
+                                selectedIndex = galleryIndex,
+                                onSelectIndex = { galleryIndex = it },
+                                modifier = Modifier.weight(1.4f, fill = false)
+                            )
                         }
-
-                        // Top-End: Gallery switcher pill (Video / Fanart / Screenshot)
-                        HubMediaGalleryPill(
-                            items = galleryItems,
-                            selectedIndex = galleryIndex,
-                            onSelectIndex = { galleryIndex = it },
-                            modifier = Modifier.align(Alignment.TopEnd)
-                        )
 
                         // Bottom-Start: Compact dark glass status capsule (Playtime · Emulator · RetroAchievements)
                         Row(
@@ -888,6 +913,37 @@ internal fun GameHubSecondaryPreview(
                                     Text(stringResource(R.string.game_hub_play), fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
 
+                                if (!target.manualUri.isNullOrBlank()) {
+                                    if (isNowPlaying) {
+                                        Button(
+                                            onClick = { showManualViewer = true },
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.secondaryContainer,
+                                                contentColor = colors.onSecondaryContainer
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(34.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(stringResource(R.string.manual_viewer_button), fontWeight = FontWeight.Bold, maxLines = 1)
+                                        }
+                                    } else {
+                                        IconButton(
+                                            onClick = { showManualViewer = true },
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MenuBook,
+                                                contentDescription = stringResource(R.string.manual_viewer_button),
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
                                 IconButton(
                                     onClick = { GameLibraryRepository.toggleFavorite(context, target.id) },
                                     modifier = Modifier.size(34.dp)
@@ -972,6 +1028,14 @@ internal fun GameHubSecondaryPreview(
                                 showEmulatorPicker = false
                             },
                             onDismiss = { showEmulatorPicker = false }
+                        )
+                    }
+                    if (showManualViewer && !target.manualUri.isNullOrBlank()) {
+                        GameManualViewerOverlay(
+                            game = target,
+                            manualUri = target.manualUri,
+                            registerGamepad = false,
+                            onDismiss = { showManualViewer = false }
                         )
                     }
                 }

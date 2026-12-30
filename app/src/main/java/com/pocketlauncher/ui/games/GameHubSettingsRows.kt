@@ -1,6 +1,7 @@
 package com.pocketlauncher.ui.games
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -83,12 +85,15 @@ internal data class HubSettingsGroup(
 internal sealed class HubSettingRow(val key: String) {
     // General
     data object FavoritesFirst : HubSettingRow("fav_first")
+    data object PreferMetadataTitles : HubSettingRow("prefer_meta_titles")
     data object ShowSystemBadges : HubSettingRow("show_sys_badges")
     data object ShowSystemNames : HubSettingRow("show_sys_names")
     data object ShowPlaytimeInList : HubSettingRow("show_playtime_list")
     data object UsageStatsPlaytime : HubSettingRow("usage_stats_playtime")
     data object ShowAndroid : HubSettingRow("show_android")
     data object ShowEmpty : HubSettingRow("show_empty")
+    data object ShowActivityLog : HubSettingRow("show_activity_log")
+    data object ShowSurpriseMe : HubSettingRow("show_surprise_me")
     data object Slideshow : HubSettingRow("slideshow")
     data object SlideshowSpeed : HubSettingRow("slideshow_speed")
     data object LaunchTour : HubSettingRow("tour")
@@ -104,6 +109,7 @@ internal sealed class HubSettingRow(val key: String) {
     data object Density : HubSettingRow("density")
     data object CornerRadius : HubSettingRow("corner_radius")
     data object CoverFit : HubSettingRow("cover_fit")
+    data object ArtStyle : HubSettingRow("art_style")
     data object SystemCardGameArt : HubSettingRow("sys_card_game_art")
     data object ShowPhysicalArt : HubSettingRow("physical_art")
     data object ShowMarquee : HubSettingRow("show_marquee")
@@ -130,7 +136,9 @@ internal sealed class HubSettingRow(val key: String) {
 
     // Collections
     data object CreateCollection : HubSettingRow("create_col")
+    data object CreateSmartCollection : HubSettingRow("create_smart_col")
     data class CustomCol(val col: GameCollection) : HubSettingRow("col_${col.id}")
+    data class SmartCol(val col: com.pocketlauncher.data.games.SmartGameCollection) : HubSettingRow("smart_col_${col.id}")
 
     // Emulators
     data class SystemEmu(val system: GameSystem) : HubSettingRow("emu_${system.id}")
@@ -418,6 +426,23 @@ internal fun SettingsRowsList(
                                         onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubCoverFit(context, vals[i]) }
                                     )
                                 }
+                                HubSettingRow.ArtStyle -> {
+                                    val styles = listOf("AUTO", "COVERS", "3DBOXES", "MIXIMAGES")
+                                    val aIdx = styles.indexOfFirst { it.equals(prefs.gameHubArtStyle, ignoreCase = true) }.coerceAtLeast(0)
+                                    HubSegmentedCard(
+                                        title = stringResource(R.string.pocket_hub_art_style_title),
+                                        options = listOf(
+                                            stringResource(R.string.pocket_hub_art_style_auto),
+                                            stringResource(R.string.pocket_hub_art_style_covers),
+                                            stringResource(R.string.pocket_hub_art_style_3dboxes),
+                                            stringResource(R.string.pocket_hub_art_style_miximages)
+                                        ),
+                                        selectedIdx = aIdx,
+                                        focused = focused,
+                                        columnsPerRow = 2,
+                                        onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubArtStyle(context, styles[i]) }
+                                    )
+                                }
                                 HubSettingRow.SystemCardGameArt -> HubSwitchCard(stringResource(R.string.pocket_hub_sys_card_game_art), stringResource(R.string.pocket_hub_sys_card_game_art_sub), prefs.gameHubSystemCardGameArt, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowPhysicalArt -> HubSwitchCard(stringResource(R.string.pocket_hub_show_physical_art), stringResource(R.string.pocket_hub_show_physical_art_sub), prefs.gameHubShowPhysicalArt, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowMarquee -> HubSwitchCard(stringResource(R.string.pocket_hub_show_marquee), stringResource(R.string.pocket_hub_show_marquee_sub), prefs.gameHubShowMarquee, focused) { onFocusRow(idx); onTogglePref(row, it) }
@@ -552,6 +577,7 @@ internal fun SettingsRowsList(
                                     focused
                                 ) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.FavoritesFirst -> HubSwitchCard(stringResource(R.string.game_hub_settings_favorites_first), stringResource(R.string.game_hub_settings_favorites_first_sub), prefs.gameHubFavoritesFirst, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.PreferMetadataTitles -> HubSwitchCard(stringResource(R.string.game_hub_settings_prefer_metadata_titles), stringResource(R.string.game_hub_settings_prefer_metadata_titles_sub), prefs.gameHubPreferMetadataTitles, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.Slideshow -> HubSwitchCard(stringResource(R.string.game_hub_settings_slideshow), stringResource(R.string.game_hub_settings_slideshow_sub), prefs.gameHubSlideshowEnabled, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.SlideshowSpeed -> {
                                     val steps = listOf(3, 5, 8, 12)
@@ -566,6 +592,8 @@ internal fun SettingsRowsList(
                                 }
                                 HubSettingRow.ShowAndroid -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_android), stringResource(R.string.game_hub_settings_show_android_sub), prefs.gameHubShowAndroidGames, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowEmpty -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_empty_systems), stringResource(R.string.game_hub_settings_show_empty_systems_sub), prefs.gameHubShowEmptySystems, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.ShowActivityLog -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_activity_log), stringResource(R.string.game_hub_settings_show_activity_log_sub), prefs.gameHubShowActivityLog, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.ShowSurpriseMe -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_surprise_me), stringResource(R.string.game_hub_settings_show_surprise_me_sub), prefs.gameHubShowSurpriseMe, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.LaunchTour -> HubActionItemCard(Icons.Rounded.AutoAwesome, stringResource(R.string.game_hub_tour_relaunch), stringResource(R.string.game_hub_tour_relaunch_sub), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
 
                                 HubSettingRow.RomsFolder -> HubActionItemCard(Icons.Rounded.FolderOpen, stringResource(R.string.settings_game_hub_roms_folder), prefs.gameHubRomsTreeUri?.let { GameHubStorage.formatDisplayPath("", it) } ?: stringResource(R.string.settings_game_hub_roms_folder_sub), focused, if (prefs.gameHubRomsTreeUri != null) Icons.Rounded.Close else null, secFocused, { onFocusRow(idx); onActivate(row, false) }, { onFocusRow(idx); onActivate(row, true) })
@@ -594,7 +622,76 @@ internal fun SettingsRowsList(
                                 HubSettingRow.UnhideAllSystems -> HubActionItemCard(Icons.Rounded.Visibility, stringResource(R.string.pocket_hub_unhide_systems, prefs.gameHubHiddenSystems.size), stringResource(R.string.settings_game_hub_library_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
 
                                 HubSettingRow.CreateCollection -> HubActionItemCard(Icons.Rounded.Add, stringResource(R.string.game_hub_collection_create), stringResource(R.string.game_hub_collections_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
+                                HubSettingRow.CreateSmartCollection -> HubActionItemCard(Icons.Rounded.AutoAwesome, stringResource(R.string.smart_col_create_title), stringResource(R.string.smart_col_create_subtitle), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                                 is HubSettingRow.CustomCol -> HubActionItemCard(Icons.Rounded.Edit, row.col.name, stringResource(R.string.game_hub_system_game_count, row.col.gameIds.size), focused, Icons.Rounded.Delete, secFocused, { onFocusRow(idx); onActivate(row, false) }, { onFocusRow(idx); onActivate(row, true) })
+                                is HubSettingRow.SmartCol -> {
+                                    val matchCount = remember(libraryState.games, row.col) {
+                                        com.pocketlauncher.data.games.SmartCollectionEvaluator.evaluate(
+                                            games = libraryState.games,
+                                            rule = row.col.rule,
+                                            raSummaries = RetroAchievementsService.summariesByGameId.value,
+                                            backlogMap = com.pocketlauncher.data.games.ActivityLogRepository.backlogStatusByGameId.value,
+                                            firstSeenMap = com.pocketlauncher.data.games.ActivityLogRepository.firstSeenMsByGameId.value
+                                        ).size
+                                    }
+                                    val shape = RoundedCornerShape(14.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .clip(shape)
+                                            .background(if (focused) colors.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                            .then(if (focused && !secFocused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+                                            .clickable { onFocusRow(idx); onActivate(row, false) }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                                        ) {
+                                            SmartCollectionEmblem(
+                                                collection = row.col,
+                                                isFocused = focused,
+                                                size = 34.dp
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = row.col.name,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (focused) colors.onSecondaryContainer else colors.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.smart_col_row_subtitle, matchCount),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (focused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (secFocused) colors.errorContainer else androidx.compose.ui.graphics.Color.Transparent,
+                                                border = if (secFocused) BorderStroke(2.dp, colors.error) else null,
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { onFocusRow(idx); onActivate(row, true) }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Delete,
+                                                        contentDescription = stringResource(R.string.action_delete),
+                                                        tint = if (secFocused) colors.onErrorContainer else colors.error,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
 
                                 is HubSettingRow.SystemEmu -> {
                                     val system = row.system
@@ -662,7 +759,8 @@ internal fun SettingsRowsList(
                                         ),
                                         selectedIdx = pIdx,
                                         focused = focused,
-                                        disabledIndices = if (hasSgdbKey) emptySet() else setOf(3)
+                                        disabledIndices = if (hasSgdbKey) emptySet() else setOf(3),
+                                        columnsPerRow = 2
                                     ) { i ->
                                         if (i == 3 && !hasSgdbKey) return@HubSegmentedCard
                                         onFocusRow(idx)
@@ -700,10 +798,15 @@ internal fun SettingsRowsList(
                                     val enabledLabels = buildList {
                                         if (prefs.gameHubScrapeMetadata) add(stringResource(R.string.pocket_hub_scrape_opt_metadata))
                                         if (prefs.gameHubScrapeCovers) add(stringResource(R.string.pocket_hub_scrape_opt_covers))
+                                        if (prefs.gameHubScrapeBackcovers) add(stringResource(R.string.pocket_hub_scrape_opt_backcovers))
+                                        if (prefs.gameHubScrape3dBoxes) add(stringResource(R.string.pocket_hub_scrape_opt_3dboxes))
+                                        if (prefs.gameHubScrapeMiximages) add(stringResource(R.string.pocket_hub_scrape_opt_miximages))
                                         if (prefs.gameHubScrapeScreenshots) add(stringResource(R.string.pocket_hub_scrape_opt_screenshots))
+                                        if (prefs.gameHubScrapeTitlescreens) add(stringResource(R.string.pocket_hub_scrape_opt_titlescreens))
                                         if (prefs.gameHubScrapeFanart) add(stringResource(R.string.pocket_hub_scrape_opt_fanart))
                                         if (prefs.gameHubScrapeMarquees) add(stringResource(R.string.pocket_hub_scrape_opt_marquees))
                                         if (prefs.gameHubScrapePhysicalMedia) add(stringResource(R.string.pocket_hub_scrape_opt_physical))
+                                        if (prefs.gameHubScrapeManuals) add(stringResource(R.string.pocket_hub_scrape_opt_manuals))
                                         if (prefs.gameHubScrapeVideos) add(stringResource(R.string.pocket_hub_scrape_opt_videos))
                                     }
                                     val summary = if (enabledLabels.isEmpty()) {

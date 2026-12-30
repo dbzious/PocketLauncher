@@ -179,6 +179,8 @@ import com.pocketlauncher.display.DisplayState
 import com.pocketlauncher.input.GamepadAction
 import com.pocketlauncher.input.GamepadDispatcher
 import com.pocketlauncher.ui.components.CompactDialog
+import com.pocketlauncher.ui.components.drawerBottomBleed
+import com.pocketlauncher.ui.components.drawerOpenBottomBorder
 import com.pocketlauncher.ui.components.CompactDialogButton
 import kotlin.math.roundToInt
 
@@ -525,11 +527,8 @@ fun SettingsScreen(
                 .graphicsLayer {
                     translationY = pullAnim.value
                 }
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    shape = sheetShape
-                )
+                .drawerBottomBleed(sheetTintColor)
+                .drawerOpenBottomBorder(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

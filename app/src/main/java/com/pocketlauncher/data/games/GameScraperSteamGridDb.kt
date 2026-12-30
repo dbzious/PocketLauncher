@@ -82,17 +82,70 @@ internal object SteamGridDbClient {
     }
 
     fun fetchBestMatch(query: String, apiKey: String): ScrapedGameData? {
-        val hits = searchGames(query, apiKey, limit = 5)
+        val hits = searchGames(query, apiKey, limit = 10)
         val best = pickBestHit(query, hits) ?: return null
         return fetchArtworkForGame(best, apiKey)
     }
 
+    private val NOISE_WORDS = setOf("the", "a", "an", "of", "and", "version", "edition", "ver")
+    private val TOKEN_SPLIT_REGEX = Regex("""[^a-z0-9]+""")
+
+    private fun tokenizeForMatch(raw: String): List<String> =
+        com.pocketlauncher.util.TextNormalization.stripDiacritics(raw)
+            .lowercase(Locale.ROOT)
+            .split(TOKEN_SPLIT_REGEX)
+            .filter { it.isNotBlank() && it !in NOISE_WORDS }
+
+    private fun isNumberToken(token: String): Boolean = token.all { it.isDigit() }
+
     internal fun pickBestHit(query: String, hits: List<SgdbSearchHit>): SgdbSearchHit? {
         if (hits.isEmpty()) return null
         val normQuery = GameScraper.normalizeMatchKey(query)
-        return hits.firstOrNull { GameScraper.normalizeMatchKey(it.name) == normQuery }
-            ?: hits.firstOrNull { GameScraper.normalizeMatchKey(it.name).contains(normQuery) }
-            ?: hits.first()
+        hits.firstOrNull { GameScraper.normalizeMatchKey(it.name) == normQuery }?.let { return it }
+
+        val queryTokens = tokenizeForMatch(query).toSet()
+        if (queryTokens.isEmpty()) return null
+        val queryNumbers = queryTokens.filter(::isNumberToken).toSet()
+
+        var bestHit: SgdbSearchHit? = null
+        var bestScore = 0.0
+
+        for (hit in hits) {
+            val hitTokens = tokenizeForMatch(hit.name).toSet()
+            if (hitTokens.isEmpty()) continue
+            val matched = queryTokens.intersect(hitTokens)
+            if (matched.isEmpty()) continue
+
+            // Multi-word queries must not accept a hit that shares only a single franchise word
+            // (e.g. "Pokemon Boundless Black 2" must NEVER match "Pokemon Pinball").
+            if (queryTokens.size >= 2 && hitTokens.size >= 2 && matched.size < 2) continue
+
+            val precision = matched.size.toDouble() / hitTokens.size.toDouble()
+            val recall = matched.size.toDouble() / queryTokens.size.toDouble()
+            var f1 = (2.0 * precision * recall) / (precision + recall)
+
+            // Sequel/number alignment: reward matching sequel number, penalize mismatched sequel numbers
+            val hitNumbers = hitTokens.filter(::isNumberToken).toSet()
+            if (queryNumbers.isNotEmpty() || hitNumbers.isNotEmpty()) {
+                when {
+                    queryNumbers == hitNumbers -> f1 += 0.08
+                    queryNumbers.isNotEmpty() && hitNumbers.isNotEmpty() && queryNumbers.intersect(hitNumbers).isEmpty() -> f1 -= 0.30
+                    else -> f1 -= 0.12
+                }
+            }
+
+            // Require every distinctive word of the candidate hit to be well-represented
+            // (rejects unrelated spin-offs whose extra words don't appear in the query)
+            if (precision < 0.60) continue
+
+            if (f1 > bestScore) {
+                bestScore = f1
+                bestHit = hit
+            }
+        }
+
+        // Strict minimum similarity threshold: never blindly fall back to hits.first()
+        return if (bestScore >= 0.55) bestHit else null
     }
 
     internal fun parseFirstAssetUrl(rawJson: String): String? = runCatching {

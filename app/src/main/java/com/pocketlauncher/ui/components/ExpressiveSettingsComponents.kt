@@ -69,11 +69,12 @@ fun <T> ExpressiveSegmentedControl(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    disabledOptions: Set<T> = emptySet()
+    disabledOptions: Set<T> = emptySet(),
+    columnsPerRow: Int? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val animEnabled = LocalAnimationsEnabled.current
-    val useFlow = options.size > 4 || options.any { it.second.length > 14 }
+    val useFlow = columnsPerRow == null && (options.size > 4 || options.any { it.second.length > 14 })
 
     @Composable
     fun SegmentChip(
@@ -154,7 +155,26 @@ fun <T> ExpressiveSegmentedControl(
         }
     }
 
-    if (useFlow) {
+    if (columnsPerRow != null && columnsPerRow > 0) {
+        androidx.compose.foundation.layout.Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = modifier.fillMaxWidth()
+        ) {
+            options.chunked(columnsPerRow).forEach { rowItems ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    rowItems.forEachIndexed { localIdx, (opt, label) ->
+                        SegmentChip(opt, label, localIdx, rowItems.size, Modifier.weight(1f))
+                    }
+                    repeat(columnsPerRow - rowItems.size) {
+                        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    } else if (useFlow) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),

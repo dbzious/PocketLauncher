@@ -110,6 +110,7 @@ internal val LocalHubModalGamepadStack = compositionLocalOf<HubModalGamepadStack
 internal fun RegisterHubModalGamepad(
     hints: List<GamepadHint>,
     dimAndBlurBackdrop: Boolean = true,
+    enabled: Boolean = true,
     onAction: (GamepadAction) -> Boolean
 ) {
     val stack = LocalHubModalGamepadStack.current ?: return
@@ -118,11 +119,19 @@ internal fun RegisterHubModalGamepad(
     val latestAction by rememberUpdatedState(onAction)
 
     SideEffect {
-        stack.pushOrUpdate(token, latestHints, dimAndBlurBackdrop) { action -> latestAction(action) }
+        if (enabled) {
+            stack.pushOrUpdate(token, latestHints, dimAndBlurBackdrop) { action -> latestAction(action) }
+        } else {
+            stack.pop(token)
+        }
     }
 
-    DisposableEffect(stack, token, dimAndBlurBackdrop) {
-        stack.pushOrUpdate(token, latestHints, dimAndBlurBackdrop) { action -> latestAction(action) }
+    DisposableEffect(stack, token, dimAndBlurBackdrop, enabled) {
+        if (enabled) {
+            stack.pushOrUpdate(token, latestHints, dimAndBlurBackdrop) { action -> latestAction(action) }
+        } else {
+            stack.pop(token)
+        }
         onDispose { stack.pop(token) }
     }
 }
@@ -136,6 +145,8 @@ internal enum class PlayersFilter {
 internal enum class SystemHeaderAction {
     SHRINK_GRID,
     ENLARGE_GRID,
+    ACTIVITY_LOG,
+    SURPRISE_ME,
     SEARCH,
     SETTINGS
 }
@@ -146,6 +157,7 @@ internal enum class GamesHeaderAction {
     NEXT_COLLECTION,
     SHRINK_GRID,
     ENLARGE_GRID,
+    SURPRISE_ME,
     FILTERS,
     FAVORITES_FIRST,
     SETTINGS
@@ -177,9 +189,23 @@ internal object GameHubNavigation {
     const val RECENT_GAMES_LIMIT = 15
     const val SEARCH_MIN_QUERY_LENGTH = 2
 
-    fun systemHeaderActions(): List<SystemHeaderAction> = SystemHeaderAction.entries
+    fun systemHeaderActions(
+        showActivityLog: Boolean = true,
+        showSurpriseMe: Boolean = true
+    ): List<SystemHeaderAction> = buildList {
+        add(SystemHeaderAction.SHRINK_GRID)
+        add(SystemHeaderAction.ENLARGE_GRID)
+        if (showActivityLog) add(SystemHeaderAction.ACTIVITY_LOG)
+        if (showSurpriseMe) add(SystemHeaderAction.SURPRISE_ME)
+        add(SystemHeaderAction.SEARCH)
+        add(SystemHeaderAction.SETTINGS)
+    }
 
-    fun gamesHeaderActions(gamesViewMode: GameHubViewMode): List<GamesHeaderAction> = buildList {
+    fun gamesHeaderActions(
+        gamesViewMode: GameHubViewMode,
+        showActivityLog: Boolean = true,
+        showSurpriseMe: Boolean = true
+    ): List<GamesHeaderAction> = buildList {
         add(GamesHeaderAction.BACK)
         add(GamesHeaderAction.PREV_COLLECTION)
         add(GamesHeaderAction.NEXT_COLLECTION)
@@ -187,6 +213,7 @@ internal object GameHubNavigation {
             add(GamesHeaderAction.SHRINK_GRID)
             add(GamesHeaderAction.ENLARGE_GRID)
         }
+        if (showSurpriseMe) add(GamesHeaderAction.SURPRISE_ME)
         add(GamesHeaderAction.FILTERS)
         add(GamesHeaderAction.FAVORITES_FIRST)
         add(GamesHeaderAction.SETTINGS)
@@ -383,29 +410,33 @@ internal object GameHubNavigation {
         return if (ch in 'A'..'Z') ch else '#'
     }
 
+    fun alphabeticalJumpBucket(game: GameEntry, favoritesFirst: Boolean): Char =
+        if (favoritesFirst && game.isFavorite) '★' else alphabeticalBucket(game.cleanTitle)
+
     fun nextAlphabeticalJumpIndex(
         games: List<GameEntry>,
         currentIndex: Int,
-        forward: Boolean
+        forward: Boolean,
+        favoritesFirst: Boolean = false
     ): Int {
         if (games.isEmpty()) return 0
         val idx = currentIndex.coerceIn(0, games.lastIndex)
-        val currentBucket = alphabeticalBucket(games[idx].cleanTitle)
+        val currentBucket = alphabeticalJumpBucket(games[idx], favoritesFirst)
         if (forward) {
             for (i in (idx + 1)..games.lastIndex) {
-                if (alphabeticalBucket(games[i].cleanTitle) != currentBucket) return i
+                if (alphabeticalJumpBucket(games[i], favoritesFirst) != currentBucket) return i
             }
             return games.lastIndex
         } else {
             var firstOfCurrent = idx
-            while (firstOfCurrent > 0 && alphabeticalBucket(games[firstOfCurrent - 1].cleanTitle) == currentBucket) {
+            while (firstOfCurrent > 0 && alphabeticalJumpBucket(games[firstOfCurrent - 1], favoritesFirst) == currentBucket) {
                 firstOfCurrent--
             }
             if (firstOfCurrent < idx) return firstOfCurrent
             if (firstOfCurrent == 0) return 0
-            val prevBucket = alphabeticalBucket(games[firstOfCurrent - 1].cleanTitle)
+            val prevBucket = alphabeticalJumpBucket(games[firstOfCurrent - 1], favoritesFirst)
             var firstOfPrev = firstOfCurrent - 1
-            while (firstOfPrev > 0 && alphabeticalBucket(games[firstOfPrev - 1].cleanTitle) == prevBucket) {
+            while (firstOfPrev > 0 && alphabeticalJumpBucket(games[firstOfPrev - 1], favoritesFirst) == prevBucket) {
                 firstOfPrev--
             }
             return firstOfPrev

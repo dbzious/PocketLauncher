@@ -762,8 +762,8 @@ private fun HomeScreenBody(
                     }
                 }
             }
-            .pointerInput(params.screenSettings.dockEnabled, homeDrag.dockBounds, homeDrag.dockSlotBounds, isAnyDragging, homeAux.openFolderId, homeAux.resizingWidgetId) {
-                if (!params.screenSettings.dockEnabled || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null) return@pointerInput
+            .pointerInput(params.screenSettings.dockEnabled, homeDrag.dockBounds, homeDrag.dockSlotBounds, isAnyDragging, homeAux.openFolderId, homeAux.resizingWidgetId, isOnSpecialPage) {
+                if (!params.screenSettings.dockEnabled || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || isOnSpecialPage) return@pointerInput
                 awaitEachGesture {
                     if (latestIsOnSpecialPage) { awaitFirstDown(requireUnconsumed = false); return@awaitEachGesture }
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1038,6 +1038,13 @@ private fun HomeDesktopStage(
                                                 SwipeDownAction.APP_DRAWER -> openDrawerClearingFocus()
                                                 SwipeDownAction.LAUNCHER_SETTINGS -> openSettingsClearingFocus()
                                                 SwipeDownAction.POCKET_HUB -> openPocketHubClearingFocus()
+                                                SwipeDownAction.UNIVERSAL_SEARCH -> {
+                                                    homeAux.focusedCell = null
+                                                    local.focusedDockSlot = null
+                                                    homeAux.focusHintVisible = false
+                                                    val searchTarget = if (params.isDualScreenActive) "primary" else homeScreenKey
+                                                    com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = searchTarget)
+                                                }
                                                 SwipeDownAction.NONE -> Unit
                                             }
                                         }
@@ -1046,8 +1053,8 @@ private fun HomeDesktopStage(
                                 }
                             }
                         }
-                        .pointerInput(!isAnyDragging && homeAux.openFolderId == null, homeAux.resizingWidgetId) {
-                            if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null) return@pointerInput
+                        .pointerInput(!isAnyDragging && homeAux.openFolderId == null, homeAux.resizingWidgetId, latestIsOnSpecialPage) {
+                            if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || latestIsOnSpecialPage) return@pointerInput
                             var totalUp = 0f
                             var triggered = false
                             detectVerticalDragGestures(

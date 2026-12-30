@@ -60,6 +60,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
@@ -117,6 +120,7 @@ internal sealed class GameHubCollection(val key: String) {
     data object Favorites : GameHubCollection("__favorites__")
     data object Recents : GameHubCollection("__recents__")
     data class Custom(val collection: GameCollection) : GameHubCollection("custom:${collection.id}")
+    data class Smart(val smartCollection: com.pocketlauncher.data.games.SmartGameCollection) : GameHubCollection("smart:${smartCollection.id}")
     data class System(val system: GameSystem) : GameHubCollection(system.id)
 }
 
@@ -126,6 +130,7 @@ internal fun GameHubCollection.label(): String = when (this) {
     GameHubCollection.Favorites -> stringResource(R.string.game_hub_collection_favorites)
     GameHubCollection.Recents -> stringResource(R.string.game_hub_collection_recents)
     is GameHubCollection.Custom -> collection.name
+    is GameHubCollection.Smart -> smartCollection.name
     is GameHubCollection.System -> system.displayName
 }
 
@@ -137,6 +142,13 @@ internal fun gamesForCollection(
     GameHubCollection.Favorites -> visibleGames.filter { it.isFavorite }
     GameHubCollection.Recents -> GameHubNavigation.recentGames(visibleGames)
     is GameHubCollection.Custom -> visibleGames.filter { it.id in collection.collection.gameIds }
+    is GameHubCollection.Smart -> com.pocketlauncher.data.games.SmartCollectionEvaluator.evaluate(
+        games = visibleGames,
+        rule = collection.smartCollection.rule,
+        raSummaries = com.pocketlauncher.data.games.RetroAchievementsService.summariesByGameId.value,
+        backlogMap = com.pocketlauncher.data.games.ActivityLogRepository.backlogStatusByGameId.value,
+        firstSeenMap = com.pocketlauncher.data.games.ActivityLogRepository.firstSeenMsByGameId.value
+    )
     is GameHubCollection.System -> visibleGames.filter { it.systemId == collection.system.id }
 }
 
@@ -154,6 +166,7 @@ internal fun GameHubSystemSelector(
     reorderingSystemKey: String? = null,
     heroContent: (@Composable (isExpandedShowcase: Boolean) -> Unit)? = null,
     heroVisible: Boolean = false,
+    heroSyncKey: Any = Unit,
     onHeroBottomPxChanged: (Float) -> Unit = {},
     onHeroRevealFracChanged: (Float) -> Unit = {},
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
@@ -171,6 +184,8 @@ internal fun GameHubSystemSelector(
     contextMenuKey: String? = null,
     collectionBoundsMap: MutableMap<String, IntRect>? = null,
     onOpenSearch: () -> Unit = {},
+    onOpenActivityLog: () -> Unit = {},
+    onOpenSurpriseMe: () -> Unit = {},
     onRescan: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -186,7 +201,9 @@ internal fun GameHubSystemSelector(
         GameHubCollection.All -> "all"
         GameHubCollection.Favorites -> "favorites"
         GameHubCollection.Recents -> "recents"
-        is GameHubCollection.Custom -> null
+        is GameHubCollection.Custom -> com.pocketlauncher.util.TextNormalization.stripDiacritics(col.collection.name)
+            .lowercase(java.util.Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), "").takeIf { it.isNotBlank() }
+        is GameHubCollection.Smart -> smartCollectionThemeSlug(col.smartCollection).takeIf { it.isNotBlank() }
     }
     val densityScale = when (prefs.gameHubDensity) {
         "COMPACT" -> 0.88f
@@ -310,9 +327,9 @@ internal fun GameHubSystemSelector(
             val pool = gamesForCollection(col, allGames)
             val featuredId = (col as? GameHubCollection.System)?.let { prefs.gameHubSystemFeaturedGames[it.system.id] }
             val featured = featuredId?.let { id -> pool.firstOrNull { it.id == id } }
-            val pick = featured?.takeIf { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() || !it.coverUri.isNullOrBlank() }
+            val pick = featured?.takeIf { !it.effectiveBackdropUri.isNullOrBlank() }
                 ?: pool.firstOrNull { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() }
-                ?: pool.firstOrNull { !it.coverUri.isNullOrBlank() }
+                ?: pool.firstOrNull { !it.effectiveBackdropUri.isNullOrBlank() }
                 ?: pool.firstOrNull()
             col.key to pick
         }
@@ -359,6 +376,7 @@ internal fun GameHubSystemSelector(
         transparentSheetWhenFlat = hasWindowThemeBg,
         bottomInset = bottomContentPadding,
         hapticEnabled = prefs.hapticEnabled,
+        syncKey = heroSyncKey,
         heroBlurDp = if (contextBlurRadius > 0.1f) contextBlurRadius.dp else 0.dp,
         headerBlurDp = if (contextBlurRadius > 0.1f) contextBlurRadius.dp else 0.dp,
         onSheetTopInWindowChanged = onHeroBottomPxChanged,
@@ -447,8 +465,40 @@ internal fun GameHubSystemSelector(
             }
 
             val squircleShape = RoundedCornerShape(12.dp)
+            val activityFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.ACTIVITY_LOG
+            val surpriseFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SURPRISE_ME
             val searchFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SEARCH
             val settingsFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SETTINGS
+            if (prefs.gameHubShowActivityLog) {
+                FilledTonalIconButton(
+                    onClick = onOpenActivityLog,
+                    shape = squircleShape,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .then(if (activityFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BarChart,
+                        contentDescription = stringResource(R.string.activity_log_title),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+            if (prefs.gameHubShowSurpriseMe) {
+                FilledTonalIconButton(
+                    onClick = onOpenSurpriseMe,
+                    shape = squircleShape,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .then(if (surpriseFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Casino,
+                        contentDescription = stringResource(R.string.surprise_me_title),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
             FilledTonalIconButton(
                 onClick = onOpenSearch,
                 shape = squircleShape,
@@ -1231,7 +1281,7 @@ private fun SystemSelectorCard(
     ) {
         Box(modifier = Modifier.fillMaxSize().then(com.pocketlauncher.ui.components.etchedGlass())) {
             // Theme background or representative game art backdrop
-            val artUri = themeBgUri ?: previewGame?.fanartUri ?: previewGame?.screenshotUri ?: previewGame?.coverUri
+            val artUri = themeBgUri ?: previewGame?.effectiveBackdropUri
             if (!artUri.isNullOrBlank()) {
                 val cardBlurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
                     backdropBlur,
@@ -1385,7 +1435,7 @@ private fun SystemSelectorListRow(
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val artUri = themeBgUri ?: previewGame?.fanartUri ?: previewGame?.screenshotUri ?: previewGame?.coverUri
+            val artUri = themeBgUri ?: previewGame?.effectiveBackdropUri
             if (!artUri.isNullOrBlank()) {
                 val rowBlurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
                     backdropBlur,
@@ -1545,6 +1595,14 @@ internal fun CollectionEmblem(
         )
         return
     }
+    if (collection is GameHubCollection.Smart) {
+        SmartCollectionEmblem(
+            collection = collection.smartCollection,
+            isFocused = isFocused,
+            size = size
+        )
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val iconSize = (size.value * 0.48f).dp
     Surface(
@@ -1580,6 +1638,12 @@ internal fun CollectionEmblem(
                     imageVector = Icons.Rounded.CollectionsBookmark,
                     contentDescription = null,
                     tint = if (isFocused) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    modifier = Modifier.size(iconSize)
+                )
+                is GameHubCollection.Smart -> Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = if (isFocused) colors.onPrimaryContainer else colors.primary,
                     modifier = Modifier.size(iconSize)
                 )
                 is GameHubCollection.System -> Text(
