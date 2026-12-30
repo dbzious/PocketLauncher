@@ -158,7 +158,6 @@ internal enum class GamesHeaderAction {
     SHRINK_GRID,
     ENLARGE_GRID,
     SURPRISE_ME,
-    ACTIVITY_LOG,
     FILTERS,
     FAVORITES_FIRST,
     SETTINGS
@@ -215,7 +214,6 @@ internal object GameHubNavigation {
             add(GamesHeaderAction.ENLARGE_GRID)
         }
         if (showSurpriseMe) add(GamesHeaderAction.SURPRISE_ME)
-        if (showActivityLog) add(GamesHeaderAction.ACTIVITY_LOG)
         add(GamesHeaderAction.FILTERS)
         add(GamesHeaderAction.FAVORITES_FIRST)
         add(GamesHeaderAction.SETTINGS)
@@ -412,29 +410,33 @@ internal object GameHubNavigation {
         return if (ch in 'A'..'Z') ch else '#'
     }
 
+    fun alphabeticalJumpBucket(game: GameEntry, favoritesFirst: Boolean): Char =
+        if (favoritesFirst && game.isFavorite) '★' else alphabeticalBucket(game.cleanTitle)
+
     fun nextAlphabeticalJumpIndex(
         games: List<GameEntry>,
         currentIndex: Int,
-        forward: Boolean
+        forward: Boolean,
+        favoritesFirst: Boolean = false
     ): Int {
         if (games.isEmpty()) return 0
         val idx = currentIndex.coerceIn(0, games.lastIndex)
-        val currentBucket = alphabeticalBucket(games[idx].cleanTitle)
+        val currentBucket = alphabeticalJumpBucket(games[idx], favoritesFirst)
         if (forward) {
             for (i in (idx + 1)..games.lastIndex) {
-                if (alphabeticalBucket(games[i].cleanTitle) != currentBucket) return i
+                if (alphabeticalJumpBucket(games[i], favoritesFirst) != currentBucket) return i
             }
             return games.lastIndex
         } else {
             var firstOfCurrent = idx
-            while (firstOfCurrent > 0 && alphabeticalBucket(games[firstOfCurrent - 1].cleanTitle) == currentBucket) {
+            while (firstOfCurrent > 0 && alphabeticalJumpBucket(games[firstOfCurrent - 1], favoritesFirst) == currentBucket) {
                 firstOfCurrent--
             }
             if (firstOfCurrent < idx) return firstOfCurrent
             if (firstOfCurrent == 0) return 0
-            val prevBucket = alphabeticalBucket(games[firstOfCurrent - 1].cleanTitle)
+            val prevBucket = alphabeticalJumpBucket(games[firstOfCurrent - 1], favoritesFirst)
             var firstOfPrev = firstOfCurrent - 1
-            while (firstOfPrev > 0 && alphabeticalBucket(games[firstOfPrev - 1].cleanTitle) == prevBucket) {
+            while (firstOfPrev > 0 && alphabeticalJumpBucket(games[firstOfPrev - 1], favoritesFirst) == prevBucket) {
                 firstOfPrev--
             }
             return firstOfPrev

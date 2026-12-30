@@ -133,6 +133,7 @@ internal fun GameHubGameExplorer(
     focusedHeaderAction: GamesHeaderAction? = null,
     heroContent: (@Composable (isExpandedShowcase: Boolean) -> Unit)? = null,
     heroVisible: Boolean = false,
+    heroSyncKey: Any = Unit,
     onHeroBottomPxChanged: (Float) -> Unit = {},
     onHeroRevealFracChanged: (Float) -> Unit = {},
     rightStickY: Float = 0f,
@@ -303,6 +304,7 @@ internal fun GameHubGameExplorer(
         transparentSheetWhenFlat = usesWindowThemeBg,
         bottomInset = bottomContentPadding,
         hapticEnabled = prefs.hapticEnabled,
+        syncKey = heroSyncKey,
         onSheetTopInWindowChanged = onHeroBottomPxChanged,
         onRevealFractionChanged = onHeroRevealFracChanged,
         heroContent = heroContent,
@@ -314,7 +316,6 @@ internal fun GameHubGameExplorer(
         val shrinkFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SHRINK_GRID
         val enlargeFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.ENLARGE_GRID
         val surpriseFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SURPRISE_ME
-        val activityFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.ACTIVITY_LOG
         val filtersFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.FILTERS
         val favFirstFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.FAVORITES_FIRST
         val settingsFocused = usingGamepad && focusedHeaderAction == GamesHeaderAction.SETTINGS
@@ -460,7 +461,7 @@ internal fun GameHubGameExplorer(
                 }
             }
 
-            // Surprise Me & Activity Log quick actions
+            // Surprise Me quick action
             if (prefs.gameHubShowSurpriseMe) {
                 FilledTonalIconButton(
                     onClick = onOpenSurpriseMe,
@@ -472,21 +473,6 @@ internal fun GameHubGameExplorer(
                     Icon(
                         imageVector = Icons.Rounded.Casino,
                         contentDescription = stringResource(R.string.surprise_me_title),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-            if (prefs.gameHubShowActivityLog) {
-                FilledTonalIconButton(
-                    onClick = onOpenActivityLog,
-                    shape = squircleShape,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .then(if (activityFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.BarChart,
-                        contentDescription = stringResource(R.string.activity_log_title),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -840,13 +826,22 @@ internal fun GameHubGameExplorer(
                         .fillMaxSize()
                         .then(com.pocketlauncher.ui.components.etchedGlass())
                 ) {
-                    Text(
-                        text = hudChar.toString(),
-                        style = MaterialTheme.typography.displayMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onPrimaryContainer,
-                        maxLines = 1
-                    )
+                    if (hudChar == '★') {
+                        Icon(
+                            imageVector = Icons.Rounded.Star,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.size(44.dp)
+                        )
+                    } else {
+                        Text(
+                            text = hudChar.toString(),
+                            style = MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onPrimaryContainer,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -1100,9 +1095,13 @@ private fun GameInspectorPane(
                 )
             }
         } else {
-            val secondaryArtUri = if (prefs.gameHubShowPhysicalArt) {
+            val (primaryCoverUri, preferFitPrimary) = remember(target, prefs.gameHubArtStyle) {
+                target.resolvePreferredArt(prefs.gameHubArtStyle)
+            }
+            val rawSecondaryArtUri = if (prefs.gameHubShowPhysicalArt) {
                 target.physicalMediaUri ?: target.box3dUri ?: target.miximageUri ?: target.screenshotUri
             } else target.screenshotUri
+            val secondaryArtUri = rawSecondaryArtUri?.takeIf { it != primaryCoverUri }
             val isSecondaryScreenshot = secondaryArtUri != null && secondaryArtUri == target.screenshotUri
             val installedForSystem = remember(target.systemId) {
                 if (target.androidComponentName != null) emptyList()
@@ -1119,7 +1118,6 @@ private fun GameInspectorPane(
                 }
             }
             val heroBackdropUri = target.effectiveBackdropUri
-            val primaryCoverUri = target.coverUri ?: target.box3dUri ?: target.miximageUri
 
             Column(
                 modifier = Modifier
@@ -1174,15 +1172,20 @@ private fun GameInspectorPane(
                             preferredUri = primaryCoverUri,
                             maxDimension = 540
                         )
-                        val coverAspect = remember(coverBitmap, target.systemId) {
+                        val defaultCoverAspect = remember(target.systemId, preferFitPrimary, primaryCoverUri) {
+                            if (preferFitPrimary && primaryCoverUri == target.miximageUri) 1.35f
+                            else systemDefaultBoxAspect(target.systemId)
+                        }
+                        val coverAspect = remember(coverBitmap, defaultCoverAspect) {
                             if (coverBitmap != null && coverBitmap.height > 0) {
                                 (coverBitmap.width.toFloat() / coverBitmap.height.toFloat()).coerceIn(0.54f, 1.85f)
                             } else {
-                                systemDefaultBoxAspect(target.systemId)
+                                defaultCoverAspect
                             }
                         }
-                        // Give the uncropped box art priority (up to 64% width when physical media/screenshot is shown)
-                        val maxCoverW = stageW * (if (hasSecondary) 0.64f else 0.52f)
+                        // Left asset (Miximage / Box Art / 3D Box) occupies full height of the stage;
+                        // right asset (cartridge/disc or screenshot) uses the remaining width.
+                        val maxCoverW = stageW * (if (hasSecondary) 0.68f else 0.72f)
                         val rawCoverW = stageH * coverAspect
                         val coverW: androidx.compose.ui.unit.Dp
                         val coverH: androidx.compose.ui.unit.Dp
@@ -1196,58 +1199,84 @@ private fun GameInspectorPane(
 
                         Row(
                             modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            // Uncropped box art at its exact natural aspect ratio
                             val coverShape = RoundedCornerShape(12.dp)
                             val hasCoverLoaded = coverBitmap != null
-                            Surface(
-                                shape = coverShape,
-                                color = androidx.compose.ui.graphics.Color.Transparent,
-                                border = if (hasCoverLoaded) BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)) else null,
-                                shadowElevation = if (hasCoverLoaded) 6.dp else 0.dp,
-                                modifier = Modifier
-                                    .width(coverW)
-                                    .height(coverH)
-                            ) {
-                                if (coverBitmap != null) {
-                                    androidx.compose.foundation.Image(
-                                        bitmap = coverBitmap,
-                                        contentDescription = target.title,
-                                        contentScale = ContentScale.FillBounds,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    GameArtImage(
-                                        game = target,
-                                        preferredUri = primaryCoverUri,
-                                        maxDimension = 540,
-                                        contentScale = ContentScale.Fit,
-                                        showPlaceholder = primaryCoverUri.isNullOrBlank(),
-                                        modifier = Modifier.fillMaxSize()
-                                    )
+                            if (preferFitPrimary) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .width(coverW)
+                                        .height(coverH)
+                                ) {
+                                    if (coverBitmap != null) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = coverBitmap,
+                                            contentDescription = target.title,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else if (primaryCoverUri.isNullOrBlank()) {
+                                        GameArtImage(
+                                            game = target,
+                                            preferredUri = null,
+                                            maxDimension = 540,
+                                            contentScale = ContentScale.Fit,
+                                            showPlaceholder = true,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            } else {
+                                Surface(
+                                    shape = coverShape,
+                                    color = androidx.compose.ui.graphics.Color.Transparent,
+                                    border = if (hasCoverLoaded) BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)) else null,
+                                    shadowElevation = if (hasCoverLoaded) 6.dp else 0.dp,
+                                    modifier = Modifier
+                                        .width(coverW)
+                                        .height(coverH)
+                                ) {
+                                    if (coverBitmap != null) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = coverBitmap,
+                                            contentDescription = target.title,
+                                            contentScale = ContentScale.FillBounds,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else if (primaryCoverUri.isNullOrBlank()) {
+                                        GameArtImage(
+                                            game = target,
+                                            preferredUri = null,
+                                            maxDimension = 540,
+                                            contentScale = ContentScale.Fit,
+                                            showPlaceholder = true,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                 }
                             }
 
                             if (hasSecondary) {
-                                val artShape = RoundedCornerShape(14.dp)
-                                Surface(
-                                    shape = artShape,
-                                    color = androidx.compose.ui.graphics.Color.Transparent,
-                                    shadowElevation = 0.dp,
+                                val remainingW = (stageW - coverW - 12.dp).coerceAtLeast(48.dp)
+                                val secondaryMaxW = minOf(remainingW, stageW * 0.34f)
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(if (isSecondaryScreenshot) 1f else 0.84f)
+                                        .width(secondaryMaxW)
+                                        .fillMaxHeight()
                                 ) {
                                     GameArtImage(
                                         game = target,
                                         preferredUri = secondaryArtUri,
-                                        maxDimension = 540,
+                                        maxDimension = 420,
                                         contentScale = ContentScale.Fit,
                                         showPlaceholder = false,
                                         modifier = Modifier
-                                            .fillMaxSize()
+                                            .fillMaxWidth()
+                                            .fillMaxHeight(if (isSecondaryScreenshot) 0.80f else 0.60f)
                                             .padding(if (isSecondaryScreenshot) 2.dp else 4.dp)
                                     )
                                 }

@@ -162,6 +162,7 @@ fun GameHubScreen(
     val searchOverlayOpen by GameLibraryRepository.searchOverlayOpen.collectAsState()
     var optionsGameId by remember { mutableStateOf<String?>(null) }
     var singleScreenInfoGame by remember { mutableStateOf<GameEntry?>(null) }
+    var manualViewerGame by remember { mutableStateOf<GameEntry?>(null) }
     var achievementsDialogGame by remember { mutableStateOf<GameEntry?>(null) }
     var contextMenuTarget by remember { mutableStateOf<Pair<GameHubCollection, androidx.compose.ui.unit.IntRect?>?>(null) }
     var editingSmartCollection by remember { mutableStateOf<com.pocketlauncher.data.games.SmartGameCollection?>(null) }
@@ -376,12 +377,16 @@ fun GameHubScreen(
             if (onOpposite) {
                 lastOppositeLaunchMsHolder[0] = nowMs
             }
-            val defaultDisplayForMode = if (!isDualScreenActive && screenKey == "secondary" && secondaryDisplayId != null) {
+            // On dual-screen handhelds, games ALWAYS default to the top (primary) display,
+            // even if PocketHub itself is configured to show only on the bottom screen.
+            val defaultDisplayForMode = if (hardwareDual) {
+                primaryDisplayId
+            } else if (screenKey == "secondary" && secondaryDisplayId != null) {
                 secondaryDisplayId
             } else {
                 primaryDisplayId
             }
-            val targetDisplayId = if (isDualScreenActive && secondaryDisplayId != null && onOpposite) {
+            val targetDisplayId = if (hardwareDual && secondaryDisplayId != null && onOpposite) {
                 secondaryDisplayId
             } else {
                 defaultDisplayForMode
@@ -408,7 +413,7 @@ fun GameHubScreen(
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    if (isDualScreenActive && targetDisplayId == primaryDisplayId) {
+                    if (hardwareDual && targetDisplayId == primaryDisplayId) {
                         GameLibraryRepository.onGameLaunchedOnTop(game, prefs.gameHubAutoDimBottomOnLaunch)
                     }
                     if (prefs.hapticEnabled) {
@@ -550,7 +555,7 @@ fun GameHubScreen(
                 } else {
                 val modalOpen = modalGamepadStack.hasActiveModal || showTour || showHubSettings || optionsGameId != null || contextMenuTarget != null || searchOverlayOpen
                 val canHandleStart = !showTour && !showHubSettings && optionsGameId == null && contextMenuTarget == null && !searchOverlayOpen && !modalGamepadStack.hasActiveModal
-                val canHandleGameHoldA = isDualScreenActive && !showTour && !showHubSettings && optionsGameId == null && contextMenuTarget == null && !searchOverlayOpen &&
+                val canHandleGameHoldA = hardwareDual && !showTour && !showHubSettings && optionsGameId == null && contextMenuTarget == null && !searchOverlayOpen &&
                     !modalGamepadStack.hasActiveModal && currentStep == GameHubStep.GAMES && focusedGamesHeaderAction == null && filteredGames.isNotEmpty()
                 when {
                     (isDualScreenActive || !modalOpen) && event.keyCode == KeyEvent.KEYCODE_BUTTON_Y -> {
@@ -655,7 +660,11 @@ fun GameHubScreen(
                                     xDownInHubHolder[0] = false
                                     optionsGameId = null
                                     contextMenuTarget = null
-                                    GameLibraryRepository.setSearchOverlayOpen(true)
+                                    val searchTarget = if (hardwareDual) "primary" else screenKey
+                                    GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = searchTarget)
+                                    if (hardwareDual && screenKey == "secondary") {
+                                        onRequestFocusOppositeDisplay()
+                                    }
                                     true
                                 }
                             }
@@ -954,7 +963,11 @@ fun GameHubScreen(
                                         }
                                         SystemHeaderAction.SEARCH -> {
                                             focusedSystemHeaderAction = null
-                                            GameLibraryRepository.setSearchOverlayOpen(true)
+                                            val searchTarget = if (hardwareDual) "primary" else screenKey
+                                            GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = searchTarget)
+                                            if (hardwareDual && screenKey == "secondary") {
+                                                onRequestFocusOppositeDisplay()
+                                            }
                                         }
                                         SystemHeaderAction.SETTINGS -> {
                                             focusedSystemHeaderAction = null
@@ -1123,10 +1136,6 @@ fun GameHubScreen(
                                             focusedGamesHeaderAction = null
                                             showSurpriseMe = true
                                         }
-                                        GamesHeaderAction.ACTIVITY_LOG -> {
-                                            focusedGamesHeaderAction = null
-                                            showActivityLog = true
-                                        }
                                         GamesHeaderAction.FILTERS -> {
                                             focusedGamesHeaderAction = null
                                             showFilterDialog = true
@@ -1200,7 +1209,9 @@ fun GameHubScreen(
                                             }
                                         }
                                         GameHubViewMode.CAROUSEL -> {
-                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = false)
+                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(
+                                                filteredGames, safeGameIndex, forward = false, favoritesFirst = prefs.gameHubFavoritesFirst
+                                            )
                                             if (nextIdx == safeGameIndex) {
                                                 focusedGamesHeaderAction = GamesHeaderAction.BACK
                                                 if (prefs.hapticEnabled) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1209,7 +1220,9 @@ fun GameHubScreen(
                                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                                 }
                                                 focusedGameIndex = nextIdx
-                                                alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                                alphaJumpLetter = GameHubNavigation.alphabeticalJumpBucket(
+                                                    filteredGames[nextIdx], prefs.gameHubFavoritesFirst
+                                                )
                                                 alphaJumpTick++
                                             }
                                         }
@@ -1229,12 +1242,16 @@ fun GameHubScreen(
                                             )
                                         }
                                         GameHubViewMode.CAROUSEL -> {
-                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = true)
+                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(
+                                                filteredGames, safeGameIndex, forward = true, favoritesFirst = prefs.gameHubFavoritesFirst
+                                            )
                                             if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
                                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                             }
                                             focusedGameIndex = nextIdx
-                                            alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                            alphaJumpLetter = GameHubNavigation.alphabeticalJumpBucket(
+                                                filteredGames[nextIdx], prefs.gameHubFavoritesFirst
+                                            )
                                             alphaJumpTick++
                                         }
                                     }
@@ -1245,12 +1262,16 @@ fun GameHubScreen(
                                 if (filteredGames.isNotEmpty()) {
                                     when (gamesViewMode) {
                                         GameHubViewMode.LIST -> {
-                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = false)
+                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(
+                                                filteredGames, safeGameIndex, forward = false, favoritesFirst = prefs.gameHubFavoritesFirst
+                                            )
                                             if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
                                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                             }
                                             focusedGameIndex = nextIdx
-                                            alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                            alphaJumpLetter = GameHubNavigation.alphabeticalJumpBucket(
+                                                filteredGames[nextIdx], prefs.gameHubFavoritesFirst
+                                            )
                                             alphaJumpTick++
                                         }
                                         GameHubViewMode.GRID -> {
@@ -1269,12 +1290,16 @@ fun GameHubScreen(
                                 if (filteredGames.isNotEmpty()) {
                                     when (gamesViewMode) {
                                         GameHubViewMode.LIST -> {
-                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(filteredGames, safeGameIndex, forward = true)
+                                            val nextIdx = GameHubNavigation.nextAlphabeticalJumpIndex(
+                                                filteredGames, safeGameIndex, forward = true, favoritesFirst = prefs.gameHubFavoritesFirst
+                                            )
                                             if (nextIdx != focusedGameIndex && prefs.hapticEnabled) {
                                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                             }
                                             focusedGameIndex = nextIdx
-                                            alphaJumpLetter = GameHubNavigation.alphabeticalBucket(filteredGames[nextIdx].cleanTitle)
+                                            alphaJumpLetter = GameHubNavigation.alphabeticalJumpBucket(
+                                                filteredGames[nextIdx], prefs.gameHubFavoritesFirst
+                                            )
                                             alphaJumpTick++
                                         }
                                         GameHubViewMode.GRID -> {
@@ -1451,6 +1476,7 @@ fun GameHubScreen(
                         focusedHeaderAction = focusedSystemHeaderAction,
                         reorderingSystemKey = reorderingSystemKey,
                         heroVisible = canShowSysHero && prefs.gameHubShowSingleScreenHero,
+                        heroSyncKey = currentStep,
                         onHeroBottomPxChanged = { bottomPx ->
                             if (currentStep == GameHubStep.SYSTEMS) {
                                 GameLibraryRepository.setSingleScreenHeroBottomPx(screenKey, bottomPx)
@@ -1506,7 +1532,11 @@ fun GameHubScreen(
                         collectionBoundsMap = collectionBoundsMap,
                         onOpenSearch = {
                             focusedSystemHeaderAction = null
-                            GameLibraryRepository.setSearchOverlayOpen(true)
+                            val searchTarget = if (hardwareDual) "primary" else screenKey
+                            GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = searchTarget)
+                            if (hardwareDual && screenKey == "secondary") {
+                                onRequestFocusOppositeDisplay()
+                            }
                         },
                         onOpenActivityLog = {
                             focusedSystemHeaderAction = null
@@ -1557,6 +1587,7 @@ fun GameHubScreen(
                             usingGamepad = gamepadDispatcher?.usingGamepad == true,
                             focusedHeaderAction = focusedGamesHeaderAction,
                             heroVisible = canShowGameHero && prefs.gameHubShowSingleScreenHero,
+                            heroSyncKey = currentStep,
                             onHeroBottomPxChanged = { bottomPx ->
                                 if (currentStep == GameHubStep.GAMES) {
                                     GameLibraryRepository.setSingleScreenHeroBottomPx(screenKey, bottomPx)
@@ -1576,6 +1607,7 @@ fun GameHubScreen(
                                         isHeroActive = isGameHeroActive,
                                         isExpandedShowcase = isExpandedShowcase,
                                         onOpenInfo = { singleScreenInfoGame = it },
+                                        onOpenManual = { manualViewerGame = it },
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -1644,6 +1676,12 @@ fun GameHubScreen(
                 GameInfoDialog(
                     game = infoGame,
                     showPhysicalArt = prefs.gameHubShowPhysicalArt,
+                    onOpenManual = if (!infoGame.manualUri.isNullOrBlank()) {
+                        {
+                            singleScreenInfoGame = null
+                            manualViewerGame = infoGame
+                        }
+                    } else null,
                     onDismiss = { singleScreenInfoGame = null }
                 )
             }
@@ -1808,6 +1846,16 @@ fun GameHubScreen(
                 }
             }
 
+            manualViewerGame?.let { mg ->
+                mg.manualUri?.takeIf { it.isNotBlank() }?.let { uri ->
+                    GameManualViewerOverlay(
+                        game = mg,
+                        manualUri = uri,
+                        onDismiss = { manualViewerGame = null }
+                    )
+                }
+            }
+
             AnimatedVisibility(
                 visible = showHubSettings,
                 enter = if (animationsEnabled) {
@@ -1905,7 +1953,7 @@ fun GameHubScreen(
     if (optionsGame != null) {
         GameOptionsDialog(
             game = optionsGame,
-            isDualScreenActive = isDualScreenActive,
+            isDualScreenActive = hardwareDual,
             targetScreenKey = screenKey,
             onPlay = { launchGame(optionsGame, false) },
             onPlayOpposite = { launchGame(optionsGame, true) },

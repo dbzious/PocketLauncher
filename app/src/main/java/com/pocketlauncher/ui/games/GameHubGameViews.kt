@@ -55,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,8 +116,8 @@ internal fun gameGridColumnsFor(availableWidthDp: Float, density: String): Int =
  */
 internal fun systemDefaultBoxAspect(systemId: String): Float = when (systemId.lowercase(Locale.ROOT)) {
     "snes", "n64" -> 1.38f
-    "gb", "gbc", "gba", "psx", "dreamcast", "nds" -> 1.0f
-    "n3ds" -> 1.10f
+    "gb", "gbc", "gba", "psx", "dreamcast" -> 1.0f
+    "nds", "n3ds" -> 1.12f
     "nes", "megadrive", "gc", "wii", "ps2" -> 0.72f
     "psp", "switch" -> 0.62f
     else -> 0.80f
@@ -334,25 +335,23 @@ private fun GameGridTile(
         else -> colors.surfaceContainerHigh.copy(alpha = if (hasBackdrop) 0.90f else 1f)
     }
 
-    // Bottom-aligned cell so unified cards of different box-art shapes align cleanly along the same baseline
+    // Cell height adapts tightly to the uniform system card aspect ratio so landscape Miximages never leave excess row gaps
     BoxWithConstraints(
         contentAlignment = Alignment.BottomCenter,
         modifier = Modifier
             .fillMaxWidth()
-            .height(maxArtHeight + footerReserve)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
     ) {
-        val artUri = game.effectiveCoverUri
+        val artStyle = com.pocketlauncher.data.LauncherSettings.prefs.collectAsState().value.gameHubArtStyle
+        val (artUri, preferFit) = remember(game, artStyle) { game.resolvePreferredArt(artStyle) }
         val bitmap = rememberLoadedArtBitmap(game = game, preferredUri = artUri, maxDimension = 420)
-        val naturalAspect = remember(bitmap, game.systemId) {
-            if (bitmap != null && bitmap.height > 0) {
-                (bitmap.width.toFloat() / bitmap.height.toFloat()).coerceIn(0.54f, 1.85f)
-            } else {
-                systemDefaultBoxAspect(game.systemId)
-            }
+        // Uniform card aspect ratio per system + art style so every card in a system has identical dimensions
+        val naturalAspect = remember(game.systemId, artStyle) {
+            if (artStyle.equals("MIXIMAGES", ignoreCase = true)) 1.35f
+            else systemDefaultBoxAspect(game.systemId)
         }
         val rawW = maxArtHeight * naturalAspect
         val cardW: Dp
@@ -384,14 +383,22 @@ private fun GameGridTile(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(artH)
-                        .background(colors.surfaceContainerHighest)
+                        .background(if (preferFit && bitmap != null) Color.Transparent else colors.surfaceContainerHighest)
                 ) {
                     if (bitmap != null) {
+                        val bmpAspect = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
+                        val coverScale = when {
+                            preferFit -> ContentScale.Fit
+                            kotlin.math.abs(bmpAspect - naturalAspect) <= 0.14f -> ContentScale.FillBounds
+                            else -> ContentScale.Fit
+                        }
                         Image(
                             bitmap = bitmap,
                             contentDescription = game.cleanTitle,
-                            contentScale = ContentScale.FillBounds,
-                            modifier = Modifier.fillMaxSize()
+                            contentScale = coverScale,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (preferFit) Modifier.padding(4.dp) else Modifier)
                         )
                     } else {
                         GameCoverPlaceholder(
@@ -717,14 +724,13 @@ private fun GameCarouselCoverItem(
         animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
         label = "gameCarouselCoverAlpha"
     )
-    val artUri = game.effectiveCoverUri
+    val artStyle = com.pocketlauncher.data.LauncherSettings.prefs.collectAsState().value.gameHubArtStyle
+    val (artUri, preferFit) = remember(game, artStyle) { game.resolvePreferredArt(artStyle) }
     val bitmap = rememberLoadedArtBitmap(game = game, preferredUri = artUri, maxDimension = 560)
-    val naturalAspect = remember(bitmap, game.systemId) {
-        if (bitmap != null && bitmap.height > 0) {
-            (bitmap.width.toFloat() / bitmap.height.toFloat()).coerceIn(0.54f, 1.85f)
-        } else {
-            systemDefaultBoxAspect(game.systemId)
-        }
+    // Uniform card aspect ratio per system + art style so every carousel item in a system has identical size
+    val naturalAspect = remember(game.systemId, artStyle) {
+        if (artStyle.equals("MIXIMAGES", ignoreCase = true)) 1.35f
+        else systemDefaultBoxAspect(game.systemId)
     }
     // Compute exact uncropped width & height for this box art's natural aspect ratio
     val rawWidth = artHeight * naturalAspect
@@ -766,6 +772,7 @@ private fun GameCarouselCoverItem(
             showSystemTag = showSystemTag,
             compact = false,
             shadowElevation = if (isSelected) 14.dp else 4.dp,
+            preferFit = preferFit,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -959,31 +966,43 @@ private fun UncroppedBoxArtFrame(
     showSystemTag: Boolean,
     compact: Boolean,
     shadowElevation: Dp,
+    preferFit: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(artCorner)
     val system = remember(game.systemId) { GameSystem.fromId(game.systemId) }
+    val useTransparentFit = preferFit && bitmap != null
     val borderStroke = when {
         showFocusRing -> BorderStroke(2.5.dp, colors.primary)
         isSelected -> BorderStroke(2.dp, colors.primary.copy(alpha = 0.85f))
+        useTransparentFit -> null
         else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
     }
 
     Surface(
         shape = shape,
-        color = colors.surfaceContainerHighest,
+        color = if (useTransparentFit) Color.Transparent else colors.surfaceContainerHighest,
         border = borderStroke,
-        shadowElevation = shadowElevation,
+        shadowElevation = if (useTransparentFit) 0.dp else shadowElevation,
         modifier = modifier
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (bitmap != null) {
+                val bmpAspect = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
+                val expectedAspect = systemDefaultBoxAspect(game.systemId)
+                val coverScale = when {
+                    useTransparentFit -> ContentScale.Fit
+                    kotlin.math.abs(bmpAspect - expectedAspect) <= 0.14f -> ContentScale.FillBounds
+                    else -> ContentScale.Fit
+                }
                 Image(
                     bitmap = bitmap,
                     contentDescription = game.cleanTitle,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize()
+                    contentScale = coverScale,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (useTransparentFit) Modifier.padding(4.dp) else Modifier)
                 )
             } else {
                 GameCoverPlaceholder(
@@ -994,17 +1013,19 @@ private fun UncroppedBoxArtFrame(
             }
 
             // Subtle top-edge sheen for a physical box-art feel
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(18.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)
+            if (!useTransparentFit) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)
+                            )
                         )
-                    )
-            )
+                )
+            }
 
             // Minimal corner indicators (only when applicable)
             if (isCompleted || isFavorite) {
