@@ -762,8 +762,8 @@ private fun HomeScreenBody(
                     }
                 }
             }
-            .pointerInput(params.screenSettings.dockEnabled, homeDrag.dockBounds, homeDrag.dockSlotBounds, isAnyDragging, homeAux.openFolderId, homeAux.resizingWidgetId) {
-                if (!params.screenSettings.dockEnabled || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null) return@pointerInput
+            .pointerInput(params.screenSettings.dockEnabled, homeDrag.dockBounds, homeDrag.dockSlotBounds, isAnyDragging, homeAux.openFolderId, homeAux.resizingWidgetId, isOnSpecialPage) {
+                if (!params.screenSettings.dockEnabled || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || isOnSpecialPage) return@pointerInput
                 awaitEachGesture {
                     if (latestIsOnSpecialPage) { awaitFirstDown(requireUnconsumed = false); return@awaitEachGesture }
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1053,8 +1053,8 @@ private fun HomeDesktopStage(
                                 }
                             }
                         }
-                        .pointerInput(!isAnyDragging && homeAux.openFolderId == null, homeAux.resizingWidgetId) {
-                            if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null) return@pointerInput
+                        .pointerInput(!isAnyDragging && homeAux.openFolderId == null, homeAux.resizingWidgetId, latestIsOnSpecialPage) {
+                            if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || latestIsOnSpecialPage) return@pointerInput
                             var totalUp = 0f
                             var triggered = false
                             detectVerticalDragGestures(

@@ -87,6 +87,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -97,6 +99,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
 import com.pocketlauncher.R
 import com.pocketlauncher.data.AppInfo
@@ -267,14 +276,6 @@ fun UniversalSearchOverlay(
             if (query.trim().isNotEmpty()) {
                 add(cursor)
             }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        delay(90L)
-        runCatching { searchFocusRequester.requestFocus() }
-        if (!usingGamepad) {
-            keyboardController?.show()
         }
     }
 
@@ -595,28 +596,109 @@ fun UniversalSearchOverlay(
         }
     }
 
-    // Floating full-screen Spotlight (NOT a drawer) over the live blurred wallpaper
-    Box(
-        contentAlignment = Alignment.TopCenter,
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(55f)
-            .background(Color.Transparent)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {
-                    keyboardController?.hide()
-                    onDismiss()
-                }
-            )
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = 8.dp + bottomInset
-            )
+    val dialogGamepadHandler = remember { com.pocketlauncher.input.GamepadInputHandler() }
+
+    // Host Spotlight in a dim-free, transparent focusable Dialog on the target display so
+    // Android WindowManager ALWAYS transfers global IME focus to this display (even when
+    // triggered from the opposite screen on dual-screen handhelds) and opens the keyboard reliably.
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false
+        )
     ) {
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        val dialogKeyboardController = LocalSoftwareKeyboardController.current
+        var searchFieldScreenCenter by remember { mutableStateOf<Offset?>(null) }
+
+        SideEffect {
+            val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
+            if (dialogWindow != null) {
+                dialogWindow.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                dialogWindow.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+                dialogWindow.setSoftInputMode(
+                    android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                        android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                )
+            }
+        }
+
+        fun isDialogImeVisible(): Boolean {
+            val rootInsets = dialogView.rootWindowInsets ?: return false
+            return androidx.core.view.WindowInsetsCompat
+                .toWindowInsetsCompat(rootInsets, dialogView)
+                .isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())
+        }
+
+        fun focusDialogInput() {
+            runCatching { dialogView.requestFocus() }
+            runCatching { searchFocusRequester.requestFocus() }
+            dialogKeyboardController?.show()
+            runCatching {
+                val imm = context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                imm?.showSoftInput(dialogView, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            delay(60L)
+            focusDialogInput()
+            delay(180L)
+            if (!isDialogImeVisible()) {
+                val pt = searchFieldScreenCenter
+                val onPrimaryDisplay = dialogView.display?.displayId == android.view.Display.DEFAULT_DISPLAY
+                if (onPrimaryDisplay && pt != null &&
+                    com.pocketlauncher.service.SecondaryHomeAccessibilityService.tapPrimaryDisplayAt(pt.x, pt.y)
+                ) {
+                    delay(180L)
+                }
+                if (!isDialogImeVisible()) {
+                    focusDialogInput()
+                }
+            }
+        }
+
+        // Floating full-screen Spotlight (NOT a drawer) over the live blurred wallpaper
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(55f)
+                .background(Color.Transparent)
+                .onPreviewKeyEvent { keyEvent ->
+                    val native = keyEvent.nativeKeyEvent
+                    if (standaloneGamepadDispatcher.rawKeyHandler?.invoke(native) == true) {
+                        if (native.action == KeyEvent.ACTION_UP) {
+                            dialogGamepadHandler.releaseIfStuck(native.keyCode)
+                        }
+                        standaloneGamepadDispatcher.usingGamepad = true
+                        true
+                    } else {
+                        dialogGamepadHandler.handleKeyEvent(native) { action ->
+                            standaloneGamepadDispatcher.usingGamepad = true
+                            handleSearchAction(action)
+                        }
+                    }
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        dialogKeyboardController?.hide()
+                        onDismiss()
+                    }
+                )
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp,
+                    bottom = 8.dp + bottomInset
+                )
+        ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -680,10 +762,19 @@ fun UniversalSearchOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .onGloballyPositioned { coords ->
+                            val loc = IntArray(2)
+                            dialogView.getLocationOnScreen(loc)
+                            val winPos = coords.positionInWindow()
+                            searchFieldScreenCenter = Offset(
+                                x = loc[0] + winPos.x + coords.size.width * 0.5f,
+                                y = loc[1] + winPos.y + coords.size.height * 0.5f
+                            )
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = {}
+                            onClick = { focusDialogInput() }
                         )
                 ) {
                     Row(
@@ -1009,6 +1100,7 @@ fun UniversalSearchOverlay(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -411,11 +411,7 @@ fun LauncherScreen(
 
     val searchOverlayOpen by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.collectAsState()
     val searchOverlayScreenKey by com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayScreenKey.collectAsState()
-    val hostSearchDefaultHere = if (isHardwareDualScreen && prefs.gameHubDisplayMode == "BOTTOM") {
-        isSecondaryScreen
-    } else {
-        !isSecondaryScreen
-    }
+    val hostSearchDefaultHere = !isSecondaryScreen
     val isSearchOpenOnThisScreen = searchOverlayOpen &&
         (searchOverlayScreenKey == homeScreenKey || (searchOverlayScreenKey == null && hostSearchDefaultHere))
     val isHubCompanionHere = showGameHub && isHubDualScreen && !isHostScreenForHub
@@ -870,10 +866,7 @@ fun LauncherScreen(
                         oppositeDisplayId = oppositeDisplayId,
                         legendBottomInset = legendBottomInset,
                         gameHubGamepadDispatcher = gameHubGamepadDispatcher,
-                        onOpenAppDrawer = {
-                            drawerClosedByDrag = false
-                            showDrawer = true
-                        },
+                        onOpenAppDrawer = {},
                         onClosePocketHub = { closePocketHubPage() }
                     )
                 }
@@ -975,8 +968,10 @@ fun LauncherScreen(
                 showSettings = true
             },
             onOpenDrawer = {
-                drawerClosedByDrag = false
-                showDrawer = true
+                if (!showGameHub) {
+                    drawerClosedByDrag = false
+                    showDrawer = true
+                }
             },
             onOpenPocketHub = { openPocketHubPage() },
             onFolderOpenChange = { isFolderOpen = it },
@@ -1758,42 +1753,12 @@ private fun PocketHubPagerPage(
                         },
                         onClose = onClosePocketHub
                     )
-                    val hubSettingsOpenScreens by com.pocketlauncher.data.games.GameLibraryRepository.hubSettingsOpenScreens.collectAsState()
-                    val isHubSettingsOpen = homeScreenKey in hubSettingsOpenScreens
-                    val canSwipeUpDrawer by remember(homeScreenKey) {
-                        val revealState = com.pocketlauncher.data.games.GameLibraryRepository.singleScreenHeroRevealFracState(homeScreenKey)
-                        androidx.compose.runtime.derivedStateOf { revealState.floatValue < 0.05f }
-                    }
-                    if (isGameHubHostPage && !showDrawer && !showSettings && !isHubSettingsOpen && canSwipeUpDrawer) {
-                        val density = androidx.compose.ui.platform.LocalDensity.current
-                        val swipeThresholdPx = remember(density) { with(density) { 42.dp.toPx() } }
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(24.dp)
-                                .pointerInput(Unit) {
-                                    var totalDy = 0f
-                                    var triggered = false
-                                    detectVerticalDragGestures(
-                                        onDragStart = { totalDy = 0f; triggered = false },
-                                        onVerticalDrag = { _, dragAmount ->
-                                            totalDy += dragAmount
-                                            if (!triggered && totalDy < -swipeThresholdPx) {
-                                                triggered = true
-                                                onOpenAppDrawer()
-                                            }
-                                        }
-                                    )
-                                }
-                        )
-                    }
                 } else {
                     com.pocketlauncher.ui.games.GameHubSecondaryPreview(
                         game = selectedGameHubEntry,
                         prefs = prefs,
                         primaryDisplayId = primaryDisplayId,
-                        enableSwipeUpDrawer = true,
+                        enableSwipeUpDrawer = false,
                         onOpenAppDrawer = onOpenAppDrawer
                     )
                 }
