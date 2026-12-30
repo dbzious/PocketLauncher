@@ -10,15 +10,15 @@ class GameLibraryUtilsTest {
     @Test
     fun resolveSystemForFolder_supportsEsDeAndFlexibleAliases() {
         assertEquals(GameSystem.SNES, GameLibraryUtils.resolveSystemForFolder("snes"))
-        assertEquals(GameSystem.SNES, GameLibraryUtils.resolveSystemForFolder("sfc"))
+        assertEquals(GameSystem.SFC, GameLibraryUtils.resolveSystemForFolder("sfc"))
         assertEquals(GameSystem.SNES, GameLibraryUtils.resolveSystemForFolder("Super Nintendo"))
         assertEquals(GameSystem.GAMECUBE, GameLibraryUtils.resolveSystemForFolder("gc"))
         assertEquals(GameSystem.GAMECUBE, GameLibraryUtils.resolveSystemForFolder("GameCube"))
         assertEquals(GameSystem.NDS, GameLibraryUtils.resolveSystemForFolder("nds"))
         assertEquals(GameSystem.NDS, GameLibraryUtils.resolveSystemForFolder("Nintendo DS"))
         assertEquals(GameSystem.N3DS, GameLibraryUtils.resolveSystemForFolder("n3ds"))
-        assertEquals(GameSystem.MEGADRIVE, GameLibraryUtils.resolveSystemForFolder("genesis"))
-        assertEquals(GameSystem.ARCADE, GameLibraryUtils.resolveSystemForFolder("fbneo"))
+        assertEquals(GameSystem.GENESIS, GameLibraryUtils.resolveSystemForFolder("genesis"))
+        assertEquals(GameSystem.FBNEO, GameLibraryUtils.resolveSystemForFolder("fbneo"))
         assertNull(GameLibraryUtils.resolveSystemForFolder("unknown_folder"))
     }
 

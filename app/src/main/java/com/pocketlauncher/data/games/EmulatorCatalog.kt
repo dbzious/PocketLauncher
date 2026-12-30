@@ -47,7 +47,7 @@ object EmulatorCatalog {
             id = "dolphin",
             displayName = "Dolphin Emulator",
             packageNames = listOf("org.dolphinemu.dolphinemu", "org.dolphinemu.mmjr", "org.dolphinemu.mmjr2"),
-            supportedSystems = setOf("gc", "wii")
+            supportedSystems = setOf("gc", "wii", "triforce")
         ),
         EmulatorDefinition(
             id = "cemu",
@@ -95,7 +95,7 @@ object EmulatorCatalog {
             id = "m64plus",
             displayName = "M64Plus FZ",
             packageNames = listOf("org.mupen64plusae.v3.fzurita.pro", "org.mupen64plusae.v3.fzurita"),
-            supportedSystems = setOf("n64")
+            supportedSystems = setOf("n64", "n64dd")
         ),
         EmulatorDefinition(
             id = "pizzaboy_gba",
@@ -107,7 +107,7 @@ object EmulatorCatalog {
             id = "pizzaboy_gbc",
             displayName = "Pizza Boy C",
             packageNames = listOf("it.dbtecno.pizzaboypro", "it.dbtecno.pizzaboy"),
-            supportedSystems = setOf("gb", "gbc")
+            supportedSystems = setOf("gb", "gbc", "sgb")
         ),
         EmulatorDefinition(
             id = "myboy",
@@ -119,19 +119,19 @@ object EmulatorCatalog {
             id = "myoldboy",
             displayName = "My OldBoy!",
             packageNames = listOf("com.fastemulator.gbc", "com.fastemulator.gbcfree"),
-            supportedSystems = setOf("gb", "gbc")
+            supportedSystems = setOf("gb", "gbc", "sgb")
         ),
         EmulatorDefinition(
             id = "yabasanshiro",
             displayName = "Yaba Sanshiro 2",
             packageNames = listOf("org.devmiyax.yabasanshioro2.pro", "org.devmiyax.yabasanshioro2"),
-            supportedSystems = setOf("saturn")
+            supportedSystems = setOf("saturn", "saturnjp")
         ),
         EmulatorDefinition(
             id = "dreamcast",
             displayName = "Redream / Flycast",
             packageNames = listOf("io.recompiled.redream", "com.flycast.emulator"),
-            supportedSystems = setOf("dreamcast")
+            supportedSystems = setOf("dreamcast", "naomi", "naomi2", "naomigd", "atomiswave")
         ),
         EmulatorDefinition(
             id = "switch",
@@ -149,37 +149,51 @@ object EmulatorCatalog {
             id = "winlator",
             displayName = "Winlator / GameHub",
             packageNames = listOf("com.winlator", "com.winlator.cmod", "com.xiaoji.egggame"),
-            supportedSystems = setOf("windows")
+            supportedSystems = setOf("windows", "windows3x", "windows9x", "pc", "dos")
         ),
         EmulatorDefinition(
             id = "retroarch",
             displayName = "RetroArch",
             packageNames = listOf("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"),
             supportedSystems = setOf(
-                "nes", "snes", "n64", "gb", "gbc", "gba", "nds",
+                "nes", "famicom", "fds", "snes", "sfc", "snesna", "satellaview", "sufami",
+                "n64", "n64dd", "gc", "wii", "gb", "gbc", "sgb", "gba", "nds", "n3ds", "virtualboy", "pokemini", "gameandwatch",
                 "psx", "psp",
-                "mastersystem", "gamegear", "megadrive", "segacd", "saturn", "dreamcast",
-                "pcengine", "neogeo", "ngp", "atari2600", "wonderswan", "pico8", "scummvm", "arcade"
+                "mastersystem", "mark3", "gamegear", "megadrive", "megadrivejp", "genesis", "segacd", "megacd", "megacdjp",
+                "sega32x", "sega32xjp", "sega32xna", "sg-1000", "saturn", "saturnjp", "dreamcast", "naomi", "naomi2", "naomigd", "atomiswave", "stv", "model2", "model3", "multivision",
+                "pcengine", "pcenginecd", "tg16", "tg-cd", "supergrafx", "pcfx", "pc88", "pc98",
+                "neogeo", "neogeocd", "neogeocdjp", "ngp", "ngpc",
+                "atari2600", "atari5200", "atari7800", "atari800", "atarixe", "atarijaguar", "atarilynx", "atarist",
+                "wonderswan", "wonderswancolor", "3do", "amiga", "amiga600", "amiga1200", "amigacd32", "cdtv",
+                "amstradcpc", "gx4000", "arduboy", "c64", "plus4", "vic20", "cdimono1", "chailove", "channelf",
+                "colecovision", "intellivision", "odyssey2", "videopac", "vectrex", "megaduck", "supervision",
+                "msx", "msx1", "msx2", "msxturbor", "spectravideo", "dos", "pc", "windows3x", "windows9x",
+                "doom", "quake", "easyrpg", "pico8", "tic80", "wasm4", "lowresnx", "lutro", "uzebox", "vircon32",
+                "scummvm", "ports", "lcdgames", "j2me", "palm", "moto", "to8", "x1", "x68000", "zmachine", "zx81", "zxspectrum",
+                "arcade", "consolearcade", "cps", "cps1", "cps2", "cps3", "fba", "fbneo", "mame", "mess"
             )
         )
     )
 
     fun retroArchCoresForSystem(systemId: String): List<RetroArchCore> = when (systemId) {
-        "nes" -> listOf(
+        "nes", "famicom", "fds" -> listOf(
             RetroArchCore("FCEUmm", "fceumm_libretro_android.so"),
             RetroArchCore("Mesen", "mesen_libretro_android.so"),
             RetroArchCore("Nestopia UE", "nestopia_libretro_android.so")
         )
-        "snes" -> listOf(
+        "snes", "sfc", "snesna", "satellaview", "sufami" -> listOf(
             RetroArchCore("Snes9x", "snes9x_libretro_android.so"),
             RetroArchCore("Snes9x Current", "snes9x2010_libretro_android.so"),
             RetroArchCore("bsnes", "bsnes_libretro_android.so")
         )
-        "n64" -> listOf(
+        "n64", "n64dd" -> listOf(
             RetroArchCore("Mupen64Plus-Next GLES3", "mupen64plus_next_gles3_libretro_android.so"),
             RetroArchCore("ParaLLEl N64", "parallel_n64_libretro_android.so")
         )
-        "gb", "gbc" -> listOf(
+        "gc", "wii" -> listOf(
+            RetroArchCore("Dolphin", "dolphin_libretro_android.so")
+        )
+        "gb", "gbc", "sgb" -> listOf(
             RetroArchCore("Gambatte", "gambatte_libretro_android.so"),
             RetroArchCore("SameBoy", "sameboy_libretro_android.so"),
             RetroArchCore("mGBA", "mgba_libretro_android.so")
@@ -193,6 +207,19 @@ object EmulatorCatalog {
             RetroArchCore("melonDS DS", "melondsds_libretro_android.so"),
             RetroArchCore("DeSmuME", "desmume_libretro_android.so")
         )
+        "n3ds" -> listOf(
+            RetroArchCore("Citra", "citra_libretro_android.so")
+        )
+        "virtualboy" -> listOf(
+            RetroArchCore("Beetle VB", "mednafen_vb_libretro_android.so")
+        )
+        "pokemini" -> listOf(
+            RetroArchCore("PokeMini", "pokemini_libretro_android.so")
+        )
+        "gameandwatch", "lcdgames" -> listOf(
+            RetroArchCore("GW", "gw_libretro_android.so"),
+            RetroArchCore("MAME MESS", "mamemess_libretro_android.so")
+        )
         "psx" -> listOf(
             RetroArchCore("SwanStation", "swanstation_libretro_android.so"),
             RetroArchCore("PCSX ReARMed", "pcsx_rearmed_libretro_android.so"),
@@ -201,45 +228,129 @@ object EmulatorCatalog {
         "psp" -> listOf(
             RetroArchCore("PPSSPP", "ppsspp_libretro_android.so")
         )
-        "mastersystem", "gamegear", "megadrive", "segacd" -> listOf(
+        "mastersystem", "mark3", "gamegear", "megadrive", "megadrivejp", "genesis", "segacd", "megacd", "megacdjp", "sg-1000" -> listOf(
             RetroArchCore("Genesis Plus GX", "genesis_plus_gx_libretro_android.so"),
             RetroArchCore("PicoDrive", "picodrive_libretro_android.so")
         )
-        "saturn" -> listOf(
+        "sega32x", "sega32xjp", "sega32xna" -> listOf(
+            RetroArchCore("PicoDrive", "picodrive_libretro_android.so")
+        )
+        "multivision" -> listOf(
+            RetroArchCore("Gearsystem", "gearsystem_libretro_android.so")
+        )
+        "saturn", "saturnjp" -> listOf(
             RetroArchCore("YabaSanshiro", "yabasanshiro_libretro_android.so"),
             RetroArchCore("Beetle Saturn", "mednafen_saturn_libretro_android.so")
         )
-        "dreamcast" -> listOf(
+        "dreamcast", "naomi", "naomi2", "naomigd", "atomiswave" -> listOf(
             RetroArchCore("Flycast", "flycast_libretro_android.so")
         )
-        "pcengine" -> listOf(
+        "pcengine", "pcenginecd", "tg16", "tg-cd" -> listOf(
             RetroArchCore("Beetle PCE Fast", "mednafen_pce_fast_libretro_android.so"),
             RetroArchCore("Beetle PCE", "mednafen_pce_libretro_android.so")
         )
+        "supergrafx" -> listOf(
+            RetroArchCore("Beetle SuperGrafx", "mednafen_supergrafx_libretro_android.so"),
+            RetroArchCore("Beetle PCE", "mednafen_pce_libretro_android.so")
+        )
+        "pcfx" -> listOf(
+            RetroArchCore("Beetle PC-FX", "mednafen_pcfx_libretro_android.so")
+        )
+        "pc88" -> listOf(RetroArchCore("QUASI88", "quasi88_libretro_android.so"))
+        "pc98" -> listOf(RetroArchCore("Neko Project II Kai", "np2kai_libretro_android.so"))
         "neogeo" -> listOf(
             RetroArchCore("FinalBurn Neo", "fbneo_libretro_android.so"),
+            RetroArchCore("Geolith", "geolith_libretro_android.so"),
             RetroArchCore("NeoCD", "neocd_libretro_android.so")
         )
-        "ngp" -> listOf(
-            RetroArchCore("Beetle NeoPop", "mednafen_ngp_libretro_android.so")
+        "neogeocd", "neogeocdjp" -> listOf(
+            RetroArchCore("NeoCD", "neocd_libretro_android.so")
         )
-        "atari2600" -> listOf(
-            RetroArchCore("Stella", "stella_libretro_android.so")
+        "ngp", "ngpc" -> listOf(
+            RetroArchCore("Beetle NeoPop", "mednafen_ngp_libretro_android.so"),
+            RetroArchCore("RACE", "race_libretro_android.so")
         )
-        "wonderswan" -> listOf(
+        "atari2600" -> listOf(RetroArchCore("Stella", "stella_libretro_android.so"))
+        "atari5200" -> listOf(RetroArchCore("a5200", "a5200_libretro_android.so"))
+        "atari7800" -> listOf(RetroArchCore("ProSystem", "prosystem_libretro_android.so"))
+        "atari800", "atarixe" -> listOf(RetroArchCore("Atari800", "atari800_libretro_android.so"))
+        "atarijaguar" -> listOf(RetroArchCore("Virtual Jaguar", "virtualjaguar_libretro_android.so"))
+        "atarilynx" -> listOf(
+            RetroArchCore("Beetle Lynx", "mednafen_lynx_libretro_android.so"),
+            RetroArchCore("Handy", "handy_libretro_android.so")
+        )
+        "atarist" -> listOf(RetroArchCore("Hatari", "hatari_libretro_android.so"))
+        "wonderswan", "wonderswancolor" -> listOf(
             RetroArchCore("Beetle Cygne", "mednafen_wswan_libretro_android.so")
         )
+        "3do" -> listOf(RetroArchCore("Opera", "opera_libretro_android.so"))
+        "amiga", "amiga600", "amiga1200", "amigacd32", "cdtv" -> listOf(
+            RetroArchCore("PUAE", "puae_libretro_android.so")
+        )
+        "amstradcpc", "gx4000" -> listOf(
+            RetroArchCore("Caprice32", "cap32_libretro_android.so"),
+            RetroArchCore("CrocoDS", "crocods_libretro_android.so")
+        )
+        "arduboy" -> listOf(RetroArchCore("Arduous", "arduous_libretro_android.so"))
+        "c64" -> listOf(RetroArchCore("VICE x64sc", "vice_x64sc_libretro_android.so"))
+        "plus4" -> listOf(RetroArchCore("VICE xplus4", "vice_xplus4_libretro_android.so"))
+        "vic20" -> listOf(RetroArchCore("VICE xvic", "vice_xvic_libretro_android.so"))
+        "cdimono1" -> listOf(RetroArchCore("SAME_CDI", "same_cdi_libretro_android.so"))
+        "chailove" -> listOf(RetroArchCore("ChaiLove", "chailove_libretro_android.so"))
+        "channelf" -> listOf(RetroArchCore("FreeChaF", "freechaf_libretro_android.so"))
+        "colecovision" -> listOf(
+            RetroArchCore("blueMSX", "bluemsx_libretro_android.so"),
+            RetroArchCore("Gearcoleco", "gearcoleco_libretro_android.so")
+        )
+        "intellivision" -> listOf(RetroArchCore("FreeIntv", "freeintv_libretro_android.so"))
+        "odyssey2", "videopac" -> listOf(RetroArchCore("O2EM", "o2em_libretro_android.so"))
+        "vectrex" -> listOf(RetroArchCore("vecx", "vecx_libretro_android.so"))
+        "megaduck" -> listOf(RetroArchCore("SameDuck", "sameduck_libretro_android.so"))
+        "supervision" -> listOf(RetroArchCore("Potator", "potator_libretro_android.so"))
+        "msx", "msx1", "msx2", "msxturbor", "spectravideo" -> listOf(
+            RetroArchCore("blueMSX", "bluemsx_libretro_android.so"),
+            RetroArchCore("fMSX", "fmsx_libretro_android.so")
+        )
+        "dos", "pc", "windows3x", "windows9x" -> listOf(
+            RetroArchCore("DOSBox Pure", "dosbox_pure_libretro_android.so"),
+            RetroArchCore("DOSBox Core", "dosbox_core_libretro_android.so")
+        )
+        "doom" -> listOf(RetroArchCore("PrBoom", "prboom_libretro_android.so"))
+        "quake" -> listOf(RetroArchCore("TyrQuake", "tyrquake_libretro_android.so"))
+        "easyrpg" -> listOf(RetroArchCore("EasyRPG", "easyrpg_libretro_android.so"))
         "pico8" -> listOf(
-            RetroArchCore("FAKE-08", "fake08_libretro_android.so")
+            RetroArchCore("FAKE-08", "fake08_libretro_android.so"),
+            RetroArchCore("Retro8", "retro8_libretro_android.so")
         )
-        "scummvm" -> listOf(
-            RetroArchCore("ScummVM", "scummvm_libretro_android.so")
+        "tic80" -> listOf(RetroArchCore("TIC-80", "tic80_libretro_android.so"))
+        "wasm4" -> listOf(RetroArchCore("WASM-4", "wasm4_libretro_android.so"))
+        "lowresnx" -> listOf(RetroArchCore("LowRes NX", "lowresnx_libretro_android.so"))
+        "lutro" -> listOf(RetroArchCore("Lutro", "lutro_libretro_android.so"))
+        "uzebox" -> listOf(RetroArchCore("Uzem", "uzem_libretro_android.so"))
+        "vircon32" -> listOf(RetroArchCore("Vircon32", "vircon32_libretro_android.so"))
+        "scummvm" -> listOf(RetroArchCore("ScummVM", "scummvm_libretro_android.so"))
+        "ports" -> listOf(
+            RetroArchCore("ECWolf", "ecwolf_libretro_android.so"),
+            RetroArchCore("CannonBall", "cannonball_libretro_android.so")
         )
-        "arcade" -> listOf(
+        "j2me" -> listOf(RetroArchCore("SquirrelJME", "squirreljme_libretro_android.so"))
+        "palm" -> listOf(RetroArchCore("Mu", "mu_libretro_android.so"))
+        "moto", "to8" -> listOf(RetroArchCore("Theodore", "theodore_libretro_android.so"))
+        "x1" -> listOf(RetroArchCore("X Millennium", "x1_libretro_android.so"))
+        "x68000" -> listOf(RetroArchCore("PX68k", "px68k_libretro_android.so"))
+        "zmachine" -> listOf(RetroArchCore("MojoZork", "mojozork_libretro_android.so"))
+        "zx81" -> listOf(RetroArchCore("EightyOne", "81_libretro_android.so"))
+        "zxspectrum" -> listOf(RetroArchCore("Fuse", "fuse_libretro_android.so"))
+        "arcade", "consolearcade", "cps", "cps1", "cps2", "cps3", "fbneo", "mame", "model2", "model3", "stv" -> listOf(
             RetroArchCore("FinalBurn Neo", "fbneo_libretro_android.so"),
-            RetroArchCore("MAME 2003-Plus", "mame2003_plus_libretro_android.so"),
-            RetroArchCore("MAME Current", "mame_libretro_android.so")
+            RetroArchCore("MAME Current", "mamearcade_libretro_android.so"),
+            RetroArchCore("MAME 2003-Plus", "mame2003_plus_libretro_android.so")
         )
+        "fba" -> listOf(
+            RetroArchCore("FB Alpha 2012", "fbalpha2012_libretro_android.so"),
+            RetroArchCore("FinalBurn Neo", "fbneo_libretro_android.so")
+        )
+        "mess" -> listOf(RetroArchCore("MAME MESS", "mamemess_libretro_android.so"))
         else -> emptyList()
     }
 

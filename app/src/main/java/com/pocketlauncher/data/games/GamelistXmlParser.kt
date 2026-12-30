@@ -45,7 +45,7 @@ object GamelistXmlParser {
                 val el = node as Element
                 val rawPath = childText(el, "path") ?: continue
                 val fileName = rawPath.substringAfterLast('/').substringAfterLast('\\')
-                val baseKey = GameLibraryUtils.romBaseName(fileName).lowercase(Locale.ROOT)
+                val baseKey = GameLibraryUtils.normalizeMediaKey(GameLibraryUtils.romBaseName(fileName))
                 if (baseKey.isBlank()) continue
 
                 val name = childText(el, "name")

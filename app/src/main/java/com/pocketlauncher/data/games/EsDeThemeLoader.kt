@@ -78,7 +78,8 @@ object EsDeThemeLoader {
             val lowerStem = stem.lowercase(Locale.ROOT)
             val key = when (lowerStem) {
                 "all", "favorites", "recents" -> lowerStem
-                else -> GameSystem.entries.firstOrNull { it.id.equals(stem, ignoreCase = true) }?.id
+                else -> GameSystem.fromId(lowerStem)?.id
+                    ?: GameSystem.entries.firstOrNull { it.esDeFolderName.equals(stem, ignoreCase = true) }?.id
                     ?: continue
             }
             logos[key] = "asset://$assetDir/$file"

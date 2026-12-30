@@ -1,454 +1,7 @@
 package com.pocketlauncher.data.games
 
+import java.text.Normalizer
 import java.util.Locale
-
-enum class ConsoleFamily(val sortOrder: Int) {
-    NINTENDO(0),
-    SONY(1),
-    SEGA(2),
-    MICROSOFT(3),
-    ATARI(4),
-    NEC(5),
-    SNK(6),
-    OTHER(7)
-}
-
-enum class GameSystem(
-    val id: String,
-    val shortCode: String,
-    val displayName: String,
-    val esDeFolderName: String,
-    val folderAliases: Set<String>,
-    val validExtensions: Set<String>,
-    val screenScraperSystemId: Int? = null,
-    val libretroSystemName: String? = null,
-    val raConsoleId: Int? = null,
-    val tgdbPlatformId: Int? = null,
-    val family: ConsoleFamily = ConsoleFamily.OTHER
-) {
-    NES(
-        id = "nes",
-        shortCode = "NES",
-        displayName = "NES",
-        esDeFolderName = "nes",
-        folderAliases = setOf("nes", "famicom", "fc", "nintendones", "nintendoentertainmentsystem"),
-        validExtensions = setOf("nes", "unf", "unif", "fds", "zip", "7z"),
-        screenScraperSystemId = 3,
-        libretroSystemName = "Nintendo - Nintendo Entertainment System",
-        raConsoleId = 7,
-        tgdbPlatformId = 7,
-        family = ConsoleFamily.NINTENDO
-    ),
-    SNES(
-        id = "snes",
-        shortCode = "SNES",
-        displayName = "SNES",
-        esDeFolderName = "snes",
-        folderAliases = setOf("snes", "sfc", "superfamicom", "supernintendo", "nintendosnes", "snesna"),
-        validExtensions = setOf("sfc", "smc", "fig", "swc", "bs", "zip", "7z"),
-        screenScraperSystemId = 4,
-        libretroSystemName = "Nintendo - Super Nintendo Entertainment System",
-        raConsoleId = 3,
-        tgdbPlatformId = 6,
-        family = ConsoleFamily.NINTENDO
-    ),
-    N64(
-        id = "n64",
-        shortCode = "N64",
-        displayName = "Nintendo 64",
-        esDeFolderName = "n64",
-        folderAliases = setOf("n64", "nintendo64", "n64dd"),
-        validExtensions = setOf("z64", "n64", "v64", "ndd", "zip", "7z"),
-        screenScraperSystemId = 14,
-        libretroSystemName = "Nintendo - Nintendo 64",
-        raConsoleId = 2,
-        tgdbPlatformId = 3,
-        family = ConsoleFamily.NINTENDO
-    ),
-    GAMECUBE(
-        id = "gc",
-        shortCode = "GC",
-        displayName = "GameCube",
-        esDeFolderName = "gc",
-        folderAliases = setOf("gc", "gamecube", "ngc", "nintendogamecube"),
-        validExtensions = setOf("iso", "rvz", "gcz", "ciso", "gcm", "dol", "m3u"),
-        screenScraperSystemId = 13,
-        libretroSystemName = "Nintendo - GameCube",
-        raConsoleId = 16,
-        tgdbPlatformId = 2,
-        family = ConsoleFamily.NINTENDO
-    ),
-    WII(
-        id = "wii",
-        shortCode = "Wii",
-        displayName = "Wii",
-        esDeFolderName = "wii",
-        folderAliases = setOf("wii", "nintendowii"),
-        validExtensions = setOf("iso", "rvz", "wbfs", "gcz", "ciso", "wia", "wad"),
-        screenScraperSystemId = 16,
-        libretroSystemName = "Nintendo - Wii",
-        raConsoleId = 19,
-        tgdbPlatformId = 9,
-        family = ConsoleFamily.NINTENDO
-    ),
-    WIIU(
-        id = "wiiu",
-        shortCode = "WiiU",
-        displayName = "Wii U",
-        esDeFolderName = "wiiu",
-        folderAliases = setOf("wiiu", "nintendowiiu"),
-        validExtensions = setOf("wua", "wud", "wux", "rpx", "wuhb"),
-        screenScraperSystemId = 18,
-        libretroSystemName = "Nintendo - Wii U",
-        raConsoleId = null,
-        tgdbPlatformId = 38,
-        family = ConsoleFamily.NINTENDO
-    ),
-    GB(
-        id = "gb",
-        shortCode = "GB",
-        displayName = "Game Boy",
-        esDeFolderName = "gb",
-        folderAliases = setOf("gb", "gameboy", "nintendogameboy"),
-        validExtensions = setOf("gb", "sgb", "zip", "7z"),
-        screenScraperSystemId = 9,
-        libretroSystemName = "Nintendo - Game Boy",
-        raConsoleId = 4,
-        tgdbPlatformId = 4,
-        family = ConsoleFamily.NINTENDO
-    ),
-    GBC(
-        id = "gbc",
-        shortCode = "GBC",
-        displayName = "Game Boy Color",
-        esDeFolderName = "gbc",
-        folderAliases = setOf("gbc", "gameboycolor", "nintendogameboycolor"),
-        validExtensions = setOf("gbc", "gb", "zip", "7z"),
-        screenScraperSystemId = 10,
-        libretroSystemName = "Nintendo - Game Boy Color",
-        raConsoleId = 6,
-        tgdbPlatformId = 41,
-        family = ConsoleFamily.NINTENDO
-    ),
-    GBA(
-        id = "gba",
-        shortCode = "GBA",
-        displayName = "Game Boy Advance",
-        esDeFolderName = "gba",
-        folderAliases = setOf("gba", "gameboyadvance", "nintendogameboyadvance"),
-        validExtensions = setOf("gba", "agb", "zip", "7z"),
-        screenScraperSystemId = 12,
-        libretroSystemName = "Nintendo - Game Boy Advance",
-        raConsoleId = 5,
-        tgdbPlatformId = 5,
-        family = ConsoleFamily.NINTENDO
-    ),
-    NDS(
-        id = "nds",
-        shortCode = "NDS",
-        displayName = "Nintendo DS",
-        esDeFolderName = "nds",
-        folderAliases = setOf("nds", "ds", "nintendods"),
-        validExtensions = setOf("nds", "dsi", "ids", "zip", "7z"),
-        screenScraperSystemId = 15,
-        libretroSystemName = "Nintendo - Nintendo DS",
-        raConsoleId = 18,
-        tgdbPlatformId = 8,
-        family = ConsoleFamily.NINTENDO
-    ),
-    N3DS(
-        id = "n3ds",
-        shortCode = "3DS",
-        displayName = "Nintendo 3DS",
-        esDeFolderName = "n3ds",
-        folderAliases = setOf("n3ds", "3ds", "nintendo3ds"),
-        validExtensions = setOf("3ds", "cci", "cia", "cxi", "app", "zip", "7z"),
-        screenScraperSystemId = 17,
-        libretroSystemName = "Nintendo - Nintendo 3DS",
-        raConsoleId = 62,
-        tgdbPlatformId = 4912,
-        family = ConsoleFamily.NINTENDO
-    ),
-    SWITCH(
-        id = "switch",
-        shortCode = "NSW",
-        displayName = "Nintendo Switch",
-        esDeFolderName = "switch",
-        folderAliases = setOf("switch", "ns", "nsw", "nintendoswitch"),
-        validExtensions = setOf("nsp", "xci", "nca", "nro"),
-        screenScraperSystemId = 225,
-        libretroSystemName = "Nintendo - Switch",
-        raConsoleId = null,
-        tgdbPlatformId = 4971,
-        family = ConsoleFamily.NINTENDO
-    ),
-    PSX(
-        id = "psx",
-        shortCode = "PS1",
-        displayName = "PlayStation",
-        esDeFolderName = "psx",
-        folderAliases = setOf("psx", "ps1", "psone", "playstation", "playstation1", "sonyplaystation"),
-        validExtensions = setOf("chd", "cue", "bin", "iso", "pbp", "cso", "m3u"),
-        screenScraperSystemId = 57,
-        libretroSystemName = "Sony - PlayStation",
-        raConsoleId = 12,
-        tgdbPlatformId = 10,
-        family = ConsoleFamily.SONY
-    ),
-    PS2(
-        id = "ps2",
-        shortCode = "PS2",
-        displayName = "PlayStation 2",
-        esDeFolderName = "ps2",
-        folderAliases = setOf("ps2", "playstation2", "sonyplaystation2"),
-        validExtensions = setOf("iso", "chd", "cso", "gz", "bin", "m3u"),
-        screenScraperSystemId = 58,
-        libretroSystemName = "Sony - PlayStation 2",
-        raConsoleId = 21,
-        tgdbPlatformId = 11,
-        family = ConsoleFamily.SONY
-    ),
-    PSP(
-        id = "psp",
-        shortCode = "PSP",
-        displayName = "PSP",
-        esDeFolderName = "psp",
-        folderAliases = setOf("psp", "playstationportable", "sonypsp"),
-        validExtensions = setOf("iso", "cso", "chd", "pbp"),
-        screenScraperSystemId = 61,
-        libretroSystemName = "Sony - PlayStation Portable",
-        raConsoleId = 41,
-        tgdbPlatformId = 13,
-        family = ConsoleFamily.SONY
-    ),
-    PSVITA(
-        id = "psvita",
-        shortCode = "VITA",
-        displayName = "PS Vita",
-        esDeFolderName = "psvita",
-        folderAliases = setOf("psvita", "vita", "playstationvita", "sonypsvita"),
-        validExtensions = setOf("vpk", "zip", "psvita"),
-        screenScraperSystemId = 62,
-        libretroSystemName = "Sony - PlayStation Vita",
-        raConsoleId = null,
-        tgdbPlatformId = 39,
-        family = ConsoleFamily.SONY
-    ),
-    MASTERSYSTEM(
-        id = "mastersystem",
-        shortCode = "SMS",
-        displayName = "Master System",
-        esDeFolderName = "mastersystem",
-        folderAliases = setOf("mastersystem", "sms", "segamastersystem", "markiii"),
-        validExtensions = setOf("sms", "sg", "zip", "7z"),
-        screenScraperSystemId = 2,
-        libretroSystemName = "Sega - Master System - Mark III",
-        raConsoleId = 11,
-        tgdbPlatformId = 35,
-        family = ConsoleFamily.SEGA
-    ),
-    GAMEGEAR(
-        id = "gamegear",
-        shortCode = "GG",
-        displayName = "Game Gear",
-        esDeFolderName = "gamegear",
-        folderAliases = setOf("gamegear", "gg", "segagamegear"),
-        validExtensions = setOf("gg", "zip", "7z"),
-        screenScraperSystemId = 21,
-        libretroSystemName = "Sega - Game Gear",
-        raConsoleId = 15,
-        tgdbPlatformId = 20,
-        family = ConsoleFamily.SEGA
-    ),
-    MEGADRIVE(
-        id = "megadrive",
-        shortCode = "MD",
-        displayName = "Mega Drive / Genesis",
-        esDeFolderName = "megadrive",
-        folderAliases = setOf("megadrive", "genesis", "md", "segagenesis", "segamegadrive"),
-        validExtensions = setOf("md", "gen", "smd", "bin", "zip", "7z"),
-        screenScraperSystemId = 1,
-        libretroSystemName = "Sega - Mega Drive - Genesis",
-        raConsoleId = 1,
-        tgdbPlatformId = 18,
-        family = ConsoleFamily.SEGA
-    ),
-    SEGACD(
-        id = "segacd",
-        shortCode = "SCD",
-        displayName = "Sega CD",
-        esDeFolderName = "segacd",
-        folderAliases = setOf("segacd", "megacd", "scd", "mcd"),
-        validExtensions = setOf("chd", "cue", "iso", "bin", "m3u"),
-        screenScraperSystemId = 20,
-        libretroSystemName = "Sega - Mega-CD - Sega CD",
-        raConsoleId = 9,
-        tgdbPlatformId = 21,
-        family = ConsoleFamily.SEGA
-    ),
-    SATURN(
-        id = "saturn",
-        shortCode = "SAT",
-        displayName = "Sega Saturn",
-        esDeFolderName = "saturn",
-        folderAliases = setOf("saturn", "segasaturn", "ss"),
-        validExtensions = setOf("chd", "cue", "iso", "bin", "mds", "m3u"),
-        screenScraperSystemId = 22,
-        libretroSystemName = "Sega - Saturn",
-        raConsoleId = 39,
-        tgdbPlatformId = 17,
-        family = ConsoleFamily.SEGA
-    ),
-    DREAMCAST(
-        id = "dreamcast",
-        shortCode = "DC",
-        displayName = "Dreamcast",
-        esDeFolderName = "dreamcast",
-        folderAliases = setOf("dreamcast", "dc", "segadreamcast"),
-        validExtensions = setOf("chd", "cdi", "gdi", "cue", "m3u"),
-        screenScraperSystemId = 23,
-        libretroSystemName = "Sega - Dreamcast",
-        raConsoleId = 40,
-        tgdbPlatformId = 16,
-        family = ConsoleFamily.SEGA
-    ),
-    PCENGINE(
-        id = "pcengine",
-        shortCode = "PCE",
-        displayName = "PC Engine / TG-16",
-        esDeFolderName = "pcengine",
-        folderAliases = setOf("pcengine", "pce", "tg16", "turbografx16", "turbografx", "pcenginecd", "pcecd"),
-        validExtensions = setOf("pce", "chd", "cue", "ccd", "sgx", "zip", "7z", "m3u"),
-        screenScraperSystemId = 31,
-        libretroSystemName = "NEC - PC Engine - TurboGrafx 16",
-        raConsoleId = 8,
-        tgdbPlatformId = 34,
-        family = ConsoleFamily.NEC
-    ),
-    NEOGEO(
-        id = "neogeo",
-        shortCode = "NEO",
-        displayName = "Neo Geo",
-        esDeFolderName = "neogeo",
-        folderAliases = setOf("neogeo", "neogeoaes", "neogeomvs", "neogeocd"),
-        validExtensions = setOf("zip", "7z", "chd", "cue", "neo"),
-        screenScraperSystemId = 142,
-        libretroSystemName = "SNK - Neo Geo",
-        raConsoleId = 27,
-        tgdbPlatformId = 24,
-        family = ConsoleFamily.SNK
-    ),
-    NGP(
-        id = "ngp",
-        shortCode = "NGP",
-        displayName = "Neo Geo Pocket",
-        esDeFolderName = "ngpc",
-        folderAliases = setOf("ngp", "ngpc", "neogeopocket", "neogeopocketcolor"),
-        validExtensions = setOf("ngp", "ngc", "zip", "7z"),
-        screenScraperSystemId = 82,
-        libretroSystemName = "SNK - Neo Geo Pocket Color",
-        raConsoleId = 14,
-        tgdbPlatformId = 4923,
-        family = ConsoleFamily.SNK
-    ),
-    ATARI2600(
-        id = "atari2600",
-        shortCode = "2600",
-        displayName = "Atari 2600",
-        esDeFolderName = "atari2600",
-        folderAliases = setOf("atari2600", "a2600", "vcs", "atari"),
-        validExtensions = setOf("a26", "bin", "rom", "zip", "7z"),
-        screenScraperSystemId = 26,
-        libretroSystemName = "Atari - 2600",
-        raConsoleId = 25,
-        tgdbPlatformId = 22,
-        family = ConsoleFamily.ATARI
-    ),
-    WONDERSWAN(
-        id = "wonderswan",
-        shortCode = "WS",
-        displayName = "WonderSwan",
-        esDeFolderName = "wonderswancolor",
-        folderAliases = setOf("wonderswan", "wonderswancolor", "ws", "wsc"),
-        validExtensions = setOf("ws", "wsc", "zip", "7z"),
-        screenScraperSystemId = 46,
-        libretroSystemName = "Bandai - WonderSwan Color",
-        raConsoleId = 53,
-        tgdbPlatformId = 4926,
-        family = ConsoleFamily.OTHER
-    ),
-    PICO8(
-        id = "pico8",
-        shortCode = "P8",
-        displayName = "PICO-8",
-        esDeFolderName = "pico8",
-        folderAliases = setOf("pico8", "pico-8"),
-        validExtensions = setOf("p8", "png", "zip"),
-        screenScraperSystemId = 234,
-        libretroSystemName = null,
-        raConsoleId = null,
-        tgdbPlatformId = 4958,
-        family = ConsoleFamily.OTHER
-    ),
-    SCUMMVM(
-        id = "scummvm",
-        shortCode = "SCUM",
-        displayName = "ScummVM",
-        esDeFolderName = "scummvm",
-        folderAliases = setOf("scummvm", "scumm"),
-        validExtensions = setOf("scummvm", "svm"),
-        screenScraperSystemId = 123,
-        libretroSystemName = "ScummVM",
-        raConsoleId = null,
-        tgdbPlatformId = 4955,
-        family = ConsoleFamily.OTHER
-    ),
-    WINDOWS(
-        id = "windows",
-        shortCode = "PC",
-        displayName = "PC / Windows",
-        esDeFolderName = "windows",
-        folderAliases = setOf("windows", "pc", "winlator", "dos", "msdos"),
-        validExtensions = setOf("exe", "lnk", "desktop", "bat", "sh", "dosz", "zip"),
-        screenScraperSystemId = 135,
-        libretroSystemName = null,
-        raConsoleId = null,
-        tgdbPlatformId = 1,
-        family = ConsoleFamily.MICROSOFT
-    ),
-    ARCADE(
-        id = "arcade",
-        shortCode = "ARC",
-        displayName = "Arcade",
-        esDeFolderName = "arcade",
-        folderAliases = setOf("arcade", "fbneo", "fba", "mame", "cps1", "cps2", "cps3"),
-        validExtensions = setOf("zip", "7z", "chd"),
-        screenScraperSystemId = 75,
-        libretroSystemName = "FBNeo - Arcade Games",
-        raConsoleId = 27,
-        tgdbPlatformId = 23
-    ),
-    ANDROID(
-        id = "android",
-        shortCode = "AND",
-        displayName = "Android Games",
-        esDeFolderName = "android",
-        folderAliases = setOf("android"),
-        validExtensions = emptySet(),
-        screenScraperSystemId = null,
-        libretroSystemName = null,
-        raConsoleId = null,
-        tgdbPlatformId = 4916
-    );
-
-    companion object {
-        val FAMILY_ALPHA_COMPARATOR: Comparator<GameSystem> =
-            compareBy<GameSystem> { if (it == ANDROID) Int.MAX_VALUE else it.family.sortOrder }
-                .thenBy { it.displayName.lowercase(Locale.ROOT) }
-
-        fun fromId(id: String): GameSystem? = entries.firstOrNull { it.id == id }
-    }
-}
 
 data class GameEntry(
     val id: String,
@@ -482,11 +35,27 @@ data class GameEntry(
     val customEmulatorPackage: String? = null,
     val androidComponentName: String? = null,
     val scrapedTitle: String? = null,
-    val useFileNameAsTitle: Boolean = false,
+    val useFileNameAsTitle: Boolean? = null,
     val manualBeaten: Boolean? = null
 ) {
     fun isBeaten(raSummary: RetroAchievementsSummary?): Boolean =
         manualBeaten ?: (raSummary?.isBeatenOrCompleted == true)
+
+    fun resolvedCleanTitle(preferMetadataByDefault: Boolean): String =
+        GameLibraryUtils.resolveEffectiveTitle(
+            systemId = systemId,
+            rawTitle = title,
+            fileName = fileName,
+            scrapedTitle = scrapedTitle,
+            useFileNameOverride = useFileNameAsTitle,
+            preferMetadataByDefault = preferMetadataByDefault
+        )
+
+    val effectiveCoverUri: String?
+        get() = coverUri ?: box3dUri ?: miximageUri ?: screenshotUri ?: titlescreenUri ?: fanartUri
+
+    val effectiveBackdropUri: String?
+        get() = fanartUri ?: screenshotUri ?: titlescreenUri ?: miximageUri ?: coverUri ?: box3dUri
 }
 
 data class LocalGameMetadata(
@@ -502,7 +71,7 @@ data class LocalGameMetadata(
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
     val lastPlayedMs: Long = 0L,
-    val useFileNameAsTitle: Boolean = false,
+    val useFileNameAsTitle: Boolean? = null,
     val manualBeaten: Boolean? = null
 )
 
@@ -583,9 +152,116 @@ object GameLibraryUtils {
         if (normalizedCustom != null) {
             GameSystem.fromId(normalizedCustom)?.let { return it }
         }
+        val exact = GameSystem.entries.firstOrNull { system ->
+            system != GameSystem.ANDROID &&
+                (system.esDeFolderName.equals(folderName, ignoreCase = true) ||
+                    system.id.equals(folderName, ignoreCase = true))
+        }
+        if (exact != null) return exact
         return GameSystem.entries.firstOrNull { system ->
             system != GameSystem.ANDROID && normalized in system.folderAliases
         }
+    }
+
+    private val ES_MEDIA_SUFFIX_REGEX = Regex(
+        """-(image|boxart|box2dfront|cover|3dbox|marquee|wheel|logo|fanart|screenshot|thumb|titlescreen|physicalmedia|miximage|mix|video)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Canonicalizes a filename stem for cross-platform (macOS/Android/FAT32) media matching:
+     * Unicode NFC normalization + trim + lowercase.
+     */
+    fun normalizeMediaKey(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val nfc = if (Normalizer.isNormalized(trimmed, Normalizer.Form.NFC)) {
+            trimmed
+        } else {
+            Normalizer.normalize(trimmed, Normalizer.Form.NFC)
+        }
+        return nfc.lowercase(Locale.ROOT)
+    }
+
+    /**
+     * Produces index keys for a media file (e.g. `Super Mario World.png`, `Game.sfc.png`,
+     * or Skraper-style `Game-image.png`), ordered from most exact to fallback.
+     */
+    fun mediaKeysForMediaFile(fileName: String): List<String> {
+        val base = romBaseName(fileName)
+        val primary = normalizeMediaKey(base)
+        if (primary.isEmpty()) return emptyList()
+        val keys = linkedSetOf(primary)
+        // Strip EmulationStation / Skraper suffixes like -image, -boxart, -marquee, etc.
+        val withoutSuffix = ES_MEDIA_SUFFIX_REGEX.replace(primary, "").trim()
+        if (withoutSuffix.isNotEmpty()) keys.add(withoutSuffix)
+        // Double-extension media like "Super Mario World.sfc.png" -> also index "super mario world"
+        val innerBase = romBaseName(base)
+        if (innerBase != base) {
+            val innerKey = normalizeMediaKey(innerBase)
+            if (innerKey.isNotEmpty()) keys.add(innerKey)
+        }
+        return keys.toList()
+    }
+
+    /**
+     * Produces lookup keys for a ROM file (and optional parent subfolder for multi-disc or
+     * per-game directory setups), ordered from most exact to fallback.
+     */
+    fun mediaKeyCandidatesForRom(fileName: String, parentFolderName: String? = null): List<String> {
+        val base = romBaseName(fileName)
+        val primary = normalizeMediaKey(base)
+        val keys = linkedSetOf<String>()
+        if (primary.isNotEmpty()) keys.add(primary)
+        // Double-extension ROM like "Super Mario World.sfc.zip" -> also check "super mario world"
+        val innerBase = romBaseName(base)
+        if (innerBase != base) {
+            val innerKey = normalizeMediaKey(innerBase)
+            if (innerKey.isNotEmpty()) keys.add(innerKey)
+        }
+        // Full filename with extension (some ES-DE scrapers keep ROM extension in media name)
+        val fullKey = normalizeMediaKey(fileName)
+        if (fullKey.isNotEmpty()) keys.add(fullKey)
+        // Subfolder-based game fallback (e.g. "Final Fantasy VII/Disc 1.chd" -> "final fantasy vii")
+        if (!parentFolderName.isNullOrBlank()) {
+            val folderKey = normalizeMediaKey(parentFolderName)
+            if (folderKey.isNotEmpty()) keys.add(folderKey)
+        }
+        return keys.toList()
+    }
+
+    fun resolveMediaUri(mediaMap: Map<String, String>, candidates: List<String>): String? {
+        if (mediaMap.isEmpty()) return null
+        for (key in candidates) {
+            mediaMap[key]?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Returns all candidate ES-DE system folder names from [availableDirNames] that match
+     * [romFolderName] or [system], ordered from lowest to highest priority so merging them
+     * lets the exact ROM folder match win any key collisions while never missing media stored
+     * under a canonical or alias ES-DE folder name.
+     */
+    fun matchingEsDeSystemDirsOrdered(
+        availableDirNames: List<String>,
+        system: GameSystem,
+        romFolderName: String
+    ): List<String> {
+        val aliasMatches = mutableListOf<String>()
+        val idMatches = mutableListOf<String>()
+        val esDeMatches = mutableListOf<String>()
+        val romFolderMatches = mutableListOf<String>()
+        for (name in availableDirNames) {
+            when {
+                name.equals(romFolderName, ignoreCase = true) -> romFolderMatches.add(name)
+                name.equals(system.esDeFolderName, ignoreCase = true) -> esDeMatches.add(name)
+                name.equals(system.id, ignoreCase = true) -> idMatches.add(name)
+                normalizeFolderToken(name) in system.folderAliases -> aliasMatches.add(name)
+            }
+        }
+        return (aliasMatches + idMatches + esDeMatches + romFolderMatches).distinct()
     }
 
     fun romBaseName(fileName: String): String {
@@ -616,6 +292,30 @@ object GameLibraryUtils {
             stripped
         }
         return MULTI_SPACE_REGEX.replace(spaced, " ").trim().ifBlank { base }
+    }
+
+    /**
+     * Resolves the displayed game title according to the global default and per-game override:
+     * - [useFileNameOverride] == `true`: always ROM/file base name (or app label on Android).
+     * - [useFileNameOverride] == `false`: always metadata/scraped title (falling back to cleaned ROM title).
+     * - [useFileNameOverride] == `null`: follows [preferMetadataByDefault].
+     */
+    fun resolveEffectiveTitle(
+        systemId: String,
+        rawTitle: String,
+        fileName: String,
+        scrapedTitle: String?,
+        useFileNameOverride: Boolean?,
+        preferMetadataByDefault: Boolean
+    ): String {
+        val useFileName = useFileNameOverride ?: !preferMetadataByDefault
+        return if (systemId == GameSystem.ANDROID.id) {
+            if (useFileName) rawTitle else (scrapedTitle?.takeIf { it.isNotBlank() } ?: rawTitle)
+        } else if (useFileName) {
+            romBaseName(fileName)
+        } else {
+            scrapedTitle?.takeIf { it.isNotBlank() } ?: cleanRomTitle(fileName)
+        }
     }
 
     fun isHiddenOrBiosPath(name: String): Boolean {
