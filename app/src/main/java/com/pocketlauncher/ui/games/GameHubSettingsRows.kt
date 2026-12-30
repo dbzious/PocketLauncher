@@ -1,6 +1,7 @@
 package com.pocketlauncher.ui.games
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -83,12 +85,15 @@ internal data class HubSettingsGroup(
 internal sealed class HubSettingRow(val key: String) {
     // General
     data object FavoritesFirst : HubSettingRow("fav_first")
+    data object PreferMetadataTitles : HubSettingRow("prefer_meta_titles")
     data object ShowSystemBadges : HubSettingRow("show_sys_badges")
     data object ShowSystemNames : HubSettingRow("show_sys_names")
     data object ShowPlaytimeInList : HubSettingRow("show_playtime_list")
     data object UsageStatsPlaytime : HubSettingRow("usage_stats_playtime")
     data object ShowAndroid : HubSettingRow("show_android")
     data object ShowEmpty : HubSettingRow("show_empty")
+    data object ShowActivityLog : HubSettingRow("show_activity_log")
+    data object ShowSurpriseMe : HubSettingRow("show_surprise_me")
     data object Slideshow : HubSettingRow("slideshow")
     data object SlideshowSpeed : HubSettingRow("slideshow_speed")
     data object LaunchTour : HubSettingRow("tour")
@@ -554,6 +559,7 @@ internal fun SettingsRowsList(
                                     focused
                                 ) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.FavoritesFirst -> HubSwitchCard(stringResource(R.string.game_hub_settings_favorites_first), stringResource(R.string.game_hub_settings_favorites_first_sub), prefs.gameHubFavoritesFirst, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.PreferMetadataTitles -> HubSwitchCard(stringResource(R.string.game_hub_settings_prefer_metadata_titles), stringResource(R.string.game_hub_settings_prefer_metadata_titles_sub), prefs.gameHubPreferMetadataTitles, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.Slideshow -> HubSwitchCard(stringResource(R.string.game_hub_settings_slideshow), stringResource(R.string.game_hub_settings_slideshow_sub), prefs.gameHubSlideshowEnabled, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.SlideshowSpeed -> {
                                     val steps = listOf(3, 5, 8, 12)
@@ -568,6 +574,8 @@ internal fun SettingsRowsList(
                                 }
                                 HubSettingRow.ShowAndroid -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_android), stringResource(R.string.game_hub_settings_show_android_sub), prefs.gameHubShowAndroidGames, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowEmpty -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_empty_systems), stringResource(R.string.game_hub_settings_show_empty_systems_sub), prefs.gameHubShowEmptySystems, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.ShowActivityLog -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_activity_log), stringResource(R.string.game_hub_settings_show_activity_log_sub), prefs.gameHubShowActivityLog, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.ShowSurpriseMe -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_surprise_me), stringResource(R.string.game_hub_settings_show_surprise_me_sub), prefs.gameHubShowSurpriseMe, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.LaunchTour -> HubActionItemCard(Icons.Rounded.AutoAwesome, stringResource(R.string.game_hub_tour_relaunch), stringResource(R.string.game_hub_tour_relaunch_sub), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
 
                                 HubSettingRow.RomsFolder -> HubActionItemCard(Icons.Rounded.FolderOpen, stringResource(R.string.settings_game_hub_roms_folder), prefs.gameHubRomsTreeUri?.let { GameHubStorage.formatDisplayPath("", it) } ?: stringResource(R.string.settings_game_hub_roms_folder_sub), focused, if (prefs.gameHubRomsTreeUri != null) Icons.Rounded.Close else null, secFocused, { onFocusRow(idx); onActivate(row, false) }, { onFocusRow(idx); onActivate(row, true) })
@@ -608,16 +616,63 @@ internal fun SettingsRowsList(
                                             firstSeenMap = com.pocketlauncher.data.games.ActivityLogRepository.firstSeenMsByGameId.value
                                         ).size
                                     }
-                                    HubActionItemCard(
-                                        icon = Icons.Rounded.AutoAwesome,
-                                        title = row.col.name,
-                                        subtitle = stringResource(R.string.smart_col_row_subtitle, matchCount),
-                                        focused = focused,
-                                        secondaryIcon = Icons.Rounded.Delete,
-                                        secondaryFocused = secFocused,
-                                        onPrimaryClick = { onFocusRow(idx); onActivate(row, false) },
-                                        onSecondaryClick = { onFocusRow(idx); onActivate(row, true) }
-                                    )
+                                    val shape = RoundedCornerShape(14.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .clip(shape)
+                                            .background(if (focused) colors.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                                            .then(if (focused && !secFocused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+                                            .clickable { onFocusRow(idx); onActivate(row, false) }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                                        ) {
+                                            SmartCollectionEmblem(
+                                                collection = row.col,
+                                                isFocused = focused,
+                                                size = 34.dp
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = row.col.name,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (focused) colors.onSecondaryContainer else colors.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.smart_col_row_subtitle, matchCount),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (focused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (secFocused) colors.errorContainer else androidx.compose.ui.graphics.Color.Transparent,
+                                                border = if (secFocused) BorderStroke(2.dp, colors.error) else null,
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { onFocusRow(idx); onActivate(row, true) }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Delete,
+                                                        contentDescription = stringResource(R.string.action_delete),
+                                                        tint = if (secFocused) colors.onErrorContainer else colors.error,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
 
                                 is HubSettingRow.SystemEmu -> {
@@ -686,7 +741,8 @@ internal fun SettingsRowsList(
                                         ),
                                         selectedIdx = pIdx,
                                         focused = focused,
-                                        disabledIndices = if (hasSgdbKey) emptySet() else setOf(3)
+                                        disabledIndices = if (hasSgdbKey) emptySet() else setOf(3),
+                                        columnsPerRow = 2
                                     ) { i ->
                                         if (i == 3 && !hasSgdbKey) return@HubSegmentedCard
                                         onFocusRow(idx)

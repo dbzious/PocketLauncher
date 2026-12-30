@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.pocketlauncher.data.GridConfig
 import com.pocketlauncher.widget.AppWidgetGroup
+import com.pocketlauncher.ui.components.drawerBottomBleed
 import com.pocketlauncher.widget.WidgetHostManager
 import com.pocketlauncher.widget.WidgetOption
 import kotlinx.coroutines.launch
@@ -195,15 +196,17 @@ fun WidgetPickerSheet(
         contentAlignment = if (isPhone) Alignment.BottomCenter else Alignment.Center
     ) {
         val pickerShape = com.pocketlauncher.ui.components.drawerShape
+        val pickerColor = com.pocketlauncher.ui.components.drawerSurfaceColor(drawerTransparency)
         Surface(
             shape = pickerShape,
-            color = com.pocketlauncher.ui.components.drawerSurfaceColor(drawerTransparency),
+            color = pickerColor,
             tonalElevation = 0.dp,
             modifier = (if (isPhone) Modifier.fillMaxWidth().fillMaxHeight(0.75f) else Modifier.fillMaxWidth(0.75f).fillMaxHeight())
                 .nestedScroll(pullNestedScroll)
                 .graphicsLayer {
                     translationY = pullAnim.value
                 }
+                .drawerBottomBleed(pickerColor)
                 .clickable(
                     enabled = !isDraggingWidgetOut,
                     interactionSource = remember { MutableInteractionSource() },

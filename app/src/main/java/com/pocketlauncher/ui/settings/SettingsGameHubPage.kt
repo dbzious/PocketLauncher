@@ -89,7 +89,7 @@ internal fun SettingsGameHubPage(
                 )
             }
             LauncherSettings.setGameHubRomsTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            GameLibraryRepository.launchRescan(context)
         }
     }
 
@@ -104,7 +104,7 @@ internal fun SettingsGameHubPage(
                 )
             }
             LauncherSettings.setGameHubDataTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            GameLibraryRepository.launchRescan(context)
         }
     }
 
@@ -119,7 +119,15 @@ internal fun SettingsGameHubPage(
                 )
             }
             LauncherSettings.setGameHubMediaTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            scope.launch {
+                com.pocketlauncher.data.games.EsDeThemeLoader.refreshThemes(
+                    context,
+                    uri.toString(),
+                    prefs.gameHubEsDeThemeName,
+                    force = true
+                )
+            }
+            GameLibraryRepository.launchRescan(context)
         }
     }
 

@@ -110,6 +110,7 @@ internal val LocalHubModalGamepadStack = compositionLocalOf<HubModalGamepadStack
 internal fun RegisterHubModalGamepad(
     hints: List<GamepadHint>,
     dimAndBlurBackdrop: Boolean = true,
+    enabled: Boolean = true,
     onAction: (GamepadAction) -> Boolean
 ) {
     val stack = LocalHubModalGamepadStack.current ?: return
@@ -118,11 +119,19 @@ internal fun RegisterHubModalGamepad(
     val latestAction by rememberUpdatedState(onAction)
 
     SideEffect {
-        stack.pushOrUpdate(token, latestHints, dimAndBlurBackdrop) { action -> latestAction(action) }
+        if (enabled) {
+            stack.pushOrUpdate(token, latestHints, dimAndBlurBackdrop) { action -> latestAction(action) }
+        } else {
+            stack.pop(token)
+        }
     }
 
-    DisposableEffect(stack, token, dimAndBlurBackdrop) {
-        stack.pushOrUpdate(token, latestHints, dimAndBlurBackdrop) { action -> latestAction(action) }
+    DisposableEffect(stack, token, dimAndBlurBackdrop, enabled) {
+        if (enabled) {
+            stack.pushOrUpdate(token, latestHints, dimAndBlurBackdrop) { action -> latestAction(action) }
+        } else {
+            stack.pop(token)
+        }
         onDispose { stack.pop(token) }
     }
 }
@@ -181,9 +190,23 @@ internal object GameHubNavigation {
     const val RECENT_GAMES_LIMIT = 15
     const val SEARCH_MIN_QUERY_LENGTH = 2
 
-    fun systemHeaderActions(): List<SystemHeaderAction> = SystemHeaderAction.entries
+    fun systemHeaderActions(
+        showActivityLog: Boolean = true,
+        showSurpriseMe: Boolean = true
+    ): List<SystemHeaderAction> = buildList {
+        add(SystemHeaderAction.SHRINK_GRID)
+        add(SystemHeaderAction.ENLARGE_GRID)
+        if (showActivityLog) add(SystemHeaderAction.ACTIVITY_LOG)
+        if (showSurpriseMe) add(SystemHeaderAction.SURPRISE_ME)
+        add(SystemHeaderAction.SEARCH)
+        add(SystemHeaderAction.SETTINGS)
+    }
 
-    fun gamesHeaderActions(gamesViewMode: GameHubViewMode): List<GamesHeaderAction> = buildList {
+    fun gamesHeaderActions(
+        gamesViewMode: GameHubViewMode,
+        showActivityLog: Boolean = true,
+        showSurpriseMe: Boolean = true
+    ): List<GamesHeaderAction> = buildList {
         add(GamesHeaderAction.BACK)
         add(GamesHeaderAction.PREV_COLLECTION)
         add(GamesHeaderAction.NEXT_COLLECTION)
@@ -191,8 +214,8 @@ internal object GameHubNavigation {
             add(GamesHeaderAction.SHRINK_GRID)
             add(GamesHeaderAction.ENLARGE_GRID)
         }
-        add(GamesHeaderAction.SURPRISE_ME)
-        add(GamesHeaderAction.ACTIVITY_LOG)
+        if (showSurpriseMe) add(GamesHeaderAction.SURPRISE_ME)
+        if (showActivityLog) add(GamesHeaderAction.ACTIVITY_LOG)
         add(GamesHeaderAction.FILTERS)
         add(GamesHeaderAction.FAVORITES_FIRST)
         add(GamesHeaderAction.SETTINGS)

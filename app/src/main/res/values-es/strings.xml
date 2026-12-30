@@ -723,12 +723,18 @@
     <string name="tools_timer_min_short">%1$dm</string>
     <string name="game_hub_settings_favorites_first">Mostrar favoritos primero</string>
     <string name="game_hub_settings_favorites_first_sub">Siempre en orden alfabético, fijando los favoritos arriba</string>
+    <string name="game_hub_settings_prefer_metadata_titles">Usar títulos de metadatos por defecto</string>
+    <string name="game_hub_settings_prefer_metadata_titles_sub">Activado: títulos de metadatos · Desactivado: nombres de archivo/ROM</string>
     <string name="game_hub_settings_slideshow">Diapositivas en pantalla inferior</string>
     <string name="game_hub_settings_slideshow_sub">Muestra capturas y fanart de los juegos del sistema en la pantalla compañera</string>
     <string name="game_hub_settings_show_android">Mostrar juegos de Android</string>
     <string name="game_hub_settings_show_android_sub">Incluye los juegos de Android instalados en tu biblioteca</string>
     <string name="game_hub_settings_show_empty_systems">Mostrar sistemas vacíos</string>
     <string name="game_hub_settings_show_empty_systems_sub">Muestra todas las consolas compatibles aunque tengan 0 juegos</string>
+    <string name="game_hub_settings_show_activity_log">Botón de Diario de actividad</string>
+    <string name="game_hub_settings_show_activity_log_sub">Muestra el acceso al Diario de actividad en la cabecera de PocketHub</string>
+    <string name="game_hub_settings_show_surprise_me">Botón de Juego aleatorio</string>
+    <string name="game_hub_settings_show_surprise_me_sub">Muestra el dado de "¿Qué juego hoy?" en la cabecera</string>
     <string name="game_hub_clear_cache">Limpiar caché</string>
     <string name="game_hub_unhide_all">Ver juegos ocultos (%1$d)</string>
     <string name="game_hub_collections_section">Colecciones personalizadas</string>
@@ -786,6 +792,8 @@
     <string name="pocket_hub_scraper_provider_auto">Auto</string>
     <string name="pocket_hub_scraper_provider_tgdb">TheGamesDB</string>
     <string name="pocket_hub_scraper_provider_ss">ScreenScraper</string>
+    <string name="pocket_hub_scraper_provider_libretro">Libretro Thumbnails</string>
+    <string name="pocket_hub_scrape_with_title">Scrapear con</string>
     <string name="pocket_hub_tgdb_key_title">Clave API de TheGamesDB</string>
     <string name="pocket_hub_tgdb_key_hint">Clave API personalizada (opcional)</string>
     <string name="pocket_hub_tgdb_key_configured">Clave API personalizada configurada</string>
@@ -961,6 +969,10 @@
     <string name="pocket_hub_scraping_single_status">Scrapeando %1$s…</string>
     <string name="pocket_hub_edit_metadata_title">Editar metadatos</string>
     <string name="pocket_hub_edit_meta_use_filename">Mostrar nombre del archivo ROM</string>
+    <string name="pocket_hub_edit_meta_title_source">Origen del título</string>
+    <string name="pocket_hub_edit_meta_title_default">Por defecto</string>
+    <string name="pocket_hub_edit_meta_title_metadata">Metadatos</string>
+    <string name="pocket_hub_edit_meta_title_file">Archivo</string>
     <string name="pocket_hub_edit_meta_rating">Valoración</string>
     <string name="pocket_hub_edit_meta_none">Sin definir</string>
     <string name="pocket_hub_edit_meta_tap_replace">Pulsa para cambiar desde la galería</string>
@@ -1068,6 +1080,7 @@
     <string name="universal_search_play_store">Buscar en Play Store</string>
     <string name="universal_search_hint_section">Sección</string>
     <string name="universal_search_no_results">No se encontraron juegos ni apps</string>
+    <string name="universal_search_widget_label">Buscar</string>
     <string name="pocket_hub_widget_search_bar_title">Búsqueda universal</string>
 
     <!-- Diario de actividad (estilo 3DS) y backlog -->
@@ -1090,11 +1103,15 @@
     <string name="activity_log_times_fmt">%1$dx</string>
     <string name="activity_log_row_meta">%1$d veces · media %2$s</string>
     <string name="activity_log_backlog_title">Progreso del backlog</string>
+    <string name="activity_log_backlog_tap_hint">Toca un estado para filtrar</string>
+    <string name="activity_log_backlog_filter_clear">Ver todos</string>
+    <string name="activity_log_empty_backlog_filter">No hay juegos en %1$s</string>
     <string name="activity_log_top_systems">Top sistemas:</string>
     <string name="activity_log_calendar_day_header">%1$s · %2$s</string>
     <string name="activity_log_calendar_no_play">Sin sesiones registradas este día</string>
     <string name="activity_log_hint_period">Periodo</string>
     <string name="activity_log_hint_backlog_cycle">Backlog</string>
+    <string name="game_options_section_status">Estado</string>
     <string name="game_options_backlog_fmt">Backlog: %1$s</string>
     <string name="backlog_status_none">Sin estado</string>
     <string name="backlog_status_backlog">Pendiente</string>
@@ -1141,4 +1158,33 @@
     <string name="smart_col_rating_4">4★ o más</string>
     <string name="smart_col_live_preview_count">%1$d juegos coinciden con estas reglas</string>
     <string name="smart_col_row_subtitle">Dinámica · %1$d juegos</string>
+    <string name="smart_col_icon_label">Emblema</string>
+    <string name="smart_col_icon_auto">Automático</string>
+
+    <!-- Revisión de scrapeo individual -->
+    <string name="scrape_review_title">Revisar datos scrapeados</string>
+    <string name="scrape_review_media_section">Imágenes y media</string>
+    <string name="scrape_review_metadata_section">Metadatos</string>
+    <string name="scrape_review_empty_media">Sin imágenes nuevas descargadas</string>
+    <string name="scrape_review_empty_metadata">Sin metadatos nuevos</string>
+    <string name="scrape_review_removed_tag">Descartado</string>
+    <string name="scrape_review_remove_item">Borrar</string>
+    <string name="scrape_review_restore_item">Restaurar</string>
+    <string name="scrape_review_cancel_all">Cancelar todo</string>
+    <string name="scrape_review_confirm_save">Confirmar y guardar</string>
+    <string name="scrape_review_summary_fmt">%1$d imágenes · %2$d metadatos</string>
+    <string name="scrape_review_media_cover">Carátula</string>
+    <string name="scrape_review_media_screenshot">Captura</string>
+    <string name="scrape_review_media_fanart">Fanart</string>
+    <string name="scrape_review_media_marquee">Logo / Marquee</string>
+    <string name="scrape_review_media_physical">Formato físico</string>
+    <string name="scrape_review_media_video">Vídeo</string>
+    <string name="scrape_review_field_title">Título</string>
+    <string name="scrape_review_field_year">Año</string>
+    <string name="scrape_review_field_genre">Género</string>
+    <string name="scrape_review_field_developer">Desarrollador</string>
+    <string name="scrape_review_field_publisher">Editor</string>
+    <string name="scrape_review_field_players">Jugadores</string>
+    <string name="scrape_review_field_rating">Valoración</string>
+    <string name="scrape_review_field_description">Descripción</string>
 </resources>

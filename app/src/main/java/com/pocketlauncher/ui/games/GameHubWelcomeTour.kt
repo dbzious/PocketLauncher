@@ -223,6 +223,9 @@ internal fun GameHubWelcomeTour(
                 )
             }
             LauncherSettings.setGameHubMediaTreeUri(context, uri.toString())
+            if (!prefs.gameHubRomsTreeUri.isNullOrBlank()) {
+                GameLibraryRepository.launchRescan(context)
+            }
         }
     }
 

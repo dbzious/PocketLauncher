@@ -315,12 +315,13 @@ internal fun SurpriseMeOverlay(
 
     BackHandler(enabled = true) { onDismiss() }
 
+    val sheetTint = com.pocketlauncher.ui.components.drawerSurfaceColor(0.14f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
             .zIndex(53f)
-            .background(Color.Black.copy(alpha = 0.56f))
+            .background(Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -329,11 +330,12 @@ internal fun SurpriseMeOverlay(
             .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp + bottomInset)
     ) {
         Surface(
-            shape = RoundedCornerShape(30.dp),
-            color = colors.surfaceContainerHigh.copy(alpha = 0.97f),
+            shape = RoundedCornerShape(32.dp),
+            color = sheetTint,
             contentColor = colors.onSurface,
-            tonalElevation = 6.dp,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+            tonalElevation = 0.dp,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.14f)),
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxWidth(0.95f)

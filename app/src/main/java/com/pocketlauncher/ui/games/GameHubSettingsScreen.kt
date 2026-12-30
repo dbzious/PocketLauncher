@@ -128,6 +128,8 @@ import com.pocketlauncher.data.games.GameSystem
 import com.pocketlauncher.data.games.RetroAchievementsService
 import com.pocketlauncher.input.GamepadAction
 import com.pocketlauncher.ui.components.CompactDialog
+import com.pocketlauncher.ui.components.drawerBottomBleed
+import com.pocketlauncher.ui.components.drawerOpenBottomBorder
 import com.pocketlauncher.ui.components.CompactDialogButton
 import com.pocketlauncher.ui.settings.nextPercentage
 import kotlinx.coroutines.launch
@@ -284,8 +286,11 @@ internal fun GameHubSettingsScreen(
                         titleRes = R.string.pocket_hub_group_lists,
                         rows = listOf(
                             HubSettingRow.FavoritesFirst,
+                            HubSettingRow.PreferMetadataTitles,
                             HubSettingRow.ShowAndroid,
-                            HubSettingRow.ShowEmpty
+                            HubSettingRow.ShowEmpty,
+                            HubSettingRow.ShowActivityLog,
+                            HubSettingRow.ShowSurpriseMe
                         )
                     )
                 )
@@ -510,7 +515,7 @@ internal fun GameHubSettingsScreen(
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             LauncherSettings.setGameHubRomsTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            GameLibraryRepository.launchRescan(context)
         }
     }
     val dataPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -522,14 +527,24 @@ internal fun GameHubSettingsScreen(
                 )
             }
             LauncherSettings.setGameHubDataTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            GameArtCache.clear()
+            GameLibraryRepository.launchRescan(context)
         }
     }
     val esDePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             LauncherSettings.setGameHubMediaTreeUri(context, uri.toString())
-            scope.launch { GameLibraryRepository.rescan(context) }
+            GameArtCache.clear()
+            scope.launch {
+                com.pocketlauncher.data.games.EsDeThemeLoader.refreshThemes(
+                    context,
+                    uri.toString(),
+                    prefs.gameHubEsDeThemeName,
+                    force = true
+                )
+            }
+            GameLibraryRepository.launchRescan(context)
         }
     }
 
@@ -701,30 +716,33 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.CompanionDim -> adjustCompanionDim(true)
             HubSettingRow.CompanionBlur -> adjustCompanionBlur(true)
             HubSettingRow.FavoritesFirst -> LauncherSettings.setGameHubFavoritesFirst(context, !prefs.gameHubFavoritesFirst)
+            HubSettingRow.PreferMetadataTitles -> LauncherSettings.setGameHubPreferMetadataTitles(context, !prefs.gameHubPreferMetadataTitles)
             HubSettingRow.Slideshow -> LauncherSettings.setGameHubSlideshowEnabled(context, !prefs.gameHubSlideshowEnabled)
             HubSettingRow.SlideshowSpeed -> cycleSlideshowSpeed(1)
             HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, !prefs.gameHubShowAndroidGames)
             HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, !prefs.gameHubShowEmptySystems)
+            HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, !prefs.gameHubShowActivityLog)
+            HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, !prefs.gameHubShowSurpriseMe)
             HubSettingRow.LaunchTour -> onLaunchTour()
             HubSettingRow.RomsFolder -> {
                 if (useSecondary && prefs.gameHubRomsTreeUri != null) {
                     LauncherSettings.setGameHubRomsTreeUri(context, null)
-                    scope.launch { GameLibraryRepository.rescan(context) }
+                    GameLibraryRepository.launchRescan(context)
                 } else romsPicker.launch(null)
             }
             HubSettingRow.DataFolder -> {
                 if (useSecondary && prefs.gameHubDataTreeUri != null) {
                     LauncherSettings.setGameHubDataTreeUri(context, null)
-                    scope.launch { GameLibraryRepository.rescan(context) }
+                    GameLibraryRepository.launchRescan(context)
                 } else dataPicker.launch(null)
             }
             HubSettingRow.EsDeFolder -> {
                 if (useSecondary && prefs.gameHubMediaTreeUri != null) {
                     LauncherSettings.setGameHubMediaTreeUri(context, null)
-                    scope.launch { GameLibraryRepository.rescan(context) }
+                    GameLibraryRepository.launchRescan(context)
                 } else esDePicker.launch(null)
             }
-            HubSettingRow.ScanNow -> if (!libraryState.isScanning) scope.launch { GameLibraryRepository.rescan(context) }
+            HubSettingRow.ScanNow -> if (!libraryState.isScanning) GameLibraryRepository.launchRescan(context)
             HubSettingRow.UnhideAll -> showHiddenGamesDialog = true
             HubSettingRow.UnhideAllSystems -> showHiddenSystemsDialog = true
             HubSettingRow.CreateCollection -> newCollectionDialog = true
@@ -894,9 +912,12 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.ShowSystemNames -> LauncherSettings.setGameHubShowSystemNames(context, !prefs.gameHubShowSystemNames)
                         HubSettingRow.ShowPlaytimeInList -> LauncherSettings.setGameHubShowPlaytimeInList(context, !prefs.gameHubShowPlaytimeInList)
                         HubSettingRow.FavoritesFirst -> LauncherSettings.setGameHubFavoritesFirst(context, !prefs.gameHubFavoritesFirst)
+                        HubSettingRow.PreferMetadataTitles -> LauncherSettings.setGameHubPreferMetadataTitles(context, !prefs.gameHubPreferMetadataTitles)
                         HubSettingRow.Slideshow -> LauncherSettings.setGameHubSlideshowEnabled(context, !prefs.gameHubSlideshowEnabled)
                         HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, !prefs.gameHubShowAndroidGames)
                         HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, !prefs.gameHubShowEmptySystems)
+                        HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, !prefs.gameHubShowActivityLog)
+                        HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, !prefs.gameHubShowSurpriseMe)
                         HubSettingRow.RaHardcore -> LauncherSettings.setGameHubRaPreferHardcore(context, !prefs.gameHubRaPreferHardcore)
                         HubSettingRow.RomsFolder -> if (prefs.gameHubRomsTreeUri != null) secondaryActionSelected = true
                         HubSettingRow.DataFolder -> if (prefs.gameHubDataTreeUri != null) secondaryActionSelected = true
@@ -1012,7 +1033,8 @@ internal fun GameHubSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { translationY = effectivePullPx.coerceAtLeast(0f) }
-                .border(1.dp, colors.onSurface.copy(alpha = 0.08f), sheetShape)
+                .drawerBottomBleed(sheetTint)
+                .drawerOpenBottomBorder(colors.onSurface.copy(alpha = 0.08f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1099,9 +1121,12 @@ internal fun GameHubSettingsScreen(
                     HubSettingRow.ShowSystemNames -> LauncherSettings.setGameHubShowSystemNames(context, value)
                     HubSettingRow.ShowPlaytimeInList -> LauncherSettings.setGameHubShowPlaytimeInList(context, value)
                     HubSettingRow.FavoritesFirst -> LauncherSettings.setGameHubFavoritesFirst(context, value)
+                    HubSettingRow.PreferMetadataTitles -> LauncherSettings.setGameHubPreferMetadataTitles(context, value)
                     HubSettingRow.Slideshow -> LauncherSettings.setGameHubSlideshowEnabled(context, value)
                     HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, value)
                     HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, value)
+                    HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, value)
+                    HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, value)
                     HubSettingRow.RaHardcore -> LauncherSettings.setGameHubRaPreferHardcore(context, value)
                     else -> Unit
                 }

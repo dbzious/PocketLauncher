@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -400,11 +401,18 @@ object ActivityLogRepository {
         games: List<GameEntry>,
         backlogMap: Map<String, BacklogStatus>,
         raSummaries: Map<String, RetroAchievementsSummary>,
-        sort: SoftwareLibrarySort
+        sort: SoftwareLibrarySort,
+        backlogFilter: BacklogStatus? = null
     ): List<SoftwareRankingRow> {
         val rows = games
-            .filter { it.playTimeSeconds > 0L || it.playCount > 0 || (backlogMap[it.id] != null && backlogMap[it.id] != BacklogStatus.NONE) }
-            .map { g ->
+            .mapNotNull { g ->
+                val effectiveStatus = resolveEffectiveBacklogStatus(g, backlogMap[g.id], raSummaries[g.id])
+                val include = if (backlogFilter != null) {
+                    effectiveStatus == backlogFilter
+                } else {
+                    g.playTimeSeconds > 0L || g.playCount > 0 || effectiveStatus != BacklogStatus.NONE
+                }
+                if (!include) return@mapNotNull null
                 val count = g.playCount.coerceAtLeast(if (g.playTimeSeconds > 0L) 1 else 0)
                 val avg = if (count > 0) g.playTimeSeconds / count else 0L
                 SoftwareRankingRow(
@@ -413,14 +421,30 @@ object ActivityLogRepository {
                     playCount = g.playCount,
                     averageSessionSeconds = avg,
                     lastPlayedMs = g.lastPlayedMs,
-                    backlogStatus = resolveEffectiveBacklogStatus(g, backlogMap[g.id], raSummaries[g.id])
+                    backlogStatus = effectiveStatus
                 )
             }
         return when (sort) {
-            SoftwareLibrarySort.PLAYTIME -> rows.sortedWith(compareByDescending<SoftwareRankingRow> { it.totalSeconds }.thenByDescending { it.playCount })
-            SoftwareLibrarySort.TIMES_PLAYED -> rows.sortedWith(compareByDescending<SoftwareRankingRow> { it.playCount }.thenByDescending { it.totalSeconds })
-            SoftwareLibrarySort.AVG_SESSION -> rows.sortedWith(compareByDescending<SoftwareRankingRow> { it.averageSessionSeconds }.thenByDescending { it.totalSeconds })
-            SoftwareLibrarySort.LAST_PLAYED -> rows.sortedWith(compareByDescending<SoftwareRankingRow> { it.lastPlayedMs }.thenByDescending { it.totalSeconds })
+            SoftwareLibrarySort.PLAYTIME -> rows.sortedWith(
+                compareByDescending<SoftwareRankingRow> { it.totalSeconds }
+                    .thenByDescending { it.playCount }
+                    .thenBy { it.game.cleanTitle.lowercase(Locale.ROOT) }
+            )
+            SoftwareLibrarySort.TIMES_PLAYED -> rows.sortedWith(
+                compareByDescending<SoftwareRankingRow> { it.playCount }
+                    .thenByDescending { it.totalSeconds }
+                    .thenBy { it.game.cleanTitle.lowercase(Locale.ROOT) }
+            )
+            SoftwareLibrarySort.AVG_SESSION -> rows.sortedWith(
+                compareByDescending<SoftwareRankingRow> { it.averageSessionSeconds }
+                    .thenByDescending { it.totalSeconds }
+                    .thenBy { it.game.cleanTitle.lowercase(Locale.ROOT) }
+            )
+            SoftwareLibrarySort.LAST_PLAYED -> rows.sortedWith(
+                compareByDescending<SoftwareRankingRow> { it.lastPlayedMs }
+                    .thenByDescending { it.totalSeconds }
+                    .thenBy { it.game.cleanTitle.lowercase(Locale.ROOT) }
+            )
         }
     }
 

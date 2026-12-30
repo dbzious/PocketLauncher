@@ -105,6 +105,7 @@ internal fun ActivityLogScreen(
     games: List<GameEntry>,
     usingGamepad: Boolean,
     bottomInset: Dp = 0.dp,
+    isVisible: Boolean = true,
     onLaunchGame: (GameEntry) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -122,6 +123,17 @@ internal fun ActivityLogScreen(
     var period by remember { mutableStateOf(ActivityPeriod.WEEK) }
     var anchorDate by remember { mutableStateOf(LocalDate.now()) }
     var librarySort by remember { mutableStateOf(SoftwareLibrarySort.PLAYTIME) }
+    var selectedBacklogFilter by remember { mutableStateOf<BacklogStatus?>(null) }
+    var libraryFocusOnBacklogPills by remember { mutableStateOf(false) }
+    var focusedBacklogPillIndex by remember { mutableIntStateOf(0) }
+    val backlogFilterOrder = remember {
+        listOf(
+            BacklogStatus.BACKLOG,
+            BacklogStatus.PLAYING,
+            BacklogStatus.COMPLETED,
+            BacklogStatus.DROPPED
+        )
+    }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedCalendarDay by remember { mutableIntStateOf(LocalDate.now().dayOfMonth) }
     var focusedIndex by remember { mutableIntStateOf(0) }
@@ -141,8 +153,14 @@ internal fun ActivityLogScreen(
             }
     }
 
-    val softwareRankings = remember(games, backlogMap, raSummaries, librarySort) {
-        ActivityLogRepository.buildSoftwareRankings(games, backlogMap, raSummaries, librarySort)
+    val softwareRankings = remember(games, backlogMap, raSummaries, librarySort, selectedBacklogFilter) {
+        ActivityLogRepository.buildSoftwareRankings(
+            games = games,
+            backlogMap = backlogMap,
+            raSummaries = raSummaries,
+            sort = librarySort,
+            backlogFilter = selectedBacklogFilter
+        )
     }
 
     val backlogCounts = remember(games, backlogMap, raSummaries) {
@@ -234,18 +252,21 @@ internal fun ActivityLogScreen(
 
     RegisterHubModalGamepad(
         hints = hints,
-        dimAndBlurBackdrop = true
+        dimAndBlurBackdrop = true,
+        enabled = isVisible
     ) { action ->
         when (action) {
             GamepadAction.PREV_PAGE -> {
                 val tabs = ActivityLogTab.entries
                 activeTab = tabs[(tabs.indexOf(activeTab) - 1 + tabs.size) % tabs.size]
+                libraryFocusOnBacklogPills = false
                 focusedIndex = 0
                 true
             }
             GamepadAction.NEXT_PAGE -> {
                 val tabs = ActivityLogTab.entries
                 activeTab = tabs[(tabs.indexOf(activeTab) + 1) % tabs.size]
+                libraryFocusOnBacklogPills = false
                 focusedIndex = 0
                 true
             }
@@ -258,40 +279,63 @@ internal fun ActivityLogScreen(
                 true
             }
             GamepadAction.DPAD_LEFT -> {
-                if (activeTab == ActivityLogTab.CALENDAR) {
-                    if (selectedCalendarDay > 1) selectedCalendarDay-- else {
-                        calendarMonth = calendarMonth.minusMonths(1)
-                        selectedCalendarDay = calendarMonth.lengthOfMonth()
+                when {
+                    activeTab == ActivityLogTab.LIBRARY && libraryFocusOnBacklogPills -> {
+                        focusedBacklogPillIndex = (focusedBacklogPillIndex - 1 + backlogFilterOrder.size) % backlogFilterOrder.size
                     }
-                } else {
-                    shiftDate(-1)
+                    activeTab == ActivityLogTab.CALENDAR -> {
+                        if (selectedCalendarDay > 1) selectedCalendarDay-- else {
+                            calendarMonth = calendarMonth.minusMonths(1)
+                            selectedCalendarDay = calendarMonth.lengthOfMonth()
+                        }
+                    }
+                    else -> shiftDate(-1)
                 }
                 true
             }
             GamepadAction.DPAD_RIGHT -> {
-                if (activeTab == ActivityLogTab.CALENDAR) {
-                    if (selectedCalendarDay < calendarMonth.lengthOfMonth()) selectedCalendarDay++ else {
-                        calendarMonth = calendarMonth.plusMonths(1)
-                        selectedCalendarDay = 1
+                when {
+                    activeTab == ActivityLogTab.LIBRARY && libraryFocusOnBacklogPills -> {
+                        focusedBacklogPillIndex = (focusedBacklogPillIndex + 1) % backlogFilterOrder.size
                     }
-                } else {
-                    shiftDate(1)
+                    activeTab == ActivityLogTab.CALENDAR -> {
+                        if (selectedCalendarDay < calendarMonth.lengthOfMonth()) selectedCalendarDay++ else {
+                            calendarMonth = calendarMonth.plusMonths(1)
+                            selectedCalendarDay = 1
+                        }
+                    }
+                    else -> shiftDate(1)
                 }
                 true
             }
             GamepadAction.DPAD_UP -> {
-                if (activeTab == ActivityLogTab.CALENDAR) {
-                    selectedCalendarDay = (selectedCalendarDay - 7).coerceAtLeast(1)
-                } else if (focusedIndex > 0) {
-                    focusedIndex--
+                when {
+                    activeTab == ActivityLogTab.CALENDAR -> {
+                        selectedCalendarDay = (selectedCalendarDay - 7).coerceAtLeast(1)
+                    }
+                    activeTab == ActivityLogTab.LIBRARY && !libraryFocusOnBacklogPills && (focusedIndex == 0 || softwareRankings.isEmpty()) -> {
+                        libraryFocusOnBacklogPills = true
+                    }
+                    !libraryFocusOnBacklogPills && focusedIndex > 0 -> {
+                        focusedIndex--
+                    }
                 }
                 true
             }
             GamepadAction.DPAD_DOWN -> {
-                if (activeTab == ActivityLogTab.CALENDAR) {
-                    selectedCalendarDay = (selectedCalendarDay + 7).coerceAtMost(calendarMonth.lengthOfMonth())
-                } else if (focusedIndex < activeListSize - 1) {
-                    focusedIndex++
+                when {
+                    activeTab == ActivityLogTab.CALENDAR -> {
+                        selectedCalendarDay = (selectedCalendarDay + 7).coerceAtMost(calendarMonth.lengthOfMonth())
+                    }
+                    activeTab == ActivityLogTab.LIBRARY && libraryFocusOnBacklogPills -> {
+                        if (softwareRankings.isNotEmpty()) {
+                            libraryFocusOnBacklogPills = false
+                            focusedIndex = 0
+                        }
+                    }
+                    focusedIndex < activeListSize - 1 -> {
+                        focusedIndex++
+                    }
                 }
                 true
             }
@@ -303,7 +347,9 @@ internal fun ActivityLogScreen(
                         focusedIndex = 0
                     }
                     ActivityLogTab.LIBRARY -> {
-                        softwareRankings.getOrNull(safeFocus)?.let { cycleBacklog(it.game) }
+                        if (!libraryFocusOnBacklogPills) {
+                            softwareRankings.getOrNull(safeFocus)?.let { cycleBacklog(it.game) }
+                        }
                     }
                     ActivityLogTab.CALENDAR -> {
                         calendarMonth = YearMonth.now()
@@ -313,6 +359,12 @@ internal fun ActivityLogScreen(
                 true
             }
             GamepadAction.ACTIVATE_PRIMARY -> {
+                if (activeTab == ActivityLogTab.LIBRARY && libraryFocusOnBacklogPills) {
+                    val picked = backlogFilterOrder[focusedBacklogPillIndex.coerceIn(0, backlogFilterOrder.lastIndex)]
+                    selectedBacklogFilter = if (selectedBacklogFilter == picked) null else picked
+                    focusedIndex = 0
+                    return@RegisterHubModalGamepad true
+                }
                 val targetGame = when (activeTab) {
                     ActivityLogTab.DAILY -> dailyGameEntries.getOrNull(safeFocus)?.first
                     ActivityLogTab.LIBRARY -> softwareRankings.getOrNull(safeFocus)?.game
@@ -325,8 +377,14 @@ internal fun ActivityLogScreen(
                 true
             }
             GamepadAction.BACK -> {
-                onDismiss()
-                true
+                if (activeTab == ActivityLogTab.LIBRARY && selectedBacklogFilter != null) {
+                    selectedBacklogFilter = null
+                    focusedIndex = 0
+                    true
+                } else {
+                    onDismiss()
+                    true
+                }
             }
             else -> true
         }
@@ -334,12 +392,13 @@ internal fun ActivityLogScreen(
 
     BackHandler(enabled = true) { onDismiss() }
 
+    val sheetTint = com.pocketlauncher.ui.components.drawerSurfaceColor(0.14f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
             .zIndex(52f)
-            .background(Color.Black.copy(alpha = 0.54f))
+            .background(Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -348,11 +407,12 @@ internal fun ActivityLogScreen(
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp + bottomInset)
     ) {
         Surface(
-            shape = RoundedCornerShape(30.dp),
-            color = colors.surfaceContainerHigh.copy(alpha = 0.97f),
+            shape = RoundedCornerShape(32.dp),
+            color = sheetTint,
             contentColor = colors.onSurface,
-            tonalElevation = 6.dp,
-            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+            tonalElevation = 0.dp,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.14f)),
             modifier = Modifier
                 .widthIn(max = 860.dp)
                 .fillMaxWidth(0.96f)
@@ -487,17 +547,30 @@ internal fun ActivityLogScreen(
                         ActivityLogTab.LIBRARY -> SoftwareLibraryTab(
                             sort = librarySort,
                             backlogCounts = backlogCounts,
+                            selectedBacklogFilter = selectedBacklogFilter,
                             topSystems = topSystems,
                             rankings = softwareRankings,
                             focusedIndex = safeFocus,
+                            focusOnBacklogPills = libraryFocusOnBacklogPills,
+                            focusedBacklogPillIndex = focusedBacklogPillIndex,
                             usingGamepad = usingGamepad,
+                            onSelectBacklogFilter = { status ->
+                                selectedBacklogFilter = if (selectedBacklogFilter == status) null else status
+                                focusedIndex = 0
+                            },
+                            onClearBacklogFilter = {
+                                selectedBacklogFilter = null
+                                focusedIndex = 0
+                            },
                             onSelectSort = { librarySort = it; focusedIndex = 0 },
                             onLaunchGame = { idx, game ->
+                                libraryFocusOnBacklogPills = false
                                 focusedIndex = idx
                                 onDismiss()
                                 onLaunchGame(game)
                             },
                             onCycleBacklog = { idx, game ->
+                                libraryFocusOnBacklogPills = false
                                 focusedIndex = idx
                                 cycleBacklog(game)
                             }
@@ -734,19 +807,31 @@ private fun ActivityBarChart(
 private fun SoftwareLibraryTab(
     sort: SoftwareLibrarySort,
     backlogCounts: BacklogCounts,
+    selectedBacklogFilter: BacklogStatus?,
     topSystems: List<Pair<GameSystem, Long>>,
     rankings: List<SoftwareRankingRow>,
     focusedIndex: Int,
+    focusOnBacklogPills: Boolean,
+    focusedBacklogPillIndex: Int,
     usingGamepad: Boolean,
+    onSelectBacklogFilter: (BacklogStatus) -> Unit,
+    onClearBacklogFilter: () -> Unit,
     onSelectSort: (SoftwareLibrarySort) -> Unit,
     onLaunchGame: (Int, GameEntry) -> Unit,
     onCycleBacklog: (Int, GameEntry) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val listState = rememberLazyListState()
-    LaunchedEffect(focusedIndex, rankings.size) {
-        if (rankings.isNotEmpty() && focusedIndex in rankings.indices) {
-            listState.animateScrollToItem((focusedIndex + 2).coerceAtLeast(0))
+    LaunchedEffect(focusedIndex, focusOnBacklogPills, usingGamepad) {
+        if (!usingGamepad) return@LaunchedEffect
+        if (focusOnBacklogPills) {
+            listState.animateScrollToItem(0)
+        } else if (focusedIndex > 0 && focusedIndex in rankings.indices) {
+            val targetItem = focusedIndex + 2
+            val visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index }
+            if (targetItem !in visibleIndices) {
+                listState.animateScrollToItem(targetItem)
+            }
         }
     }
 
@@ -759,7 +844,14 @@ private fun SoftwareLibraryTab(
             .verticalFade(listState)
     ) {
         item(key = "backlog_card") {
-            BacklogSummaryCard(counts = backlogCounts, topSystems = topSystems)
+            BacklogSummaryCard(
+                counts = backlogCounts,
+                selectedFilter = selectedBacklogFilter,
+                focusedPillIndex = if (usingGamepad && focusOnBacklogPills) focusedBacklogPillIndex else -1,
+                topSystems = topSystems,
+                onSelectFilter = onSelectBacklogFilter,
+                onClearFilter = onClearBacklogFilter
+            )
         }
 
         item(key = "sort_chips") {
@@ -805,7 +897,14 @@ private fun SoftwareLibraryTab(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp)
                 ) {
                     Text(
-                        text = stringResource(R.string.activity_log_empty_library),
+                        text = if (selectedBacklogFilter != null) {
+                            stringResource(
+                                R.string.activity_log_empty_backlog_filter,
+                                stringResource(selectedBacklogFilter.labelRes)
+                            )
+                        } else {
+                            stringResource(R.string.activity_log_empty_library)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
@@ -830,7 +929,7 @@ private fun SoftwareLibraryTab(
                     primaryStat = primaryText,
                     secondaryStat = secondaryText,
                     backlogStatus = row.backlogStatus,
-                    isFocused = usingGamepad && idx == focusedIndex,
+                    isFocused = usingGamepad && !focusOnBacklogPills && idx == focusedIndex,
                     onClick = { onLaunchGame(idx, row.game) },
                     onBacklogClick = { onCycleBacklog(idx, row.game) }
                 )
@@ -842,7 +941,11 @@ private fun SoftwareLibraryTab(
 @Composable
 private fun BacklogSummaryCard(
     counts: BacklogCounts,
-    topSystems: List<Pair<GameSystem, Long>>
+    selectedFilter: BacklogStatus?,
+    focusedPillIndex: Int,
+    topSystems: List<Pair<GameSystem, Long>>,
+    onSelectFilter: (BacklogStatus) -> Unit,
+    onClearFilter: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -855,19 +958,65 @@ private fun BacklogSummaryCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.padding(14.dp)
         ) {
-            Text(
-                text = stringResource(R.string.activity_log_backlog_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = stringResource(R.string.activity_log_backlog_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (selectedFilter != null) {
+                    val clearShape = RoundedCornerShape(10.dp)
+                    Surface(
+                        shape = clearShape,
+                        color = colors.secondaryContainer,
+                        contentColor = colors.onSecondaryContainer,
+                        modifier = Modifier
+                            .clip(clearShape)
+                            .clickable(onClick = onClearFilter)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.activity_log_backlog_filter_clear),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.activity_log_backlog_tap_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                BacklogPillStat(stringResource(R.string.backlog_status_backlog), counts.backlog, colors.surfaceContainerHighest, colors.onSurface, Modifier.weight(1f))
-                BacklogPillStat(stringResource(R.string.backlog_status_playing), counts.playing, colors.primaryContainer, colors.onPrimaryContainer, Modifier.weight(1f))
-                BacklogPillStat(stringResource(R.string.backlog_status_completed), counts.completed, colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.weight(1f))
-                BacklogPillStat(stringResource(R.string.backlog_status_dropped), counts.dropped, colors.errorContainer.copy(alpha = 0.7f), colors.onErrorContainer, Modifier.weight(1f))
+                val pills = listOf(
+                    Triple(BacklogStatus.BACKLOG, counts.backlog, colors.surfaceContainerHighest to colors.onSurface),
+                    Triple(BacklogStatus.PLAYING, counts.playing, colors.primaryContainer to colors.onPrimaryContainer),
+                    Triple(BacklogStatus.COMPLETED, counts.completed, colors.tertiaryContainer to colors.onTertiaryContainer),
+                    Triple(BacklogStatus.DROPPED, counts.dropped, colors.errorContainer.copy(alpha = 0.7f) to colors.onErrorContainer)
+                )
+                pills.forEachIndexed { idx, (status, count, pair) ->
+                    val isSelected = selectedFilter == status
+                    val isDimmed = selectedFilter != null && !isSelected
+                    BacklogPillStat(
+                        label = stringResource(status.labelRes),
+                        count = count,
+                        bg = if (isDimmed) pair.first.copy(alpha = 0.45f) else pair.first,
+                        fg = if (isDimmed) pair.second.copy(alpha = 0.6f) else pair.second,
+                        selected = isSelected,
+                        focused = focusedPillIndex == idx,
+                        onClick = { onSelectFilter(status) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             if (topSystems.isNotEmpty()) {
                 Row(
@@ -905,13 +1054,25 @@ private fun BacklogPillStat(
     count: Int,
     bg: Color,
     fg: Color,
+    selected: Boolean = false,
+    focused: Boolean = false,
+    onClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = bg,
         contentColor = fg,
+        border = when {
+            focused -> BorderStroke(2.dp, colors.primary)
+            selected -> BorderStroke(1.75.dp, fg.copy(alpha = 0.8f))
+            else -> null
+        },
         modifier = modifier
+            .clip(shape)
+            .clickable(onClick = onClick)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

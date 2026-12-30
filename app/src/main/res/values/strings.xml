@@ -723,12 +723,18 @@
     <string name="tools_timer_min_short">%1$dm</string>
     <string name="game_hub_settings_favorites_first">Show favorites first</string>
     <string name="game_hub_settings_favorites_first_sub">Always alphabetical, pinning favorite games at the top</string>
+    <string name="game_hub_settings_prefer_metadata_titles">Use metadata titles by default</string>
+    <string name="game_hub_settings_prefer_metadata_titles_sub">On: scraped metadata titles · Off: ROM file names</string>
     <string name="game_hub_settings_slideshow">Bottom screen slideshow</string>
     <string name="game_hub_settings_slideshow_sub">Cycle through system screenshots and fanart on the companion display</string>
     <string name="game_hub_settings_show_android">Show Android games</string>
     <string name="game_hub_settings_show_android_sub">Include installed Android games in your PocketHub library</string>
     <string name="game_hub_settings_show_empty_systems">Show empty systems</string>
     <string name="game_hub_settings_show_empty_systems_sub">Display all supported consoles even with 0 detected games</string>
+    <string name="game_hub_settings_show_activity_log">Activity Log button</string>
+    <string name="game_hub_settings_show_activity_log_sub">Show the Activity Log shortcut in the PocketHub header</string>
+    <string name="game_hub_settings_show_surprise_me">Random Game button</string>
+    <string name="game_hub_settings_show_surprise_me_sub">Show the "What to play today?" dice shortcut in the header</string>
     <string name="game_hub_clear_cache">Clear cache</string>
     <string name="game_hub_unhide_all">View hidden games (%1$d)</string>
     <string name="game_hub_collections_section">Custom collections</string>
@@ -786,6 +792,8 @@
     <string name="pocket_hub_scraper_provider_auto">Auto</string>
     <string name="pocket_hub_scraper_provider_tgdb">TheGamesDB</string>
     <string name="pocket_hub_scraper_provider_ss">ScreenScraper</string>
+    <string name="pocket_hub_scraper_provider_libretro">Libretro Thumbnails</string>
+    <string name="pocket_hub_scrape_with_title">Scrape with</string>
     <string name="pocket_hub_tgdb_key_title">TheGamesDB API Key</string>
     <string name="pocket_hub_tgdb_key_hint">Custom API key (optional)</string>
     <string name="pocket_hub_tgdb_key_configured">Custom API key configured</string>
@@ -961,6 +969,10 @@
     <string name="pocket_hub_scraping_single_status">Scraping %1$s…</string>
     <string name="pocket_hub_edit_metadata_title">Edit metadata</string>
     <string name="pocket_hub_edit_meta_use_filename">Show ROM file name</string>
+    <string name="pocket_hub_edit_meta_title_source">Title source</string>
+    <string name="pocket_hub_edit_meta_title_default">Default</string>
+    <string name="pocket_hub_edit_meta_title_metadata">Metadata</string>
+    <string name="pocket_hub_edit_meta_title_file">File</string>
     <string name="pocket_hub_edit_meta_rating">Rating</string>
     <string name="pocket_hub_edit_meta_none">Not set</string>
     <string name="pocket_hub_edit_meta_tap_replace">Tap to replace from gallery</string>
@@ -1068,6 +1080,7 @@
     <string name="universal_search_play_store">Search Play Store</string>
     <string name="universal_search_hint_section">Section</string>
     <string name="universal_search_no_results">No local games or apps found</string>
+    <string name="universal_search_widget_label">Search</string>
     <string name="pocket_hub_widget_search_bar_title">Universal Search</string>
 
     <!-- Activity Log (3DS-style) & Backlog -->
@@ -1090,11 +1103,15 @@
     <string name="activity_log_times_fmt">%1$dx</string>
     <string name="activity_log_row_meta">%1$d plays · avg %2$s</string>
     <string name="activity_log_backlog_title">Backlog progress</string>
+    <string name="activity_log_backlog_tap_hint">Tap a status to filter</string>
+    <string name="activity_log_backlog_filter_clear">Show all</string>
+    <string name="activity_log_empty_backlog_filter">No games marked as %1$s</string>
     <string name="activity_log_top_systems">Top systems:</string>
     <string name="activity_log_calendar_day_header">%1$s · %2$s</string>
     <string name="activity_log_calendar_no_play">No sessions recorded on this day</string>
     <string name="activity_log_hint_period">Period</string>
     <string name="activity_log_hint_backlog_cycle">Backlog</string>
+    <string name="game_options_section_status">Play status</string>
     <string name="game_options_backlog_fmt">Backlog: %1$s</string>
     <string name="backlog_status_none">None</string>
     <string name="backlog_status_backlog">Backlog</string>
@@ -1141,4 +1158,33 @@
     <string name="smart_col_rating_4">4★ or higher</string>
     <string name="smart_col_live_preview_count">%1$d games match these rules</string>
     <string name="smart_col_row_subtitle">Smart · %1$d games</string>
+    <string name="smart_col_icon_label">Emblem</string>
+    <string name="smart_col_icon_auto">Auto</string>
+
+    <!-- Single-game scrape review -->
+    <string name="scrape_review_title">Review scraped data</string>
+    <string name="scrape_review_media_section">Artwork &amp; media</string>
+    <string name="scrape_review_metadata_section">Metadata</string>
+    <string name="scrape_review_empty_media">No new artwork downloaded</string>
+    <string name="scrape_review_empty_metadata">No new metadata found</string>
+    <string name="scrape_review_removed_tag">Removed</string>
+    <string name="scrape_review_remove_item">Remove</string>
+    <string name="scrape_review_restore_item">Restore</string>
+    <string name="scrape_review_cancel_all">Cancel all</string>
+    <string name="scrape_review_confirm_save">Confirm &amp; save</string>
+    <string name="scrape_review_summary_fmt">%1$d media · %2$d metadata fields</string>
+    <string name="scrape_review_media_cover">Cover</string>
+    <string name="scrape_review_media_screenshot">Screenshot</string>
+    <string name="scrape_review_media_fanart">Fanart</string>
+    <string name="scrape_review_media_marquee">Logo / Marquee</string>
+    <string name="scrape_review_media_physical">Physical media</string>
+    <string name="scrape_review_media_video">Video preview</string>
+    <string name="scrape_review_field_title">Title</string>
+    <string name="scrape_review_field_year">Release year</string>
+    <string name="scrape_review_field_genre">Genre</string>
+    <string name="scrape_review_field_developer">Developer</string>
+    <string name="scrape_review_field_publisher">Publisher</string>
+    <string name="scrape_review_field_players">Players</string>
+    <string name="scrape_review_field_rating">Rating</string>
+    <string name="scrape_review_field_description">Description</string>
 </resources>

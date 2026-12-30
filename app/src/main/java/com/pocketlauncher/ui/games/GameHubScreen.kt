@@ -118,6 +118,7 @@ fun GameHubScreen(
     val hubOverlayRequest by GameLibraryRepository.hubOverlayRequest.collectAsState()
     val hiddenGameIds by GameLibraryRepository.hiddenGameIds.collectAsState()
     val scrapeProgress by GameScraper.progress.collectAsState()
+    val pendingScrapeReview by GameScraper.pendingReview.collectAsState()
     val raScanProgress by com.pocketlauncher.data.games.RetroAchievementsService.scanProgress.collectAsState()
 
     LaunchedEffect(Unit) {
@@ -163,6 +164,7 @@ fun GameHubScreen(
     var singleScreenInfoGame by remember { mutableStateOf<GameEntry?>(null) }
     var achievementsDialogGame by remember { mutableStateOf<GameEntry?>(null) }
     var contextMenuTarget by remember { mutableStateOf<Pair<GameHubCollection, androidx.compose.ui.unit.IntRect?>?>(null) }
+    var editingSmartCollection by remember { mutableStateOf<com.pocketlauncher.data.games.SmartGameCollection?>(null) }
     val collectionBoundsMap = remember { mutableMapOf<String, androidx.compose.ui.unit.IntRect>() }
     var showHubSettings by remember { mutableStateOf(false) }
     var showActivityLog by remember { mutableStateOf(false) }
@@ -190,8 +192,11 @@ fun GameHubScreen(
         GameLibraryRepository.consumeOverlayRequest(req.seq)
     }
     var settingsActionHandler by remember { mutableStateOf<((GamepadAction) -> Boolean)?>(null) }
-    var showTour by remember(prefs.gameHubTourCompleted) {
-        mutableStateOf(!prefs.gameHubTourCompleted)
+    var showTour by remember { mutableStateOf(false) }
+    LaunchedEffect(isActivePage, prefs.gameHubTourCompleted) {
+        if (isActivePage && !prefs.gameHubTourCompleted) {
+            showTour = true
+        }
     }
 
     val systemViewMode = GameHubViewMode.fromName(prefs.gameHubSystemViewMode)
@@ -299,6 +304,9 @@ fun GameHubScreen(
         }
     }
 
+    val savedGameIndexByCollection = remember { mutableMapOf<String, Int>() }
+    val savedListScrollByCollection = remember { mutableMapOf<String, Pair<Int, Int>>() }
+
     var focusedGameIndex by remember {
         val savedId = GameLibraryRepository.preservedGameId
         val idx = if (savedId != null && GameLibraryRepository.preservedCollectionKey == null) {
@@ -323,6 +331,11 @@ fun GameHubScreen(
     if (safeGameIndex != focusedGameIndex) {
         focusedGameIndex = safeGameIndex
     }
+    LaunchedEffect(currentStep, activeCollection.key, safeGameIndex, filteredGames.size) {
+        if (currentStep == GameHubStep.GAMES && filteredGames.isNotEmpty()) {
+            savedGameIndexByCollection[activeCollection.key] = safeGameIndex
+        }
+    }
 
     // Keep secondary screen synced with focused system/collection (Step 1) and selected game (Step 2)
     LaunchedEffect(isActivePage, activeCollection.key) {
@@ -346,8 +359,11 @@ fun GameHubScreen(
         if (collections.isEmpty()) return
         val next = (activeCollectionIndex + delta).coerceIn(0, collections.lastIndex)
         if (next != activeCollectionIndex) {
+            if (currentStep == GameHubStep.GAMES && filteredGames.isNotEmpty()) {
+                savedGameIndexByCollection[activeCollection.key] = safeGameIndex
+            }
             activeCollectionIndex = next
-            focusedGameIndex = 0
+            focusedGameIndex = savedGameIndexByCollection[collections[next].key] ?: 0
         }
     }
 
@@ -833,8 +849,11 @@ fun GameHubScreen(
                         true
                     }
                     currentStep == GameHubStep.SYSTEMS -> {
-                        val headerFocused = focusedSystemHeaderAction
-                        val sysHeaderActions = GameHubNavigation.systemHeaderActions()
+                        val sysHeaderActions = GameHubNavigation.systemHeaderActions(
+                            showActivityLog = prefs.gameHubShowActivityLog,
+                            showSurpriseMe = prefs.gameHubShowSurpriseMe
+                        )
+                        val headerFocused = focusedSystemHeaderAction?.takeIf { it in sysHeaderActions }
                         if (reorderingSystemKey != null) {
                             when (action) {
                                 GamepadAction.ACTIVATE_PRIMARY,
@@ -1047,7 +1066,11 @@ fun GameHubScreen(
                         }
                     }
                     else -> {
-                        val gamesHeaderActions = GameHubNavigation.gamesHeaderActions(gamesViewMode)
+                        val gamesHeaderActions = GameHubNavigation.gamesHeaderActions(
+                            gamesViewMode = gamesViewMode,
+                            showActivityLog = prefs.gameHubShowActivityLog,
+                            showSurpriseMe = prefs.gameHubShowSurpriseMe
+                        )
                         val headerFocused = focusedGamesHeaderAction?.takeIf { it in gamesHeaderActions }
                         if (headerFocused != null) {
                             when (action) {
@@ -1401,10 +1424,9 @@ fun GameHubScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (hubSettingsBlurDp > 0.2.dp) {
-                            Modifier.blur(hubSettingsBlurDp, BlurredEdgeTreatment.Rectangle)
-                        } else Modifier
+                    .blur(
+                        radius = if (hubSettingsBlurDp > 0.2.dp) hubSettingsBlurDp else 0.dp,
+                        edgeTreatment = BlurredEdgeTreatment.Rectangle
                     )
             ) {
                 // Keep GameHubSystemSelector mounted so its LazyGridState / LazyListState
@@ -1471,7 +1493,8 @@ fun GameHubScreen(
                             lastSystemScrollIndex[0] = idx
                             lastSystemScrollViewMode[0] = systemViewMode
                             activeCollectionIndex = idx
-                            focusedGameIndex = 0
+                            val targetKey = collections.getOrNull(idx)?.key
+                            focusedGameIndex = targetKey?.let { savedGameIndexByCollection[it] } ?: 0
                             currentStep = GameHubStep.GAMES
                         },
                         onOpenSystemContextMenu = { col, bounds ->
@@ -1600,6 +1623,9 @@ fun GameHubScreen(
                             onScrapeGame = { target ->
                                 GameScraper.launchSingleGameScrape(context, target)
                             },
+                            onScrapeGameWithProvider = { target, provider ->
+                                GameScraper.launchSingleGameScrape(context, target, providerOverride = provider)
+                            },
                             onBackToSystems = {
                                 focusedGamesHeaderAction = null
                                 currentStep = GameHubStep.SYSTEMS
@@ -1607,7 +1633,8 @@ fun GameHubScreen(
                             onOpenSettings = {
                                 focusedGamesHeaderAction = null
                                 showHubSettings = true
-                            }
+                            },
+                            savedScrollByCollection = savedListScrollByCollection
                         )
                     }
                 }
@@ -1621,11 +1648,22 @@ fun GameHubScreen(
                 )
             }
 
-            if (showActivityLog) {
+            AnimatedVisibility(
+                visible = showActivityLog,
+                enter = if (animationsEnabled) {
+                    fadeIn(motionScheme.fastEffectsSpec()) +
+                        androidx.compose.animation.scaleIn(motionScheme.fastSpatialSpec(), initialScale = 0.96f)
+                } else EnterTransition.None,
+                exit = if (animationsEnabled) {
+                    fadeOut(motionScheme.fastEffectsSpec()) +
+                        androidx.compose.animation.scaleOut(motionScheme.fastEffectsSpec(), targetScale = 0.97f)
+                } else ExitTransition.None
+            ) {
                 ActivityLogScreen(
                     games = visibleGames,
                     usingGamepad = gamepadDispatcher?.usingGamepad == true,
                     bottomInset = gamepadHintBottomInset,
+                    isVisible = showActivityLog,
                     onLaunchGame = { game -> launchGame(game, false) },
                     onDismiss = { showActivityLog = false }
                 )
@@ -1641,6 +1679,19 @@ fun GameHubScreen(
                     onLaunchGame = { game -> launchGame(game, false) },
                     onShowDetails = { game -> singleScreenInfoGame = game },
                     onDismiss = { showSurpriseMe = false }
+                )
+            }
+
+            pendingScrapeReview?.let { review ->
+                SingleScrapeReviewDialog(
+                    review = review,
+                    bottomInset = gamepadHintBottomInset,
+                    onConfirm = { keptMedia, keptMeta ->
+                        GameScraper.commitPendingReview(context, keptMedia, keptMeta)
+                    },
+                    onCancelAll = {
+                        GameScraper.cancelPendingReview()
+                    }
                 )
             }
 
@@ -1816,6 +1867,9 @@ fun GameHubScreen(
                     currentStep = GameHubStep.GAMES
                 }
             },
+            onEditSmartCollection = { smartCol ->
+                editingSmartCollection = smartCol
+            },
             onHide = {
                 LauncherSettings.setGameHubSystemHidden(context, targetCol.key, true)
             },
@@ -1823,6 +1877,15 @@ fun GameHubScreen(
                 LauncherSettings.setGameHubCustomSystemOrder(context, emptyList())
             },
             onDismiss = { contextMenuTarget = null }
+        )
+    }
+
+    editingSmartCollection?.let { targetSmart ->
+        SmartCollectionEditorDialog(
+            existing = targetSmart,
+            allGames = visibleGames,
+            onSaved = { editingSmartCollection = null },
+            onDismiss = { editingSmartCollection = null }
         )
     }
 
@@ -1850,7 +1913,7 @@ fun GameHubScreen(
         )
     }
 
-    if (showTour) {
+    if (showTour && isActivePage) {
         GameHubWelcomeTour(
             prefs = prefs,
             screenKey = screenKey,

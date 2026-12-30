@@ -145,11 +145,13 @@ internal fun GameHubGamesGridView(
     onFocusGame: (Int) -> Unit,
     onPlayGame: (GameEntry) -> Unit,
     onOpenGameOptions: (GameEntry) -> Unit,
+    savedScrollByCollection: MutableMap<String, Pair<Int, Int>> = remember { mutableMapOf() },
     modifier: Modifier = Modifier
 ) {
     val animationsEnabled = LocalAnimationsEnabled.current
     val gridState = rememberLazyGridState(
-        initialFirstVisibleItemIndex = (focusedIndex - 3).coerceAtLeast(0)
+        initialFirstVisibleItemIndex = savedScrollByCollection[collectionKey]?.first ?: (focusedIndex - 3).coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = savedScrollByCollection[collectionKey]?.second ?: 0
     )
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 240f) }
     val artCorner = when (prefs.gameHubCornerRadius) {
@@ -195,11 +197,16 @@ internal fun GameHubGamesGridView(
                 if (gridState.layoutInfo.visibleItemsInfo.isEmpty()) {
                     snapshotFlow { gridState.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
                 }
-                val info = gridState.layoutInfo
-                val viewportH = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
-                val estRowH = info.visibleItemsInfo.firstOrNull()?.size?.height ?: 200
-                val centerOffset = -((viewportH - estRowH) / 2).coerceAtLeast(0)
-                gridState.scrollToItem(focusedIndex, centerOffset)
+                val savedPos = savedScrollByCollection[collectionKey]
+                if (savedPos != null && savedPos.first in games.indices) {
+                    gridState.scrollToItem(savedPos.first, savedPos.second)
+                } else {
+                    val info = gridState.layoutInfo
+                    val viewportH = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
+                    val estRowH = info.visibleItemsInfo.firstOrNull()?.size?.height ?: 200
+                    val centerOffset = -((viewportH - estRowH) / 2).coerceAtLeast(0)
+                    gridState.scrollToItem(focusedIndex, centerOffset)
+                }
                 didInitialSnap = true
                 return@LaunchedEffect
             }
@@ -224,6 +231,16 @@ internal fun GameHubGamesGridView(
                     }
                 }
             }
+        }
+
+        LaunchedEffect(collectionKey, gridState, didInitialSnap) {
+            if (!didInitialSnap) return@LaunchedEffect
+            snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+                .collect { pos ->
+                    if (games.isNotEmpty()) {
+                        savedScrollByCollection[collectionKey] = pos
+                    }
+                }
         }
 
         LazyVerticalGrid(
@@ -328,7 +345,7 @@ private fun GameGridTile(
                 scaleY = scale
             }
     ) {
-        val artUri = game.coverUri ?: game.screenshotUri ?: game.fanartUri
+        val artUri = game.effectiveCoverUri
         val bitmap = rememberLoadedArtBitmap(game = game, preferredUri = artUri, maxDimension = 420)
         val naturalAspect = remember(bitmap, game.systemId) {
             if (bitmap != null && bitmap.height > 0) {
@@ -566,16 +583,14 @@ internal fun GameHubGamesCarouselView(
     val focusedRa = focusedGame?.let { raSummaries[it.id] }
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(bottom = bottomContentPadding)
+        modifier = modifier.fillMaxSize()
     ) {
         val densityScale = when (prefs.gameHubDensity) {
             "COMPACT" -> 0.88f
             "LARGE" -> 1.08f
             else -> 1.0f
         }
-        val captionReserve = 70.dp
+        val captionReserve = 70.dp + bottomContentPadding
         val artHeight = ((maxHeight - captionReserve - 24.dp) * densityScale).coerceIn(132.dp, 310.dp)
         val maxBoxWidth = (maxWidth * 0.62f).coerceIn(180.dp, 360.dp)
         val sidePadding = ((maxWidth - artHeight) / 2f).coerceAtLeast(24.dp)
@@ -670,7 +685,7 @@ internal fun GameHubGamesCarouselView(
                     hasBackdrop = hasBackdrop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp + bottomContentPadding)
                 )
             }
         }
@@ -702,7 +717,7 @@ private fun GameCarouselCoverItem(
         animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else snap(),
         label = "gameCarouselCoverAlpha"
     )
-    val artUri = game.coverUri ?: game.fanartUri ?: game.screenshotUri
+    val artUri = game.effectiveCoverUri
     val bitmap = rememberLoadedArtBitmap(game = game, preferredUri = artUri, maxDimension = 560)
     val naturalAspect = remember(bitmap, game.systemId) {
         if (bitmap != null && bitmap.height > 0) {

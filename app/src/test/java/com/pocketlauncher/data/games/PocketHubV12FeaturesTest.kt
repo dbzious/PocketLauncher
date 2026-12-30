@@ -113,6 +113,46 @@ class PocketHubV12FeaturesTest {
         assertEquals(listOf("Discord"), appsOnly.apps.map { it.label })
     }
 
+    @Test
+    fun universalSearchDoesNotMatchPackageNamesOrPartialSystemNames() {
+        val games = listOf(
+            game("a1", "Minecraft", systemId = GameSystem.ANDROID.id),
+            game("a2", "Hollow Knight", systemId = GameSystem.ANDROID.id),
+            game("g1", "Metroid Fusion", systemId = GameSystem.GBA.id)
+        )
+        val apps = listOf(
+            app("com.droiddeck.app", "DroidDeck", AppCategory.TOOLS),
+            app("com.android.settings", "Ajustes", AppCategory.SYSTEM),
+            app("com.android.documentsui", "Archivos", AppCategory.TOOLS),
+            app("com.google.android.apps.photos", "Fotos", AppCategory.MEDIA)
+        )
+
+        val res = UniversalSearchEngine.search("droid", games, apps, includeGames = true)
+        // Must NOT match Minecraft/Hollow Knight just because system is "Android"
+        assertTrue(res.games.isEmpty())
+        // Must ONLY match DroidDeck, NOT Ajustes/Archivos/Fotos whose packageName contains "android"
+        assertEquals(listOf("DroidDeck"), res.apps.map { it.label })
+    }
+
+    @Test
+    fun steamGridDbRejectsUnrelatedSpinoffsForRomHacks() {
+        val spinoffOnly = listOf(
+            SteamGridDbClient.SgdbSearchHit(1, "Pokémon Pinball", "1999"),
+            SteamGridDbClient.SgdbSearchHit(2, "Pokémon Unbound", "2020"),
+            SteamGridDbClient.SgdbSearchHit(3, "Pokémon Ruby", "2002")
+        )
+        assertEquals(null, SteamGridDbClient.pickBestHit("Pokemon Boundless Black 2", spinoffOnly))
+
+        val withBaseGame = listOf(
+            SteamGridDbClient.SgdbSearchHit(1, "Pokémon Pinball", "1999"),
+            SteamGridDbClient.SgdbSearchHit(2, "Pokémon Black Version 2", "2012")
+        )
+        assertEquals(
+            "Pokémon Black Version 2",
+            SteamGridDbClient.pickBestHit("Pokemon Boundless Black 2", withBaseGame)?.name
+        )
+    }
+
     // --- 2. Activity Log (3DS-style) & Backlog ---
 
     @Test
@@ -162,6 +202,33 @@ class PocketHubV12FeaturesTest {
 
         val byRecent = ActivityLogRepository.buildSoftwareRankings(listOf(g1, g2, g3), backlog, emptyMap(), SoftwareLibrarySort.LAST_PLAYED)
         assertEquals("g2", byRecent.first().game.id)
+
+        // Backlog filter lists match every status bucket including unplayed backlog & manualBeaten completed
+        val g4 = game("g4", "Advance Wars", playTimeSeconds = 0L, playCount = 0)
+        val g5 = game("g5", "Castlevania", playTimeSeconds = 0L, playCount = 0, manualBeaten = true)
+        val g6 = game("g6", "Superman 64", playTimeSeconds = 120L, playCount = 1)
+        val extendedGames = listOf(g1, g2, g3, g4, g5, g6)
+        val extendedBacklog = backlog + mapOf("g4" to BacklogStatus.BACKLOG, "g6" to BacklogStatus.DROPPED)
+
+        val onlyBacklog = ActivityLogRepository.buildSoftwareRankings(
+            extendedGames, extendedBacklog, emptyMap(), SoftwareLibrarySort.PLAYTIME, BacklogStatus.BACKLOG
+        )
+        assertEquals(listOf("g4", "g3"), onlyBacklog.map { it.game.id }) // alphabetical tie-break for 0s games
+
+        val onlyPlaying = ActivityLogRepository.buildSoftwareRankings(
+            extendedGames, extendedBacklog, emptyMap(), SoftwareLibrarySort.PLAYTIME, BacklogStatus.PLAYING
+        )
+        assertEquals(listOf("g1"), onlyPlaying.map { it.game.id })
+
+        val onlyCompleted = ActivityLogRepository.buildSoftwareRankings(
+            extendedGames, extendedBacklog, emptyMap(), SoftwareLibrarySort.PLAYTIME, BacklogStatus.COMPLETED
+        )
+        assertEquals(listOf("g2", "g5"), onlyCompleted.map { it.game.id })
+
+        val onlyDropped = ActivityLogRepository.buildSoftwareRankings(
+            extendedGames, extendedBacklog, emptyMap(), SoftwareLibrarySort.PLAYTIME, BacklogStatus.DROPPED
+        )
+        assertEquals(listOf("g6"), onlyDropped.map { it.game.id })
     }
 
     // --- 3. What to Play Today? (Surprise Me) ---
@@ -258,10 +325,125 @@ class PocketHubV12FeaturesTest {
                     multiplayerOnly = true,
                     systemIds = setOf(GameSystem.GBA.id, GameSystem.GB.id),
                     minRating = 0.8f
-                )
+                ),
+                iconKey = "pokeball"
             )
         )
         val parsed = SmartCollectionEvaluator.parseList(SmartCollectionEvaluator.serializeList(original))
         assertEquals(original, parsed)
+
+        // Bespoke Smart Collection visual identities (never all the same icon!)
+        assertEquals(
+            com.pocketlauncher.ui.games.SmartCollectionVisualKind.POKEBALL,
+            com.pocketlauncher.ui.games.resolveSmartCollectionVisual(
+                SmartGameCollection("1", "Pokémon", SmartCollectionRule(titleKeywords = "pokemon"))
+            ).kind
+        )
+        assertEquals(
+            com.pocketlauncher.ui.games.SmartCollectionVisualKind.TRIFORCE,
+            com.pocketlauncher.ui.games.resolveSmartCollectionVisual(
+                SmartGameCollection("2", "The Legend of Zelda", SmartCollectionRule(titleKeywords = "zelda"))
+            ).kind
+        )
+        assertEquals(
+            com.pocketlauncher.ui.games.SmartCollectionVisualKind.RPG_SHIELD,
+            com.pocketlauncher.ui.games.resolveSmartCollectionVisual(
+                SmartGameCollection("3", "JRPG Classics", SmartCollectionRule(genreFilter = "RPG"))
+            ).kind
+        )
+        assertEquals(
+            com.pocketlauncher.ui.games.SmartCollectionVisualKind.MULTIPLAYER,
+            com.pocketlauncher.ui.games.resolveSmartCollectionVisual(
+                SmartGameCollection("4", "Couch Co-op", SmartCollectionPreset.MULTIPLAYER.rule)
+            ).kind
+        )
+        assertEquals(
+            com.pocketlauncher.ui.games.SmartCollectionVisualKind.TROPHY,
+            com.pocketlauncher.ui.games.resolveSmartCollectionVisual(
+                SmartGameCollection("5", "RA", SmartCollectionPreset.WITH_RA.rule)
+            ).kind
+        )
+        assertEquals(
+            com.pocketlauncher.ui.games.SmartCollectionVisualKind.MONOGRAM,
+            com.pocketlauncher.ui.games.resolveSmartCollectionVisual(
+                SmartGameCollection("6", "90s Gems", SmartCollectionRule(minRating = 0.8f))
+            ).kind
+        )
+    }
+
+    @Test
+    fun gameTitleResolutionRespectsGlobalDefaultAndPerGameTriStateOverride() {
+        val rom = GameEntry(
+            id = "rom:gba:poke",
+            title = "Pokemon - Emerald Version (USA, Europe)",
+            cleanTitle = "Pokémon Emerald",
+            systemId = GameSystem.GBA.id,
+            fileName = "Pokemon - Emerald Version (USA, Europe).gba",
+            scrapedTitle = "Pokémon Emerald",
+            useFileNameAsTitle = null
+        )
+
+        // Default (null): follows global toggle
+        assertEquals("Pokémon Emerald", rom.resolvedCleanTitle(preferMetadataByDefault = true))
+        assertEquals("Pokemon - Emerald Version (USA, Europe)", rom.resolvedCleanTitle(preferMetadataByDefault = false))
+
+        // Explicit File override (true): ignores global toggle
+        val forcedFile = rom.copy(useFileNameAsTitle = true)
+        assertEquals("Pokemon - Emerald Version (USA, Europe)", forcedFile.resolvedCleanTitle(preferMetadataByDefault = true))
+        assertEquals("Pokemon - Emerald Version (USA, Europe)", forcedFile.resolvedCleanTitle(preferMetadataByDefault = false))
+
+        // Explicit Metadata override (false): ignores global toggle
+        val forcedMeta = rom.copy(useFileNameAsTitle = false)
+        assertEquals("Pokémon Emerald", forcedMeta.resolvedCleanTitle(preferMetadataByDefault = true))
+        assertEquals("Pokémon Emerald", forcedMeta.resolvedCleanTitle(preferMetadataByDefault = false))
+
+        // Without scrapedTitle: metadata mode falls back to cleanRomTitle; file mode uses romBaseName
+        val unscraped = rom.copy(scrapedTitle = null)
+        assertEquals("Pokemon - Emerald Version", unscraped.resolvedCleanTitle(preferMetadataByDefault = true))
+        assertEquals("Pokemon - Emerald Version (USA, Europe)", unscraped.resolvedCleanTitle(preferMetadataByDefault = false))
+
+        // Metadata JSON tri-state round-trip (null omitted, true/false preserved)
+        val metaMap = mapOf(
+            "default_game" to LocalGameMetadata(baseKey = "default_game", name = "Default Game", useFileNameAsTitle = null),
+            "meta_game" to LocalGameMetadata(baseKey = "meta_game", name = "Meta Game", useFileNameAsTitle = false),
+            "file_game" to LocalGameMetadata(baseKey = "file_game", name = "File Game", useFileNameAsTitle = true)
+        )
+        val parsed = GameHubStorage.parseMetadataJson(GameHubStorage.serializeMetadataJson(metaMap))
+        assertEquals(null, parsed["default_game"]?.useFileNameAsTitle)
+        assertEquals(false, parsed["meta_game"]?.useFileNameAsTitle)
+        assertEquals(true, parsed["file_game"]?.useFileNameAsTitle)
+    }
+
+    @Test
+    fun headerActionsRespectActivityLogAndSurpriseMeVisibilityToggles() {
+        val allSys = com.pocketlauncher.ui.games.GameHubNavigation.systemHeaderActions(showActivityLog = true, showSurpriseMe = true)
+        assertTrue(com.pocketlauncher.ui.games.SystemHeaderAction.ACTIVITY_LOG in allSys)
+        assertTrue(com.pocketlauncher.ui.games.SystemHeaderAction.SURPRISE_ME in allSys)
+
+        val hiddenSys = com.pocketlauncher.ui.games.GameHubNavigation.systemHeaderActions(showActivityLog = false, showSurpriseMe = false)
+        assertFalse(com.pocketlauncher.ui.games.SystemHeaderAction.ACTIVITY_LOG in hiddenSys)
+        assertFalse(com.pocketlauncher.ui.games.SystemHeaderAction.SURPRISE_ME in hiddenSys)
+        assertTrue(com.pocketlauncher.ui.games.SystemHeaderAction.SEARCH in hiddenSys)
+        assertTrue(com.pocketlauncher.ui.games.SystemHeaderAction.SETTINGS in hiddenSys)
+
+        val hiddenGames = com.pocketlauncher.ui.games.GameHubNavigation.gamesHeaderActions(
+            gamesViewMode = GameHubViewMode.LIST,
+            showActivityLog = false,
+            showSurpriseMe = false
+        )
+        assertFalse(com.pocketlauncher.ui.games.GamesHeaderAction.ACTIVITY_LOG in hiddenGames)
+        assertFalse(com.pocketlauncher.ui.games.GamesHeaderAction.SURPRISE_ME in hiddenGames)
+        assertTrue(com.pocketlauncher.ui.games.GamesHeaderAction.FILTERS in hiddenGames)
+    }
+
+    @Test
+    fun safDuplicateDirDetectionMatchesOnlyAutoRenamedCopies() {
+        val siblings = setOf("gba", "gba (1)", "gba (2)", "covers", "covers (1)", "n64 (1)")
+        assertTrue(GameHubStorage.isAutoRenamedDuplicateDir("gba (1)", siblings))
+        assertTrue(GameHubStorage.isAutoRenamedDuplicateDir("gba (2)", siblings))
+        assertTrue(GameHubStorage.isAutoRenamedDuplicateDir("covers (1)", siblings))
+        assertFalse(GameHubStorage.isAutoRenamedDuplicateDir("gba", siblings))
+        // Without a base "n64" sibling, do not treat "n64 (1)" as a duplicate
+        assertFalse(GameHubStorage.isAutoRenamedDuplicateDir("n64 (1)", siblings))
     }
 }

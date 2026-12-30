@@ -246,6 +246,7 @@ internal fun HubSegmentedCard(
     selectedIdx: Int,
     focused: Boolean,
     disabledIndices: Set<Int> = emptySet(),
+    columnsPerRow: Int? = null,
     onSelect: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -273,6 +274,7 @@ internal fun HubSegmentedCard(
             options = options.mapIndexed { idx, label -> idx to label },
             selected = selectedIdx,
             disabledOptions = disabledIndices,
+            columnsPerRow = columnsPerRow,
             onSelect = onSelect
         )
     }
