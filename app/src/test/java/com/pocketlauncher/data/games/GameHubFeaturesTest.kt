@@ -77,8 +77,12 @@ class GameHubFeaturesTest {
             GameHubStorage.formatDisplayPath(defaultAbs, "content://com.android.externalstorage.documents/tree/primary%3AGames%2FPocketGameHub")
         )
         assertEquals(
-            "media/snes/covers/Super_Metroid.png",
+            "downloaded_media/snes/covers/Super_Metroid.png",
             GameHubStorage.resolveMediaRelativePath("snes", GameHubStorage.MEDIA_COVERS, "Super:Metroid", ".PNG")
+        )
+        assertEquals(
+            "downloaded_media/androidgames/manuals/Stardew Valley.pdf",
+            GameHubStorage.resolveMediaRelativePath("android", GameHubStorage.MEDIA_MANUALS, "Stardew Valley", ".PDF")
         )
     }
 

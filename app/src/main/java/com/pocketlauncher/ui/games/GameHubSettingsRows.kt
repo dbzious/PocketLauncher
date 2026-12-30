@@ -109,6 +109,7 @@ internal sealed class HubSettingRow(val key: String) {
     data object Density : HubSettingRow("density")
     data object CornerRadius : HubSettingRow("corner_radius")
     data object CoverFit : HubSettingRow("cover_fit")
+    data object ArtStyle : HubSettingRow("art_style")
     data object SystemCardGameArt : HubSettingRow("sys_card_game_art")
     data object ShowPhysicalArt : HubSettingRow("physical_art")
     data object ShowMarquee : HubSettingRow("show_marquee")
@@ -423,6 +424,23 @@ internal fun SettingsRowsList(
                                         selectedIdx = cIdx,
                                         focused = focused,
                                         onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubCoverFit(context, vals[i]) }
+                                    )
+                                }
+                                HubSettingRow.ArtStyle -> {
+                                    val styles = listOf("AUTO", "COVERS", "3DBOXES", "MIXIMAGES")
+                                    val aIdx = styles.indexOfFirst { it.equals(prefs.gameHubArtStyle, ignoreCase = true) }.coerceAtLeast(0)
+                                    HubSegmentedCard(
+                                        title = stringResource(R.string.pocket_hub_art_style_title),
+                                        options = listOf(
+                                            stringResource(R.string.pocket_hub_art_style_auto),
+                                            stringResource(R.string.pocket_hub_art_style_covers),
+                                            stringResource(R.string.pocket_hub_art_style_3dboxes),
+                                            stringResource(R.string.pocket_hub_art_style_miximages)
+                                        ),
+                                        selectedIdx = aIdx,
+                                        focused = focused,
+                                        columnsPerRow = 2,
+                                        onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubArtStyle(context, styles[i]) }
                                     )
                                 }
                                 HubSettingRow.SystemCardGameArt -> HubSwitchCard(stringResource(R.string.pocket_hub_sys_card_game_art), stringResource(R.string.pocket_hub_sys_card_game_art_sub), prefs.gameHubSystemCardGameArt, focused) { onFocusRow(idx); onTogglePref(row, it) }
@@ -780,10 +798,15 @@ internal fun SettingsRowsList(
                                     val enabledLabels = buildList {
                                         if (prefs.gameHubScrapeMetadata) add(stringResource(R.string.pocket_hub_scrape_opt_metadata))
                                         if (prefs.gameHubScrapeCovers) add(stringResource(R.string.pocket_hub_scrape_opt_covers))
+                                        if (prefs.gameHubScrapeBackcovers) add(stringResource(R.string.pocket_hub_scrape_opt_backcovers))
+                                        if (prefs.gameHubScrape3dBoxes) add(stringResource(R.string.pocket_hub_scrape_opt_3dboxes))
+                                        if (prefs.gameHubScrapeMiximages) add(stringResource(R.string.pocket_hub_scrape_opt_miximages))
                                         if (prefs.gameHubScrapeScreenshots) add(stringResource(R.string.pocket_hub_scrape_opt_screenshots))
+                                        if (prefs.gameHubScrapeTitlescreens) add(stringResource(R.string.pocket_hub_scrape_opt_titlescreens))
                                         if (prefs.gameHubScrapeFanart) add(stringResource(R.string.pocket_hub_scrape_opt_fanart))
                                         if (prefs.gameHubScrapeMarquees) add(stringResource(R.string.pocket_hub_scrape_opt_marquees))
                                         if (prefs.gameHubScrapePhysicalMedia) add(stringResource(R.string.pocket_hub_scrape_opt_physical))
+                                        if (prefs.gameHubScrapeManuals) add(stringResource(R.string.pocket_hub_scrape_opt_manuals))
                                         if (prefs.gameHubScrapeVideos) add(stringResource(R.string.pocket_hub_scrape_opt_videos))
                                     }
                                     val summary = if (enabledLabels.isEmpty()) {

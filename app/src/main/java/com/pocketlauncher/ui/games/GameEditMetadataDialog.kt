@@ -142,10 +142,15 @@ internal fun GameEditMetadataDialog(
             applyEdit { g ->
                 when (mediaType) {
                     GameHubStorage.MEDIA_COVERS -> g.copy(coverUri = null)
+                    GameHubStorage.MEDIA_BACKCOVERS -> g.copy(backcoverUri = null)
+                    GameHubStorage.MEDIA_3DBOXES -> g.copy(box3dUri = null)
+                    GameHubStorage.MEDIA_MIXIMAGES -> g.copy(miximageUri = null)
                     GameHubStorage.MEDIA_SCREENSHOTS -> g.copy(screenshotUri = null)
+                    GameHubStorage.MEDIA_TITLESCREENS -> g.copy(titlescreenUri = null)
                     GameHubStorage.MEDIA_FANART -> g.copy(fanartUri = null)
-                    GameHubStorage.MEDIA_MARQUEES -> g.copy(marqueeUri = null, titlescreenUri = null)
-                    GameHubStorage.MEDIA_PHYSICAL -> g.copy(physicalMediaUri = null, box3dUri = null, miximageUri = null)
+                    GameHubStorage.MEDIA_MARQUEES -> g.copy(marqueeUri = null)
+                    GameHubStorage.MEDIA_PHYSICAL -> g.copy(physicalMediaUri = null)
+                    GameHubStorage.MEDIA_MANUALS -> g.copy(manualUri = null)
                     GameHubStorage.MEDIA_VIDEOS -> {
                         GameLibraryRepository.setCompanionVideoUri(null)
                         g.copy(videoUri = null)
@@ -161,6 +166,7 @@ internal fun GameEditMetadataDialog(
             withContext(Dispatchers.IO) {
                 listOf(
                     liveGame.coverUri,
+                    liveGame.backcoverUri,
                     liveGame.screenshotUri,
                     liveGame.fanartUri,
                     liveGame.marqueeUri,
@@ -168,7 +174,8 @@ internal fun GameEditMetadataDialog(
                     liveGame.physicalMediaUri,
                     liveGame.box3dUri,
                     liveGame.miximageUri,
-                    liveGame.videoUri
+                    liveGame.videoUri,
+                    liveGame.manualUri
                 ).forEach { GameHubStorage.deleteMediaFile(context, it) }
             }
             GameArtCache.clear()
@@ -186,6 +193,7 @@ internal fun GameEditMetadataDialog(
                     cleanTitle = fallbackTitle,
                     scrapedTitle = null,
                     coverUri = null,
+                    backcoverUri = null,
                     screenshotUri = null,
                     fanartUri = null,
                     marqueeUri = null,
@@ -194,6 +202,7 @@ internal fun GameEditMetadataDialog(
                     box3dUri = null,
                     miximageUri = null,
                     videoUri = null,
+                    manualUri = null,
                     description = null,
                     developer = null,
                     publisher = null,
@@ -219,10 +228,15 @@ internal fun GameEditMetadataDialog(
             add(EditMetaRow.Favorite)
             add(EditMetaRow.Beaten)
             add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_COVERS, R.string.pocket_hub_scrape_opt_covers, liveGame.coverUri))
+            add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_BACKCOVERS, R.string.pocket_hub_scrape_opt_backcovers, liveGame.backcoverUri))
+            add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_3DBOXES, R.string.pocket_hub_scrape_opt_3dboxes, liveGame.box3dUri))
+            add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_MIXIMAGES, R.string.pocket_hub_scrape_opt_miximages, liveGame.miximageUri))
             add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_SCREENSHOTS, R.string.pocket_hub_scrape_opt_screenshots, liveGame.screenshotUri))
+            add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_TITLESCREENS, R.string.pocket_hub_scrape_opt_titlescreens, liveGame.titlescreenUri))
             add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_FANART, R.string.pocket_hub_scrape_opt_fanart, liveGame.fanartUri))
             add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_MARQUEES, R.string.pocket_hub_scrape_opt_marquees, liveGame.marqueeUri))
             add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_PHYSICAL, R.string.pocket_hub_scrape_opt_physical, liveGame.physicalMediaUri))
+            add(EditMetaRow.MediaSlot(GameHubStorage.MEDIA_MANUALS, R.string.pocket_hub_scrape_opt_manuals, liveGame.manualUri))
             if (!liveGame.videoUri.isNullOrBlank()) {
                 add(EditMetaRow.VideoSlot)
             }
@@ -283,7 +297,8 @@ internal fun GameEditMetadataDialog(
             EditMetaRow.Beaten -> applyEdit { it.copy(manualBeaten = !isBeatenNow) }
             is EditMetaRow.MediaSlot -> {
                 pendingGalleryMediaType = row.mediaType
-                galleryPicker.launch(arrayOf("image/*"))
+                val mime = if (row.mediaType == GameHubStorage.MEDIA_MANUALS) arrayOf("application/pdf") else arrayOf("image/*")
+                galleryPicker.launch(mime)
             }
             EditMetaRow.VideoSlot -> deleteMediaSlot(GameHubStorage.MEDIA_VIDEOS, liveGame.videoUri)
             is EditMetaRow.TextFieldSlot -> applyEdit { g ->

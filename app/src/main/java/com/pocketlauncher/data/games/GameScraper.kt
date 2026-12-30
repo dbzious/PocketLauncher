@@ -37,6 +37,7 @@ data class ScrapedGameData(
     val players: String? = null,
     val rating: Float? = null,
     val coverUrl: String? = null,
+    val backcoverUrl: String? = null,
     val screenshotUrl: String? = null,
     val titlescreenUrl: String? = null,
     val fanartUrl: String? = null,
@@ -45,7 +46,8 @@ data class ScrapedGameData(
     val physicalMediaUrl: String? = null,
     val box3dUrl: String? = null,
     val miximageUrl: String? = null,
-    val videoUrl: String? = null
+    val videoUrl: String? = null,
+    val manualUrl: String? = null
 )
 
 data class ScrapeProgress(
@@ -209,11 +211,16 @@ object GameScraper {
                 cleanTitle = resolvedTitle,
                 scrapedTitle = newScrapedTitle,
                 coverUri = savedUris[GameHubStorage.MEDIA_COVERS] ?: game.coverUri,
+                backcoverUri = savedUris[GameHubStorage.MEDIA_BACKCOVERS] ?: game.backcoverUri,
+                box3dUri = savedUris[GameHubStorage.MEDIA_3DBOXES] ?: game.box3dUri,
+                miximageUri = savedUris[GameHubStorage.MEDIA_MIXIMAGES] ?: game.miximageUri,
                 screenshotUri = savedUris[GameHubStorage.MEDIA_SCREENSHOTS] ?: game.screenshotUri,
+                titlescreenUri = savedUris[GameHubStorage.MEDIA_TITLESCREENS] ?: game.titlescreenUri,
                 fanartUri = savedUris[GameHubStorage.MEDIA_FANART] ?: game.fanartUri,
                 marqueeUri = savedUris[GameHubStorage.MEDIA_MARQUEES] ?: game.marqueeUri,
                 physicalMediaUri = savedUris[GameHubStorage.MEDIA_PHYSICAL] ?: game.physicalMediaUri,
                 videoUri = savedUris[GameHubStorage.MEDIA_VIDEOS] ?: game.videoUri,
+                manualUri = savedUris[GameHubStorage.MEDIA_MANUALS] ?: game.manualUri,
                 description = if ("description" in keptMetadataFields && !merged.description.isNullOrBlank()) merged.description else game.description,
                 developer = if ("developer" in keptMetadataFields && !merged.developer.isNullOrBlank()) merged.developer else game.developer,
                 publisher = if ("publisher" in keptMetadataFields && !merged.publisher.isNullOrBlank()) merged.publisher else game.publisher,
@@ -288,15 +295,26 @@ object GameScraper {
                     enabled: Boolean,
                     urls: List<String>,
                     mediaType: String,
-                    isVideo: Boolean = false
+                    isVideo: Boolean = false,
+                    isManual: Boolean = false
                 ): StagedScrapeMedia? {
                     if (!enabled || urls.isEmpty()) return null
                     for (rawUrl in urls) {
                         if (cancelRequested) return null
                         val url = normalizeScraperUrl(rawUrl) ?: continue
-                        val bytes = downloadBytesSuspend(url, if (isVideo) MAX_HTTP_VIDEO_BYTES else MAX_HTTP_IMAGE_BYTES) ?: continue
+                        val limit = when {
+                            isVideo -> MAX_HTTP_VIDEO_BYTES
+                            isManual -> MAX_HTTP_MANUAL_BYTES
+                            else -> MAX_HTTP_IMAGE_BYTES
+                        }
+                        val bytes = downloadBytesSuspend(url, limit) ?: continue
                         if (bytes.size < 256) continue
-                        val ext = if (isVideo) guessVideoExtension(url) else guessImageExtension(url, bytes)
+                        if (isManual && !isPdfBytes(bytes)) continue
+                        val ext = when {
+                            isVideo -> guessVideoExtension(url)
+                            isManual -> "pdf"
+                            else -> guessImageExtension(url, bytes)
+                        }
                         val file = java.io.File(stageDir, "${token}_${mediaType}.$ext")
                         if (runCatching { file.writeBytes(bytes) }.isFailure) continue
                         return StagedScrapeMedia(mediaType, file, ext)
@@ -311,18 +329,28 @@ object GameScraper {
 
                 val stagedList = coroutineScope {
                     val coverDef = async { stageFirstValid(prefs.gameHubScrapeCovers, listOfNotNull(merged.coverUrl), GameHubStorage.MEDIA_COVERS) }
+                    val backcoverDef = async { stageFirstValid(prefs.gameHubScrapeBackcovers, listOfNotNull(merged.backcoverUrl), GameHubStorage.MEDIA_BACKCOVERS) }
+                    val box3dDef = async { stageFirstValid(prefs.gameHubScrape3dBoxes, listOfNotNull(merged.box3dUrl), GameHubStorage.MEDIA_3DBOXES) }
+                    val miximageDef = async { stageFirstValid(prefs.gameHubScrapeMiximages, listOfNotNull(merged.miximageUrl), GameHubStorage.MEDIA_MIXIMAGES) }
                     val marqueeDef = async { stageFirstValid(prefs.gameHubScrapeMarquees, marqueeUrls, GameHubStorage.MEDIA_MARQUEES) }
                     val shotDef = async { stageFirstValid(prefs.gameHubScrapeScreenshots, listOfNotNull(merged.screenshotUrl), GameHubStorage.MEDIA_SCREENSHOTS) }
+                    val titleDef = async { stageFirstValid(prefs.gameHubScrapeTitlescreens, listOfNotNull(merged.titlescreenUrl), GameHubStorage.MEDIA_TITLESCREENS) }
                     val fanartDef = async { stageFirstValid(prefs.gameHubScrapeFanart, listOfNotNull(merged.fanartUrl), GameHubStorage.MEDIA_FANART) }
                     val physicalDef = async { stageFirstValid(prefs.gameHubScrapePhysicalMedia, listOfNotNull(merged.physicalMediaUrl), GameHubStorage.MEDIA_PHYSICAL) }
                     val videoDef = async { stageFirstValid(prefs.gameHubScrapeVideos, listOfNotNull(merged.videoUrl), GameHubStorage.MEDIA_VIDEOS, isVideo = true) }
+                    val manualDef = async { stageFirstValid(prefs.gameHubScrapeManuals, listOfNotNull(merged.manualUrl), GameHubStorage.MEDIA_MANUALS, isManual = true) }
                     listOfNotNull(
                         coverDef.await(),
+                        backcoverDef.await(),
+                        box3dDef.await(),
+                        miximageDef.await(),
                         shotDef.await(),
+                        titleDef.await(),
                         fanartDef.await(),
                         marqueeDef.await(),
                         physicalDef.await(),
-                        videoDef.await()
+                        videoDef.await(),
+                        manualDef.await()
                     )
                 }
 
@@ -462,11 +490,16 @@ object GameScraper {
     ): Boolean =
         (prefs.gameHubScrapeMetadata && game.description.isNullOrBlank()) ||
             (prefs.gameHubScrapeCovers && game.coverUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapeBackcovers && game.backcoverUri.isNullOrBlank()) ||
+            (prefs.gameHubScrape3dBoxes && game.box3dUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapeMiximages && game.miximageUri.isNullOrBlank()) ||
             (prefs.gameHubScrapeScreenshots && game.screenshotUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapeTitlescreens && game.titlescreenUri.isNullOrBlank()) ||
             (prefs.gameHubScrapeFanart && game.fanartUri.isNullOrBlank()) ||
             (prefs.gameHubScrapeMarquees && game.marqueeUri.isNullOrBlank()) ||
             (prefs.gameHubScrapePhysicalMedia && game.physicalMediaUri.isNullOrBlank()) ||
-            (prefs.gameHubScrapeVideos && game.videoUri.isNullOrBlank())
+            (prefs.gameHubScrapeVideos && game.videoUri.isNullOrBlank()) ||
+            (prefs.gameHubScrapeManuals && game.manualUri.isNullOrBlank())
 
     fun cancelActiveScrape() {
         cancelRequested = true
@@ -882,16 +915,27 @@ object GameScraper {
             urls: List<String>,
             existingUri: String?,
             mediaType: String,
-            isVideo: Boolean = false
+            isVideo: Boolean = false,
+            isManual: Boolean = false
         ): String? {
             if (!enabled || urls.isEmpty()) return null
             if (onlyMissing && !existingUri.isNullOrBlank()) return null
             for (rawUrl in urls) {
                 if (cancelRequested) return null
                 val url = normalizeScraperUrl(rawUrl) ?: continue
-                val bytes = downloadBytesSuspend(url, if (isVideo) MAX_HTTP_VIDEO_BYTES else MAX_HTTP_IMAGE_BYTES) ?: continue
+                val limit = when {
+                    isVideo -> MAX_HTTP_VIDEO_BYTES
+                    isManual -> MAX_HTTP_MANUAL_BYTES
+                    else -> MAX_HTTP_IMAGE_BYTES
+                }
+                val bytes = downloadBytesSuspend(url, limit) ?: continue
                 if (bytes.size < 256) continue
-                val ext = if (isVideo) guessVideoExtension(url) else guessImageExtension(url, bytes)
+                if (isManual && !isPdfBytes(bytes)) continue
+                val ext = when {
+                    isVideo -> guessVideoExtension(url)
+                    isManual -> "pdf"
+                    else -> guessImageExtension(url, bytes)
+                }
                 val saved = GameHubStorage.saveMediaBytes(
                     context = context,
                     customTreeUri = customDataUri,
@@ -911,33 +955,48 @@ object GameScraper {
             merged.marqueeFallbackUrls.forEach { if (it.isNotBlank() && it !in this) add(it) }
         }
 
-        // Download only media assets actually used in PocketHub and enabled by user settings.
+        // Download only media assets enabled by user settings.
         // ScreenScraper media URLs are serialized through screenScraperGate inside downloadBytesSuspend
-        // so we never trigger HTTP 429/430 thread-limit errors on marquee/physical/fanart downloads.
+        // so we never trigger HTTP 429/430 thread-limit errors on concurrent downloads.
         val downloaded = coroutineScope {
             val coverDef = async { downloadFirstValid(prefs.gameHubScrapeCovers, listOfNotNull(merged.coverUrl), game.coverUri, GameHubStorage.MEDIA_COVERS) }
+            val backcoverDef = async { downloadFirstValid(prefs.gameHubScrapeBackcovers, listOfNotNull(merged.backcoverUrl), game.backcoverUri, GameHubStorage.MEDIA_BACKCOVERS) }
+            val box3dDef = async { downloadFirstValid(prefs.gameHubScrape3dBoxes, listOfNotNull(merged.box3dUrl), game.box3dUri, GameHubStorage.MEDIA_3DBOXES) }
+            val miximageDef = async { downloadFirstValid(prefs.gameHubScrapeMiximages, listOfNotNull(merged.miximageUrl), game.miximageUri, GameHubStorage.MEDIA_MIXIMAGES) }
             val marqueeDef = async { downloadFirstValid(prefs.gameHubScrapeMarquees, marqueeUrls, game.marqueeUri, GameHubStorage.MEDIA_MARQUEES) }
             val shotDef = async { downloadFirstValid(prefs.gameHubScrapeScreenshots, listOfNotNull(merged.screenshotUrl), game.screenshotUri, GameHubStorage.MEDIA_SCREENSHOTS) }
+            val titleDef = async { downloadFirstValid(prefs.gameHubScrapeTitlescreens, listOfNotNull(merged.titlescreenUrl), game.titlescreenUri, GameHubStorage.MEDIA_TITLESCREENS) }
             val fanartDef = async { downloadFirstValid(prefs.gameHubScrapeFanart, listOfNotNull(merged.fanartUrl), game.fanartUri, GameHubStorage.MEDIA_FANART) }
             val physicalDef = async { downloadFirstValid(prefs.gameHubScrapePhysicalMedia, listOfNotNull(merged.physicalMediaUrl), game.physicalMediaUri, GameHubStorage.MEDIA_PHYSICAL) }
             val videoDef = async { downloadFirstValid(prefs.gameHubScrapeVideos, listOfNotNull(merged.videoUrl), game.videoUri, GameHubStorage.MEDIA_VIDEOS, isVideo = true) }
+            val manualDef = async { downloadFirstValid(prefs.gameHubScrapeManuals, listOfNotNull(merged.manualUrl), game.manualUri, GameHubStorage.MEDIA_MANUALS, isManual = true) }
             listOf(
                 coverDef.await(),
+                backcoverDef.await(),
+                box3dDef.await(),
+                miximageDef.await(),
                 shotDef.await(),
+                titleDef.await(),
                 fanartDef.await(),
                 marqueeDef.await(),
                 physicalDef.await(),
-                videoDef.await()
+                videoDef.await(),
+                manualDef.await()
             )
         }
 
         val downloadedAny = downloaded.any { it != null }
         val newCover = downloaded[0] ?: game.coverUri
-        val newShot = downloaded[1] ?: game.screenshotUri
-        val newFanart = downloaded[2] ?: game.fanartUri
-        val newMarquee = downloaded[3] ?: game.marqueeUri
-        val newPhysical = downloaded[4] ?: game.physicalMediaUri
-        val newVideo = downloaded[5] ?: game.videoUri
+        val newBackcover = downloaded[1] ?: game.backcoverUri
+        val newBox3d = downloaded[2] ?: game.box3dUri
+        val newMiximage = downloaded[3] ?: game.miximageUri
+        val newShot = downloaded[4] ?: game.screenshotUri
+        val newTitle = downloaded[5] ?: game.titlescreenUri
+        val newFanart = downloaded[6] ?: game.fanartUri
+        val newMarquee = downloaded[7] ?: game.marqueeUri
+        val newPhysical = downloaded[8] ?: game.physicalMediaUri
+        val newVideo = downloaded[9] ?: game.videoUri
+        val newManual = downloaded[10] ?: game.manualUri
 
         val applyMetadata = prefs.gameHubScrapeMetadata
         val hasMetadata = applyMetadata && (listOf(
@@ -965,11 +1024,16 @@ object GameScraper {
             cleanTitle = resolvedTitle,
             scrapedTitle = newScrapedTitle,
             coverUri = newCover,
+            backcoverUri = newBackcover,
+            box3dUri = newBox3d,
+            miximageUri = newMiximage,
             screenshotUri = newShot,
+            titlescreenUri = newTitle,
             fanartUri = newFanart,
             marqueeUri = newMarquee,
             physicalMediaUri = newPhysical,
             videoUri = newVideo,
+            manualUri = newManual,
             description = if (applyMetadata) merged.description ?: game.description else game.description,
             developer = if (applyMetadata) merged.developer ?: game.developer else game.developer,
             publisher = if (applyMetadata) merged.publisher ?: game.publisher else game.publisher,
@@ -1347,12 +1411,17 @@ object GameScraper {
             players = players,
             rating = rating,
             coverUrl = pickMedia("box-2D", "box-3D", "mixrbv2"),
+            backcoverUrl = pickMedia("box-2D-back"),
+            box3dUrl = pickMedia("box-3D"),
+            miximageUrl = pickMedia("mixrbv2", "mixrbv1"),
             screenshotUrl = pickMedia("ss", "sstitle"),
+            titlescreenUrl = pickMedia("sstitle"),
             fanartUrl = pickMedia("fanart"),
             marqueeUrl = marqueeCandidates.firstOrNull(),
             marqueeFallbackUrls = marqueeCandidates.drop(1),
             physicalMediaUrl = pickMedia("support-2D", "support-texture"),
-            videoUrl = pickMedia("video-normalized", "video")
+            videoUrl = pickMedia("video-normalized", "video"),
+            manualUrl = pickMedia("manuel")
         )
     }
 
@@ -1532,6 +1601,7 @@ object GameScraper {
         if (fallback == null) return primary
         return primary.copy(
             coverUrl = primary.coverUrl ?: fallback.coverUrl,
+            backcoverUrl = primary.backcoverUrl ?: fallback.backcoverUrl,
             screenshotUrl = primary.screenshotUrl ?: fallback.screenshotUrl,
             titlescreenUrl = primary.titlescreenUrl ?: fallback.titlescreenUrl,
             fanartUrl = primary.fanartUrl ?: fallback.fanartUrl,
@@ -1540,7 +1610,8 @@ object GameScraper {
             physicalMediaUrl = primary.physicalMediaUrl ?: fallback.physicalMediaUrl,
             box3dUrl = primary.box3dUrl ?: fallback.box3dUrl,
             miximageUrl = primary.miximageUrl ?: fallback.miximageUrl,
-            videoUrl = primary.videoUrl ?: fallback.videoUrl
+            videoUrl = primary.videoUrl ?: fallback.videoUrl,
+            manualUrl = primary.manualUrl ?: fallback.manualUrl
         )
     }
 
@@ -1723,6 +1794,15 @@ object GameScraper {
             conn.disconnect()
         }
     }.getOrDefault(-1 to null)
+
+    private const val MAX_HTTP_MANUAL_BYTES = 25 * 1024 * 1024
+
+    private fun isPdfBytes(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == 0x25.toByte() &&
+            bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x44.toByte() &&
+            bytes[3] == 0x46.toByte()
 
     private fun guessVideoExtension(url: String): String {
         val lower = url.substringBefore('?').lowercase(Locale.ROOT)

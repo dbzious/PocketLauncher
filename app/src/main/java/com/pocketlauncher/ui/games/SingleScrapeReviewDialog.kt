@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.TextFields
@@ -92,11 +93,16 @@ internal fun SingleScrapeReviewDialog(
     val mediaOrder = remember {
         listOf(
             GameHubStorage.MEDIA_COVERS to R.string.scrape_review_media_cover,
+            GameHubStorage.MEDIA_BACKCOVERS to R.string.pocket_hub_scrape_opt_backcovers,
+            GameHubStorage.MEDIA_3DBOXES to R.string.pocket_hub_scrape_opt_3dboxes,
+            GameHubStorage.MEDIA_MIXIMAGES to R.string.pocket_hub_scrape_opt_miximages,
             GameHubStorage.MEDIA_FANART to R.string.scrape_review_media_fanart,
             GameHubStorage.MEDIA_SCREENSHOTS to R.string.scrape_review_media_screenshot,
+            GameHubStorage.MEDIA_TITLESCREENS to R.string.pocket_hub_scrape_opt_titlescreens,
             GameHubStorage.MEDIA_MARQUEES to R.string.scrape_review_media_marquee,
             GameHubStorage.MEDIA_PHYSICAL to R.string.scrape_review_media_physical,
-            GameHubStorage.MEDIA_VIDEOS to R.string.scrape_review_media_video
+            GameHubStorage.MEDIA_VIDEOS to R.string.scrape_review_media_video,
+            GameHubStorage.MEDIA_MANUALS to R.string.pocket_hub_scrape_opt_manuals
         )
     }
     val stagedItems = remember(review) {
@@ -403,7 +409,10 @@ private fun ReviewMediaCard(
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
     val isVideo = staged.mediaType == GameHubStorage.MEDIA_VIDEOS
-    val isCover = staged.mediaType == GameHubStorage.MEDIA_COVERS
+    val isManual = staged.mediaType == GameHubStorage.MEDIA_MANUALS
+    val isCover = staged.mediaType == GameHubStorage.MEDIA_COVERS ||
+        staged.mediaType == GameHubStorage.MEDIA_BACKCOVERS ||
+        staged.mediaType == GameHubStorage.MEDIA_3DBOXES
 
     Surface(
         shape = shape,
@@ -424,13 +433,26 @@ private fun ReviewMediaCard(
                     .aspectRatio(if (isCover) 0.82f else 1.48f)
                     .background(colors.surfaceContainerHighest.copy(alpha = 0.65f))
             ) {
-                if (isVideo) {
-                    Icon(
-                        imageVector = Icons.Rounded.Movie,
-                        contentDescription = label,
-                        tint = colors.primary,
-                        modifier = Modifier.size(38.dp).alpha(if (kept) 1f else 0.35f)
-                    )
+                if (isVideo || isManual) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isManual) Icons.Rounded.MenuBook else Icons.Rounded.Movie,
+                            contentDescription = label,
+                            tint = colors.primary,
+                            modifier = Modifier.size(38.dp).alpha(if (kept) 1f else 0.35f)
+                        )
+                        if (isManual) {
+                            Text(
+                                text = "PDF",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                    }
                 } else {
                     RemoteOrLocalImage(
                         uriString = staged.previewUri,

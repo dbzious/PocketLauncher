@@ -57,7 +57,7 @@ enum class GameSystem(
     SCUMMVM("scummvm", "SCUM", "ScummVM", "scummvm", setOf("scummvm", "scumm"), setOf("scummvm", "svm"), 123, "ScummVM", null, 4955, ConsoleFamily.OTHER),
     WINDOWS("windows", "WIN", "Windows", "windows", setOf("windows", "winlator"), setOf("exe", "lnk", "desktop", "bat", "sh", "zip", "steam"), 135, null, null, 1, ConsoleFamily.MICROSOFT),
     ARCADE("arcade", "ARC", "Arcade", "arcade", setOf("arcade"), setOf("zip", "7z", "chd", "cmd", "neo"), 75, "FBNeo - Arcade Games", 27, 23, ConsoleFamily.OTHER),
-    ANDROID("android", "AND", "Android Games", "android", setOf("android", "androidgames"), emptySet(), null, null, null, 4916, ConsoleFamily.OTHER),
+    ANDROID("android", "AND", "Android Games", "androidgames", setOf("android", "androidgames"), emptySet(), null, null, null, 4916, ConsoleFamily.OTHER),
     THREEDO("3do", "3DO", "3DO", "3do", setOf("3do"), setOf("7z", "bin", "chd", "cue", "iso", "zip"), 29, "The 3DO Company - 3DO", 43, 25, ConsoleFamily.OTHER),
     ADAM("adam", "ADAM", "Coleco Adam", "adam", setOf("adam"), setOf("1dd", "7z", "bin", "col", "cqi", "cqm", "d77", "d88", "ddp", "dfi", "dsk", "hfe", "imd", "mfi", "mfm", "rom", "td0", "wav", "zip"), 89, null, null, 4969, ConsoleFamily.OTHER),
     AMIGA("amiga", "AMGA", "Commodore Amiga", "amiga", setOf("amiga"), setOf("7z", "adf", "adz", "ccd", "chd", "cue", "dms", "fdi", "hdf", "hdz", "ipf", "iso", "lha", "m3u", "mds", "nrg", "rp9", "uae", "zip"), 64, "Commodore - Amiga", 35, 4911, ConsoleFamily.OTHER),

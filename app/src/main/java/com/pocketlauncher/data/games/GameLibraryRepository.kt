@@ -569,6 +569,7 @@ object GameLibraryRepository {
         runCatching {
             val root = JSONObject(file.readText())
             val lastScan = root.optLong("lastScanMs", 0L)
+            val schemaVersion = root.optInt("mediaSchemaVersion", 1)
             val arr = root.optJSONArray("games") ?: JSONArray()
             val list = buildList {
                 for (i in 0 until arr.length()) {
@@ -582,6 +583,7 @@ object GameLibraryRepository {
                             romUri = obj.optString("romUri").takeIf { it.isNotBlank() },
                             fileName = obj.optString("fileName"),
                             coverUri = obj.optString("coverUri").takeIf { it.isNotBlank() },
+                            backcoverUri = obj.optString("backcoverUri").takeIf { it.isNotBlank() },
                             screenshotUri = obj.optString("screenshotUri").takeIf { it.isNotBlank() },
                             marqueeUri = obj.optString("marqueeUri").takeIf { it.isNotBlank() },
                             fanartUri = obj.optString("fanartUri").takeIf { it.isNotBlank() },
@@ -590,6 +592,7 @@ object GameLibraryRepository {
                             box3dUri = obj.optString("box3dUri").takeIf { it.isNotBlank() },
                             miximageUri = obj.optString("miximageUri").takeIf { it.isNotBlank() },
                             videoUri = obj.optString("videoUri").takeIf { it.isNotBlank() },
+                            manualUri = obj.optString("manualUri").takeIf { it.isNotBlank() },
                             description = obj.optString("description").takeIf { it.isNotBlank() },
                             developer = obj.optString("developer").takeIf { it.isNotBlank() },
                             publisher = obj.optString("publisher").takeIf { it.isNotBlank() },
@@ -624,6 +627,60 @@ object GameLibraryRepository {
             }
             _state.value = GameLibraryState(games = sanitizedList, isScanning = false, lastScanMs = lastScan)
             ActivityLogRepository.recordDiscoveredGames(context, sanitizedList.map { it.id })
+            if (schemaVersion < MEDIA_SCHEMA_VERSION && sanitizedList.isNotEmpty()) {
+                refreshMediaForCachedGames(context.applicationContext)
+            }
+        }
+    }
+
+    private const val MEDIA_SCHEMA_VERSION = 2
+
+    private fun refreshMediaForCachedGames(appContext: Context) {
+        ioScope.launch {
+            val current = _state.value.games
+            if (current.isEmpty()) return@launch
+            val prefs = LauncherSettings.prefs.value
+            val customDataTreeUri = prefs.gameHubDataTreeUri
+            val mediaTreeUri = prefs.gameHubMediaTreeUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            val esDeMediaRootDocId = mediaTreeUri?.let { resolveEsDeMediaRootDocId(appContext, it) }
+            val esDeSystemDirs = if (mediaTreeUri != null && esDeMediaRootDocId != null) {
+                queryChildren(appContext, mediaTreeUri, esDeMediaRootDocId).filter { it.isDirectory }
+            } else emptyList()
+
+            val systemIds = current.map { it.systemId }.distinct()
+            val indexBySystem = mutableMapOf<String, SystemMediaIndex>()
+            for (sysId in systemIds) {
+                val sys = GameSystem.fromId(sysId)
+                val esDeMedia = if (mediaTreeUri != null && esDeSystemDirs.isNotEmpty() && sys != null) {
+                    buildEsDeSystemMediaIndex(appContext, mediaTreeUri, esDeSystemDirs, sys, sys.esDeFolderName)
+                } else SystemMediaIndex()
+                val localMedia = GameHubStorage.scanLocalSystemMedia(appContext, customDataTreeUri, sysId)
+                indexBySystem[sysId] = esDeMedia.mergeWith(localMedia)
+            }
+
+            val updated = _state.value.games.map { g ->
+                val idx = indexBySystem[g.systemId] ?: return@map g
+                val keys = if (g.systemId == GameSystem.ANDROID.id) {
+                    listOf(g.fileName.lowercase(Locale.ROOT), g.title.lowercase(Locale.ROOT)).distinct()
+                } else {
+                    GameLibraryUtils.mediaKeyCandidatesForRom(g.fileName, null)
+                }
+                g.copy(
+                    coverUri = GameLibraryUtils.resolveMediaUri(idx.covers, keys) ?: g.coverUri,
+                    backcoverUri = GameLibraryUtils.resolveMediaUri(idx.backcovers, keys) ?: g.backcoverUri,
+                    screenshotUri = GameLibraryUtils.resolveMediaUri(idx.screenshots, keys) ?: g.screenshotUri,
+                    marqueeUri = GameLibraryUtils.resolveMediaUri(idx.marquees, keys) ?: g.marqueeUri,
+                    fanartUri = GameLibraryUtils.resolveMediaUri(idx.fanart, keys) ?: g.fanartUri,
+                    titlescreenUri = GameLibraryUtils.resolveMediaUri(idx.titlescreens, keys) ?: g.titlescreenUri,
+                    physicalMediaUri = GameLibraryUtils.resolveMediaUri(idx.physicalMedia, keys) ?: g.physicalMediaUri,
+                    box3dUri = GameLibraryUtils.resolveMediaUri(idx.boxes3d, keys) ?: g.box3dUri,
+                    miximageUri = GameLibraryUtils.resolveMediaUri(idx.miximages, keys) ?: g.miximageUri,
+                    videoUri = GameLibraryUtils.resolveMediaUri(idx.videos, keys) ?: g.videoUri,
+                    manualUri = GameLibraryUtils.resolveMediaUri(idx.manuals, keys) ?: g.manualUri
+                )
+            }
+            _state.update { it.copy(games = updated) }
+            saveCache(appContext, updated, _state.value.lastScanMs)
         }
     }
 
@@ -639,6 +696,7 @@ object GameLibraryRepository {
                     put("romUri", g.romUri ?: "")
                     put("fileName", g.fileName)
                     put("coverUri", g.coverUri ?: "")
+                    put("backcoverUri", g.backcoverUri ?: "")
                     put("screenshotUri", g.screenshotUri ?: "")
                     put("marqueeUri", g.marqueeUri ?: "")
                     put("fanartUri", g.fanartUri ?: "")
@@ -647,6 +705,7 @@ object GameLibraryRepository {
                     put("box3dUri", g.box3dUri ?: "")
                     put("miximageUri", g.miximageUri ?: "")
                     put("videoUri", g.videoUri ?: "")
+                    put("manualUri", g.manualUri ?: "")
                     put("description", g.description ?: "")
                     put("developer", g.developer ?: "")
                     put("publisher", g.publisher ?: "")
@@ -669,6 +728,7 @@ object GameLibraryRepository {
             }
             val root = JSONObject().apply {
                 put("lastScanMs", lastScanMs)
+                put("mediaSchemaVersion", MEDIA_SCHEMA_VERSION)
                 put("games", arr)
             }
             writeAtomicText(File(context.noBackupFilesDir, CACHE_FILE_NAME), root.toString())
@@ -891,6 +951,8 @@ object GameLibraryRepository {
         }.getOrNull() ?: return@withContext null
         if (bytes.size < 64) return@withContext null
         val ext = when {
+            mediaType == GameHubStorage.MEDIA_MANUALS -> "pdf"
+            bytes.size >= 4 && bytes[0] == 0x25.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x44.toByte() && bytes[3] == 0x46.toByte() -> "pdf"
             bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "jpg"
             bytes.size >= 4 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "png"
             else -> "webp"
@@ -908,10 +970,15 @@ object GameLibraryRepository {
 
         val updated = when (mediaType) {
             GameHubStorage.MEDIA_COVERS -> game.copy(coverUri = savedUri)
+            GameHubStorage.MEDIA_BACKCOVERS -> game.copy(backcoverUri = savedUri)
+            GameHubStorage.MEDIA_3DBOXES -> game.copy(box3dUri = savedUri)
+            GameHubStorage.MEDIA_MIXIMAGES -> game.copy(miximageUri = savedUri)
             GameHubStorage.MEDIA_SCREENSHOTS -> game.copy(screenshotUri = savedUri)
+            GameHubStorage.MEDIA_TITLESCREENS -> game.copy(titlescreenUri = savedUri)
             GameHubStorage.MEDIA_FANART -> game.copy(fanartUri = savedUri)
             GameHubStorage.MEDIA_MARQUEES -> game.copy(marqueeUri = savedUri)
             GameHubStorage.MEDIA_PHYSICAL -> game.copy(physicalMediaUri = savedUri)
+            GameHubStorage.MEDIA_MANUALS -> game.copy(manualUri = savedUri)
             else -> game
         }
         com.pocketlauncher.ui.games.GameArtCache.clear()
@@ -1486,6 +1553,7 @@ object GameLibraryRepository {
                     romUri = rom.uri.toString(),
                     fileName = rom.name,
                     coverUri = GameLibraryUtils.resolveMediaUri(mediaIndex.covers, mediaKeys),
+                    backcoverUri = GameLibraryUtils.resolveMediaUri(mediaIndex.backcovers, mediaKeys),
                     screenshotUri = GameLibraryUtils.resolveMediaUri(mediaIndex.screenshots, mediaKeys),
                     marqueeUri = GameLibraryUtils.resolveMediaUri(mediaIndex.marquees, mediaKeys),
                     fanartUri = GameLibraryUtils.resolveMediaUri(mediaIndex.fanart, mediaKeys),
@@ -1494,6 +1562,7 @@ object GameLibraryRepository {
                     box3dUri = GameLibraryUtils.resolveMediaUri(mediaIndex.boxes3d, mediaKeys),
                     miximageUri = GameLibraryUtils.resolveMediaUri(mediaIndex.miximages, mediaKeys),
                     videoUri = GameLibraryUtils.resolveMediaUri(mediaIndex.videos, mediaKeys),
+                    manualUri = GameLibraryUtils.resolveMediaUri(mediaIndex.manuals, mediaKeys),
                     description = meta?.description,
                     developer = meta?.developer,
                     publisher = meta?.publisher,
@@ -1646,6 +1715,7 @@ object GameLibraryRepository {
 
             val indexForDir = SystemMediaIndex(
                 covers = readTypes(listOf("covers", "boxart", "box2dfront", "boxfront", "images")),
+                backcovers = readTypes(listOf("backcovers", "boxback", "box2dback")),
                 screenshots = readTypes(listOf("screenshots", "snaps", "snap")),
                 marquees = readTypes(listOf("marquees", "wheel", "wheels", "logos", "clearlogos")),
                 fanart = readTypes(listOf("fanart", "backdrops", "backgrounds")),
@@ -1653,7 +1723,8 @@ object GameLibraryRepository {
                 physicalMedia = readTypes(listOf("physicalmedia", "cartridges", "discs")),
                 boxes3d = readTypes(listOf("3dboxes", "box3d")),
                 miximages = readTypes(listOf("miximages", "mix")),
-                videos = readTypes(listOf("videos", "video"), VIDEO_EXTENSIONS)
+                videos = readTypes(listOf("videos", "video"), VIDEO_EXTENSIONS),
+                manuals = readTypes(listOf("manuals", "manual"), setOf("pdf"))
             )
             combined = combined.mergeWith(indexForDir)
         }
@@ -1688,7 +1759,18 @@ object GameLibraryRepository {
         val apps = AppRepository.apps.value
         val customCategories = LauncherSettings.prefs.value.customCategories
         val customDataUri = LauncherSettings.prefs.value.gameHubDataTreeUri
-        val mediaIndex = GameHubStorage.scanLocalSystemMedia(context, customDataUri, GameSystem.ANDROID.id)
+        val mediaTreeUriStr = LauncherSettings.prefs.value.gameHubMediaTreeUri
+        val esDeMedia = if (!mediaTreeUriStr.isNullOrBlank()) {
+            runCatching {
+                val mediaUri = Uri.parse(mediaTreeUriStr)
+                val mediaRootId = resolveEsDeMediaRootDocId(context, mediaUri)
+                val systemDirs = queryChildren(context, mediaUri, mediaRootId).filter { it.isDirectory }
+                buildEsDeSystemMediaIndex(context, mediaUri, systemDirs, GameSystem.ANDROID, GameSystem.ANDROID.esDeFolderName)
+            }.getOrDefault(SystemMediaIndex())
+        } else SystemMediaIndex()
+        val mediaIndex = esDeMedia.mergeWith(
+            GameHubStorage.scanLocalSystemMedia(context, customDataUri, GameSystem.ANDROID.id)
+        )
         val metadataMap = GameHubStorage.readSystemMetadata(context, customDataUri, GameSystem.ANDROID.id)
         return apps.mapNotNull { app ->
             val explicitCategory = customCategories[app.packageName]
@@ -1721,6 +1803,7 @@ object GameLibraryRepository {
                 systemId = GameSystem.ANDROID.id,
                 fileName = app.packageName,
                 coverUri = mediaIndex.covers[baseKey],
+                backcoverUri = mediaIndex.backcovers[baseKey],
                 screenshotUri = mediaIndex.screenshots[baseKey],
                 marqueeUri = mediaIndex.marquees[baseKey],
                 fanartUri = mediaIndex.fanart[baseKey],
@@ -1729,6 +1812,7 @@ object GameLibraryRepository {
                 box3dUri = mediaIndex.boxes3d[baseKey],
                 miximageUri = mediaIndex.miximages[baseKey],
                 videoUri = mediaIndex.videos[baseKey],
+                manualUri = mediaIndex.manuals[baseKey],
                 description = meta?.description,
                 developer = meta?.developer,
                 publisher = meta?.publisher,

@@ -1187,4 +1187,25 @@
     <string name="scrape_review_field_players">Jugadores</string>
     <string name="scrape_review_field_rating">Valoración</string>
     <string name="scrape_review_field_description">Descripción</string>
+    <string name="pocket_hub_art_style_title">Estilo de arte preferido</string>
+    <string name="pocket_hub_art_style_auto">Automático</string>
+    <string name="pocket_hub_art_style_covers">Carátula 2D</string>
+    <string name="pocket_hub_art_style_3dboxes">Caja 3D</string>
+    <string name="pocket_hub_art_style_miximages">Miximage</string>
+    <string name="pocket_hub_scrape_opt_backcovers">Contraportadas</string>
+    <string name="pocket_hub_scrape_opt_backcovers_sub">Carátula trasera 2D para detalles y galería</string>
+    <string name="pocket_hub_scrape_opt_3dboxes">Cajas 3D</string>
+    <string name="pocket_hub_scrape_opt_3dboxes_sub">Renders 3D de la caja del juego</string>
+    <string name="pocket_hub_scrape_opt_miximages">Miximages</string>
+    <string name="pocket_hub_scrape_opt_miximages_sub">Composición con captura, caja y logo</string>
+    <string name="pocket_hub_scrape_opt_titlescreens">Pantallas de título</string>
+    <string name="pocket_hub_scrape_opt_titlescreens_sub">Capturas de la pantalla de inicio del juego</string>
+    <string name="pocket_hub_scrape_opt_manuals">Manuales (PDF)</string>
+    <string name="pocket_hub_scrape_opt_manuals_sub">Manuales del juego para el visor PDF integrado</string>
+    <string name="manual_viewer_button">Manual</string>
+    <string name="manual_viewer_page_fmt">Página %1$d / %2$d</string>
+    <string name="manual_viewer_prev_next">Pág. ant. / sig.</string>
+    <string name="manual_viewer_pan_zoom">Mover / Zoom</string>
+    <string name="manual_viewer_open_failed">No se pudo abrir el manual PDF</string>
+    <string name="pocket_hub_gallery_media_label">Galería de media</string>
 </resources>

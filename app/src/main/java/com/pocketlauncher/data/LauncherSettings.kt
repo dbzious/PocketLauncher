@@ -131,11 +131,17 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_USE_USAGE_STATS = "game_hub_use_usage_stats_playtime"
     private const val KEY_GAME_HUB_SCRAPE_METADATA = "game_hub_scrape_metadata"
     private const val KEY_GAME_HUB_SCRAPE_COVERS = "game_hub_scrape_covers"
+    private const val KEY_GAME_HUB_SCRAPE_BACKCOVERS = "game_hub_scrape_backcovers"
+    private const val KEY_GAME_HUB_SCRAPE_3DBOXES = "game_hub_scrape_3dboxes"
     private const val KEY_GAME_HUB_SCRAPE_SCREENSHOTS = "game_hub_scrape_screenshots"
+    private const val KEY_GAME_HUB_SCRAPE_TITLESCREENS = "game_hub_scrape_titlescreens"
     private const val KEY_GAME_HUB_SCRAPE_FANART = "game_hub_scrape_fanart"
     private const val KEY_GAME_HUB_SCRAPE_MARQUEES = "game_hub_scrape_marquees"
     private const val KEY_GAME_HUB_SCRAPE_PHYSICAL = "game_hub_scrape_physical"
+    private const val KEY_GAME_HUB_SCRAPE_MIXIMAGES = "game_hub_scrape_miximages"
     private const val KEY_GAME_HUB_SCRAPE_VIDEOS = "game_hub_scrape_videos"
+    private const val KEY_GAME_HUB_SCRAPE_MANUALS = "game_hub_scrape_manuals"
+    private const val KEY_GAME_HUB_ART_STYLE = "game_hub_art_style"
     private const val KEY_GAME_HUB_VIDEO_SOUND = "game_hub_video_sound"
     private const val KEY_GAME_HUB_ENABLED = "game_hub_enabled"
     private const val KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER = "game_hub_use_launcher_wallpaper"
@@ -340,6 +346,7 @@ object LauncherSettings {
                 ?.takeIf { it == "BOTTOM" || it == "BOTH" || it == "TOP" } ?: "BOTH",
             gameHubDensity = sp.getString(KEY_GAME_HUB_DENSITY, "LARGE") ?: "LARGE",
             gameHubCoverFit = sp.getString(KEY_GAME_HUB_COVER_FIT, "CROP") ?: "CROP",
+            gameHubArtStyle = sp.getString(KEY_GAME_HUB_ART_STYLE, "AUTO") ?: "AUTO",
             gameHubShowPhysicalArt = sp.getBoolean(KEY_GAME_HUB_SHOW_PHYSICAL, true),
             gameHubSlideshowIntervalSec = sp.getInt(KEY_GAME_HUB_SLIDESHOW_SEC, 12).coerceIn(3, 12),
             gameHubCornerRadius = sp.getString(KEY_GAME_HUB_CORNER_RADIUS, "SOFT") ?: "SOFT",
@@ -363,11 +370,16 @@ object LauncherSettings {
             gameHubUseUsageStatsPlaytime = sp.getBoolean(KEY_GAME_HUB_USE_USAGE_STATS, true),
             gameHubScrapeMetadata = sp.getBoolean(KEY_GAME_HUB_SCRAPE_METADATA, true),
             gameHubScrapeCovers = sp.getBoolean(KEY_GAME_HUB_SCRAPE_COVERS, true),
+            gameHubScrapeBackcovers = sp.getBoolean(KEY_GAME_HUB_SCRAPE_BACKCOVERS, false),
+            gameHubScrape3dBoxes = sp.getBoolean(KEY_GAME_HUB_SCRAPE_3DBOXES, false),
             gameHubScrapeScreenshots = sp.getBoolean(KEY_GAME_HUB_SCRAPE_SCREENSHOTS, true),
+            gameHubScrapeTitlescreens = sp.getBoolean(KEY_GAME_HUB_SCRAPE_TITLESCREENS, false),
             gameHubScrapeFanart = sp.getBoolean(KEY_GAME_HUB_SCRAPE_FANART, true),
             gameHubScrapeMarquees = sp.getBoolean(KEY_GAME_HUB_SCRAPE_MARQUEES, true),
             gameHubScrapePhysicalMedia = sp.getBoolean(KEY_GAME_HUB_SCRAPE_PHYSICAL, true),
+            gameHubScrapeMiximages = sp.getBoolean(KEY_GAME_HUB_SCRAPE_MIXIMAGES, false),
             gameHubScrapeVideos = sp.getBoolean(KEY_GAME_HUB_SCRAPE_VIDEOS, false),
+            gameHubScrapeManuals = sp.getBoolean(KEY_GAME_HUB_SCRAPE_MANUALS, false),
             gameHubVideoSoundEnabled = sp.getBoolean(KEY_GAME_HUB_VIDEO_SOUND, false),
             gameHubEnabled = sp.getBoolean(KEY_GAME_HUB_ENABLED, false),
             gameHubUseLauncherWallpaper = sp.getBoolean(KEY_GAME_HUB_USE_LAUNCHER_WALLPAPER, true),
@@ -1250,6 +1262,46 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubCoverFit = fit)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_GAME_HUB_COVER_FIT, fit).apply()
+    }
+
+    fun setGameHubArtStyle(context: Context, style: String) {
+        val normalized = when (style.uppercase()) {
+            "COVERS", "3DBOXES", "MIXIMAGES", "AUTO" -> style.uppercase()
+            else -> "AUTO"
+        }
+        _prefs.value = _prefs.value.copy(gameHubArtStyle = normalized)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_ART_STYLE, normalized).apply()
+    }
+
+    fun setGameHubScrapeBackcovers(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeBackcovers = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_BACKCOVERS, enabled).apply()
+    }
+
+    fun setGameHubScrape3dBoxes(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrape3dBoxes = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_3DBOXES, enabled).apply()
+    }
+
+    fun setGameHubScrapeTitlescreens(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeTitlescreens = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_TITLESCREENS, enabled).apply()
+    }
+
+    fun setGameHubScrapeMiximages(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeMiximages = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_MIXIMAGES, enabled).apply()
+    }
+
+    fun setGameHubScrapeManuals(context: Context, enabled: Boolean) {
+        _prefs.value = _prefs.value.copy(gameHubScrapeManuals = enabled)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SCRAPE_MANUALS, enabled).apply()
     }
 
     fun setGameHubShowPhysicalArt(context: Context, show: Boolean) {

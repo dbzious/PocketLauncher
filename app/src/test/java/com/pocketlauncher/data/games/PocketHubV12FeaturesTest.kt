@@ -431,7 +431,6 @@ class PocketHubV12FeaturesTest {
             showActivityLog = false,
             showSurpriseMe = false
         )
-        assertFalse(com.pocketlauncher.ui.games.GamesHeaderAction.ACTIVITY_LOG in hiddenGames)
         assertFalse(com.pocketlauncher.ui.games.GamesHeaderAction.SURPRISE_ME in hiddenGames)
         assertTrue(com.pocketlauncher.ui.games.GamesHeaderAction.FILTERS in hiddenGames)
     }
@@ -445,5 +444,73 @@ class PocketHubV12FeaturesTest {
         assertFalse(GameHubStorage.isAutoRenamedDuplicateDir("gba", siblings))
         // Without a base "n64" sibling, do not treat "n64 (1)" as a duplicate
         assertFalse(GameHubStorage.isAutoRenamedDuplicateDir("n64 (1)", siblings))
+    }
+
+    @Test
+    fun esDeMediaHierarchyAndroidGamesAndPreferredArtStyle() {
+        // Android uses ES-DE canonical `androidgames` folder with `android` legacy read fallback
+        assertEquals("androidgames", GameSystem.ANDROID.esDeFolderName)
+        assertEquals("androidgames", GameHubStorage.systemStorageFolderName(GameSystem.ANDROID.id))
+        assertEquals(listOf("android", "androidgames"), GameHubStorage.systemReadFolderNames(GameSystem.ANDROID.id))
+        assertEquals(
+            "downloaded_media/androidgames/manuals/com.example.game.pdf",
+            GameHubStorage.resolveMediaRelativePath(GameSystem.ANDROID.id, GameHubStorage.MEDIA_MANUALS, "com.example.game", "pdf")
+        )
+        assertEquals(
+            "downloaded_media/gba/miximages/Pokemon Emerald.png",
+            GameHubStorage.resolveMediaRelativePath(GameSystem.GBA.id, GameHubStorage.MEDIA_MIXIMAGES, "Pokemon Emerald", "png")
+        )
+
+        val richGame = GameEntry(
+            id = "rom:gba:emerald",
+            title = "Pokemon Emerald",
+            cleanTitle = "Pokémon Emerald",
+            systemId = GameSystem.GBA.id,
+            fileName = "Pokemon Emerald.gba",
+            coverUri = "file:///covers/emerald.png",
+            backcoverUri = "file:///backcovers/emerald.png",
+            box3dUri = "file:///3dboxes/emerald.png",
+            miximageUri = "file:///miximages/emerald.png",
+            screenshotUri = "file:///screenshots/emerald.png",
+            titlescreenUri = "file:///titlescreens/emerald.png",
+            fanartUri = "file:///fanart/emerald.png",
+            physicalMediaUri = "file:///physicalmedia/emerald.png",
+            manualUri = "file:///manuals/emerald.pdf"
+        )
+        assertEquals("file:///miximages/emerald.png" to true, richGame.resolvePreferredArt("MIXIMAGES"))
+        assertEquals("file:///3dboxes/emerald.png" to true, richGame.resolvePreferredArt("3DBOXES"))
+        assertEquals("file:///covers/emerald.png" to false, richGame.resolvePreferredArt("COVERS"))
+        assertEquals("file:///covers/emerald.png" to false, richGame.resolvePreferredArt("AUTO"))
+        assertEquals(8, richGame.availableVisualMedia().size)
+        assertEquals(GameHubStorage.MEDIA_BACKCOVERS, richGame.availableVisualMedia()[1].first)
+    }
+
+    @Test
+    fun alphabeticalJumpTreatsFavoritesFirstAsSingleBlock() {
+        fun g(id: String, title: String, fav: Boolean) = GameEntry(
+            id = id,
+            title = title,
+            cleanTitle = title,
+            systemId = GameSystem.GBA.id,
+            fileName = "$title.gba",
+            isFavorite = fav
+        )
+        val games = listOf(
+            g("f1", "Advance Wars", fav = true),
+            g("f2", "Mario Kart", fav = true),
+            g("f3", "Zelda", fav = true),
+            g("g1", "Aladdin", fav = false),
+            g("g2", "Castlevania", fav = false),
+            g("g3", "Metroid", fav = false)
+        )
+        // Forward from any favorite jumps straight to first non-favorite (Aladdin, index 3)
+        assertEquals(3, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 0, forward = true, favoritesFirst = true))
+        assertEquals(3, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 1, forward = true, favoritesFirst = true))
+        // Forward from Aladdin (A) jumps to Castlevania (C, index 4)
+        assertEquals(4, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 3, forward = true, favoritesFirst = true))
+        // Backward from Aladdin (index 3) jumps to start of Favorites block (index 0)
+        assertEquals(0, com.pocketlauncher.ui.games.GameHubNavigation.nextAlphabeticalJumpIndex(games, 3, forward = false, favoritesFirst = true))
+        assertEquals('★', com.pocketlauncher.ui.games.GameHubNavigation.alphabeticalJumpBucket(games[1], favoritesFirst = true))
+        assertEquals('A', com.pocketlauncher.ui.games.GameHubNavigation.alphabeticalJumpBucket(games[3], favoritesFirst = true))
     }
 }

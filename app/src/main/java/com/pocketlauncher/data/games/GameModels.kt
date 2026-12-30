@@ -11,6 +11,7 @@ data class GameEntry(
     val romUri: String? = null,
     val fileName: String,
     val coverUri: String? = null,
+    val backcoverUri: String? = null,
     val screenshotUri: String? = null,
     val marqueeUri: String? = null,
     val fanartUri: String? = null,
@@ -19,6 +20,7 @@ data class GameEntry(
     val box3dUri: String? = null,
     val miximageUri: String? = null,
     val videoUri: String? = null,
+    val manualUri: String? = null,
     val description: String? = null,
     val developer: String? = null,
     val publisher: String? = null,
@@ -53,6 +55,44 @@ data class GameEntry(
 
     val effectiveCoverUri: String?
         get() = coverUri ?: box3dUri ?: miximageUri ?: screenshotUri ?: titlescreenUri ?: fanartUri
+
+    /**
+     * Resolves the preferred card/hero artwork URI according to the user's selected artwork style
+     * (`AUTO`, `COVERS`, `3DBOXES`, `MIXIMAGES`), along with whether transparent `ContentScale.Fit`
+     * rendering is recommended (e.g. for Miximages and 3D Boxes).
+     */
+    fun resolvePreferredArt(artStyle: String): Pair<String?, Boolean> = when (artStyle.uppercase(Locale.ROOT)) {
+        "MIXIMAGES" -> {
+            val uri = miximageUri ?: coverUri ?: box3dUri ?: screenshotUri ?: titlescreenUri ?: fanartUri
+            uri to (miximageUri != null || (coverUri == null && box3dUri != null))
+        }
+        "3DBOXES" -> {
+            val uri = box3dUri ?: coverUri ?: miximageUri ?: screenshotUri ?: titlescreenUri ?: fanartUri
+            uri to (box3dUri != null || (coverUri == null && miximageUri != null))
+        }
+        "COVERS" -> {
+            val uri = coverUri ?: box3dUri ?: miximageUri ?: screenshotUri ?: titlescreenUri ?: fanartUri
+            uri to false
+        }
+        else -> {
+            val uri = effectiveCoverUri
+            uri to (coverUri == null && (box3dUri != null || miximageUri != null))
+        }
+    }
+
+    /**
+     * Ordered list of all available visual media assets for this game as `(mediaType, uri)`.
+     */
+    fun availableVisualMedia(): List<Pair<String, String>> = buildList {
+        coverUri?.takeIf { it.isNotBlank() }?.let { add(GameHubStorage.MEDIA_COVERS to it) }
+        backcoverUri?.takeIf { it.isNotBlank() }?.let { add(GameHubStorage.MEDIA_BACKCOVERS to it) }
+        box3dUri?.takeIf { it.isNotBlank() }?.let { add(GameHubStorage.MEDIA_3DBOXES to it) }
+        miximageUri?.takeIf { it.isNotBlank() }?.let { add(GameHubStorage.MEDIA_MIXIMAGES to it) }
+        screenshotUri?.takeIf { it.isNotBlank() }?.let { add(GameHubStorage.MEDIA_SCREENSHOTS to it) }
+        titlescreenUri?.takeIf { it.isNotBlank() }?.let { add(GameHubStorage.MEDIA_TITLESCREENS to it) }
+        fanartUri?.takeIf { it.isNotBlank() }?.let { add(GameHubStorage.MEDIA_FANART to it) }
+        physicalMediaUri?.takeIf { it.isNotBlank() }?.let { add(GameHubStorage.MEDIA_PHYSICAL to it) }
+    }
 
     val effectiveBackdropUri: String?
         get() = fanartUri ?: screenshotUri ?: titlescreenUri ?: miximageUri ?: coverUri ?: box3dUri
@@ -105,6 +145,7 @@ enum class GameHubViewMode {
 
 data class SystemMediaIndex(
     val covers: Map<String, String> = emptyMap(),
+    val backcovers: Map<String, String> = emptyMap(),
     val screenshots: Map<String, String> = emptyMap(),
     val marquees: Map<String, String> = emptyMap(),
     val fanart: Map<String, String> = emptyMap(),
@@ -112,10 +153,12 @@ data class SystemMediaIndex(
     val physicalMedia: Map<String, String> = emptyMap(),
     val boxes3d: Map<String, String> = emptyMap(),
     val miximages: Map<String, String> = emptyMap(),
-    val videos: Map<String, String> = emptyMap()
+    val videos: Map<String, String> = emptyMap(),
+    val manuals: Map<String, String> = emptyMap()
 ) {
     fun mergeWith(other: SystemMediaIndex): SystemMediaIndex = SystemMediaIndex(
         covers = covers + other.covers,
+        backcovers = backcovers + other.backcovers,
         screenshots = screenshots + other.screenshots,
         marquees = marquees + other.marquees,
         fanart = fanart + other.fanart,
@@ -123,7 +166,8 @@ data class SystemMediaIndex(
         physicalMedia = physicalMedia + other.physicalMedia,
         boxes3d = boxes3d + other.boxes3d,
         miximages = miximages + other.miximages,
-        videos = videos + other.videos
+        videos = videos + other.videos,
+        manuals = manuals + other.manuals
     )
 }
 

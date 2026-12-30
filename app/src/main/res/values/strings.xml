@@ -1187,4 +1187,25 @@
     <string name="scrape_review_field_players">Players</string>
     <string name="scrape_review_field_rating">Rating</string>
     <string name="scrape_review_field_description">Description</string>
+    <string name="pocket_hub_art_style_title">Preferred artwork style</string>
+    <string name="pocket_hub_art_style_auto">Auto</string>
+    <string name="pocket_hub_art_style_covers">2D Cover</string>
+    <string name="pocket_hub_art_style_3dboxes">3D Box</string>
+    <string name="pocket_hub_art_style_miximages">Miximage</string>
+    <string name="pocket_hub_scrape_opt_backcovers">Back covers</string>
+    <string name="pocket_hub_scrape_opt_backcovers_sub">2D back box art for details &amp; gallery</string>
+    <string name="pocket_hub_scrape_opt_3dboxes">3D boxes</string>
+    <string name="pocket_hub_scrape_opt_3dboxes_sub">3D angled box art renders</string>
+    <string name="pocket_hub_scrape_opt_miximages">Miximages</string>
+    <string name="pocket_hub_scrape_opt_miximages_sub">Composite screenshot, box &amp; logo art</string>
+    <string name="pocket_hub_scrape_opt_titlescreens">Title screens</string>
+    <string name="pocket_hub_scrape_opt_titlescreens_sub">In-game title screen captures</string>
+    <string name="pocket_hub_scrape_opt_manuals">Manuals (PDF)</string>
+    <string name="pocket_hub_scrape_opt_manuals_sub">Game manuals for the built-in PDF viewer</string>
+    <string name="manual_viewer_button">Manual</string>
+    <string name="manual_viewer_page_fmt">Page %1$d / %2$d</string>
+    <string name="manual_viewer_prev_next">Prev / Next page</string>
+    <string name="manual_viewer_pan_zoom">Pan / Zoom</string>
+    <string name="manual_viewer_open_failed">Could not open PDF manual</string>
+    <string name="pocket_hub_gallery_media_label">Media gallery</string>
 </resources>
