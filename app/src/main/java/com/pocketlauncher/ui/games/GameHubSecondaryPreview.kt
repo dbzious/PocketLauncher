@@ -298,8 +298,12 @@ internal fun GameHubSecondaryPreview(
                     GameHubCollection.All -> "all"
                     GameHubCollection.Favorites -> "favorites"
                     GameHubCollection.Recents -> "recents"
-                    is GameHubCollection.Custom -> null
-                    is GameHubCollection.Smart -> null
+                    is GameHubCollection.Custom -> com.pocketlauncher.util.TextNormalization
+                        .stripDiacritics(activeCol.collection.name)
+                        .lowercase(java.util.Locale.ROOT)
+                        .replace(Regex("""[^a-z0-9]+"""), "")
+                        .takeIf { it.isNotBlank() }
+                    is GameHubCollection.Smart -> smartCollectionThemeSlug(activeCol.smartCollection).takeIf { it.isNotBlank() }
                 }
                 val themeLogoUri = if (activeThemeKey != null) themeAssets.systemLogos[activeThemeKey] else null
                 val themeBgUri = if (prefs.gameHubThemeUseBackgrounds) themeAssets.resolveBackgroundUri(prefs.gameHubThemeBgVariant, activeThemeKey) else null

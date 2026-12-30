@@ -200,8 +200,9 @@ internal fun GameHubSystemSelector(
         GameHubCollection.All -> "all"
         GameHubCollection.Favorites -> "favorites"
         GameHubCollection.Recents -> "recents"
-        is GameHubCollection.Custom -> null
-        is GameHubCollection.Smart -> null
+        is GameHubCollection.Custom -> com.pocketlauncher.util.TextNormalization.stripDiacritics(col.collection.name)
+            .lowercase(java.util.Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), "").takeIf { it.isNotBlank() }
+        is GameHubCollection.Smart -> smartCollectionThemeSlug(col.smartCollection).takeIf { it.isNotBlank() }
     }
     val densityScale = when (prefs.gameHubDensity) {
         "COMPACT" -> 0.88f
@@ -325,9 +326,9 @@ internal fun GameHubSystemSelector(
             val pool = gamesForCollection(col, allGames)
             val featuredId = (col as? GameHubCollection.System)?.let { prefs.gameHubSystemFeaturedGames[it.system.id] }
             val featured = featuredId?.let { id -> pool.firstOrNull { it.id == id } }
-            val pick = featured?.takeIf { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() || !it.coverUri.isNullOrBlank() }
+            val pick = featured?.takeIf { !it.effectiveBackdropUri.isNullOrBlank() }
                 ?: pool.firstOrNull { !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() }
-                ?: pool.firstOrNull { !it.coverUri.isNullOrBlank() }
+                ?: pool.firstOrNull { !it.effectiveBackdropUri.isNullOrBlank() }
                 ?: pool.firstOrNull()
             col.key to pick
         }
@@ -466,31 +467,35 @@ internal fun GameHubSystemSelector(
             val surpriseFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SURPRISE_ME
             val searchFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SEARCH
             val settingsFocused = usingGamepad && focusedHeaderAction == SystemHeaderAction.SETTINGS
-            FilledTonalIconButton(
-                onClick = onOpenActivityLog,
-                shape = squircleShape,
-                modifier = Modifier
-                    .size(36.dp)
-                    .then(if (activityFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.BarChart,
-                    contentDescription = stringResource(R.string.activity_log_title),
-                    modifier = Modifier.size(19.dp)
-                )
+            if (prefs.gameHubShowActivityLog) {
+                FilledTonalIconButton(
+                    onClick = onOpenActivityLog,
+                    shape = squircleShape,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .then(if (activityFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BarChart,
+                        contentDescription = stringResource(R.string.activity_log_title),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
-            FilledTonalIconButton(
-                onClick = onOpenSurpriseMe,
-                shape = squircleShape,
-                modifier = Modifier
-                    .size(36.dp)
-                    .then(if (surpriseFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Casino,
-                    contentDescription = stringResource(R.string.surprise_me_title),
-                    modifier = Modifier.size(19.dp)
-                )
+            if (prefs.gameHubShowSurpriseMe) {
+                FilledTonalIconButton(
+                    onClick = onOpenSurpriseMe,
+                    shape = squircleShape,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .then(if (surpriseFocused) Modifier.border(2.dp, colors.primary, squircleShape) else Modifier)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Casino,
+                        contentDescription = stringResource(R.string.surprise_me_title),
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
             FilledTonalIconButton(
                 onClick = onOpenSearch,
@@ -1274,7 +1279,7 @@ private fun SystemSelectorCard(
     ) {
         Box(modifier = Modifier.fillMaxSize().then(com.pocketlauncher.ui.components.etchedGlass())) {
             // Theme background or representative game art backdrop
-            val artUri = themeBgUri ?: previewGame?.fanartUri ?: previewGame?.screenshotUri ?: previewGame?.coverUri
+            val artUri = themeBgUri ?: previewGame?.effectiveBackdropUri
             if (!artUri.isNullOrBlank()) {
                 val cardBlurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
                     backdropBlur,
@@ -1428,7 +1433,7 @@ private fun SystemSelectorListRow(
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val artUri = themeBgUri ?: previewGame?.fanartUri ?: previewGame?.screenshotUri ?: previewGame?.coverUri
+            val artUri = themeBgUri ?: previewGame?.effectiveBackdropUri
             if (!artUri.isNullOrBlank()) {
                 val rowBlurDp = com.pocketlauncher.data.LauncherSettings.blurFractionToRenderDp(
                     backdropBlur,
@@ -1583,6 +1588,14 @@ internal fun CollectionEmblem(
     if (collection is GameHubCollection.System) {
         SystemHardwareEmblem(
             system = collection.system,
+            isFocused = isFocused,
+            size = size
+        )
+        return
+    }
+    if (collection is GameHubCollection.Smart) {
+        SmartCollectionEmblem(
+            collection = collection.smartCollection,
             isFocused = isFocused,
             size = size
         )

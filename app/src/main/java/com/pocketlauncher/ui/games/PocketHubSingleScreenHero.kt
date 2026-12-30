@@ -94,11 +94,19 @@ import com.pocketlauncher.data.games.GameLibraryRepository
 import com.pocketlauncher.data.games.GameLibraryUtils
 import com.pocketlauncher.data.games.GameSystem
 import com.pocketlauncher.data.games.RetroAchievementsService
+import com.pocketlauncher.ui.components.drawerBottomBleed
+import com.pocketlauncher.ui.components.drawerOpenBottomBorder
 import com.pocketlauncher.ui.theme.LocalAnimationsEnabled
 import kotlinx.coroutines.delay
 
 internal fun clampHeroExtraDrag(rawOffsetPx: Float, maxExtraDragPx: Float): Float =
     rawOffsetPx.coerceIn(0f, maxExtraDragPx.coerceAtLeast(0f))
+
+internal fun computeHeroSheetHeightPx(
+    containerHeightPx: Float,
+    safeRestTopPx: Float,
+    headerChromeHeightPx: Float
+): Float = (containerHeightPx - safeRestTopPx).coerceAtLeast(headerChromeHeightPx)
 
 internal fun resolveHeroSheetShowcaseDetent(
     wasShowcase: Boolean,
@@ -302,14 +310,13 @@ internal fun PocketHubHeroSheetContainer(
 
         // Layer 2: Unified drawer-style rounded sheet — translated purely in GPU graphicsLayer (120fps, 0 recomposition)
         val sheetHeightDp = with(density) {
-            (containerHeightPx - safeRestTopPx + overdragLimitPx).coerceAtLeast(headerChromeHeightPx).toDp()
+            computeHeroSheetHeightPx(containerHeightPx, safeRestTopPx, headerChromeHeightPx).toDp()
         }
         val effectiveSheetColor = if (!isRounded && transparentSheetWhenFlat) Color.Transparent else sheetBgColor
         val sheetIsTranslucent = isRounded && transparentSheetWhenFlat
         Surface(
             shape = RoundedCornerShape(topStart = safeTopCorner, topEnd = safeTopCorner),
             color = effectiveSheetColor,
-            border = if (sheetIsTranslucent) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.34f)) else null,
             shadowElevation = if (isRounded && !sheetIsTranslucent) 12.dp else 0.dp,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -320,6 +327,15 @@ internal fun PocketHubHeroSheetContainer(
                     val maxY = (containerHeightPx - headerChromeHeightPx * 0.7f).coerceAtLeast(0f)
                     translationY = (safeRestTopPx + extra).coerceIn(0f, maxY)
                 }
+                .drawerBottomBleed(effectiveSheetColor)
+                .then(
+                    if (sheetIsTranslucent) {
+                        Modifier.drawerOpenBottomBorder(
+                            color = colors.outlineVariant.copy(alpha = 0.34f),
+                            cornerRadius = safeTopCorner
+                        )
+                    } else Modifier
+                )
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 val dragMod = if (isHeroActive && maxExtraDragPx > 1f) {
@@ -410,7 +426,6 @@ internal fun PocketHubHeroSheetContainer(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(bottom = with(density) { overdragLimitPx.toDp() })
                         .graphicsLayer {
                             val extra = clampHeroExtraDrag(extraDragAnim.value, maxExtraDragPx)
                             val frac = if (maxExtraDragPx > 1f) (extra / maxExtraDragPx).coerceIn(0f, 1f) else 0f
@@ -488,9 +503,7 @@ internal fun PocketHubSingleScreenSystemHero(
     val raSummaries by RetroAchievementsService.summariesByGameId.collectAsState()
 
     val artGames = remember(gamesInCollection, prefs.gameHubSystemFeaturedGames, collection.key) {
-        val withArt = gamesInCollection.filter {
-            !it.fanartUri.isNullOrBlank() || !it.screenshotUri.isNullOrBlank() || !it.coverUri.isNullOrBlank()
-        }
+        val withArt = gamesInCollection.filter { !it.effectiveBackdropUri.isNullOrBlank() }
         val featuredId = (collection as? GameHubCollection.System)?.system?.id?.let {
             prefs.gameHubSystemFeaturedGames[it]
         }
@@ -511,7 +524,7 @@ internal fun PocketHubSingleScreenSystemHero(
     }
 
     val activeGame = artGames.getOrNull(slideIdx)
-    val artUri = activeGame?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri }
+    val artUri = activeGame?.effectiveBackdropUri
     LaunchedEffect(isHeroActive, screenKey, artUri) {
         if (isHeroActive) {
             GameLibraryRepository.setSingleScreenHeroBackdrop(screenKey, active = true, artUri = artUri)
@@ -523,8 +536,12 @@ internal fun PocketHubSingleScreenSystemHero(
         GameHubCollection.All -> "all"
         GameHubCollection.Favorites -> "favorites"
         GameHubCollection.Recents -> "recents"
-        is GameHubCollection.Custom -> null
-        is GameHubCollection.Smart -> null
+        is GameHubCollection.Custom -> com.pocketlauncher.util.TextNormalization
+            .stripDiacritics(collection.collection.name)
+            .lowercase(java.util.Locale.ROOT)
+            .replace(Regex("""[^a-z0-9]+"""), "")
+            .takeIf { it.isNotBlank() }
+        is GameHubCollection.Smart -> smartCollectionThemeSlug(collection.smartCollection).takeIf { it.isNotBlank() }
     }
     val logoUri = remember(themeAssets, logoKey) {
         if (logoKey != null) themeAssets.systemLogos[logoKey] else null
@@ -633,12 +650,21 @@ internal fun PocketHubSingleScreenGameHero(
     val animEnabled = LocalAnimationsEnabled.current
     val motionScheme = MaterialTheme.motionScheme
 
-    val galleryItems = remember(game?.id, game?.videoUri, game?.fanartUri, game?.screenshotUri, game?.coverUri) {
+    val galleryItems = remember(
+        game?.id,
+        game?.videoUri,
+        game?.fanartUri,
+        game?.screenshotUri,
+        game?.titlescreenUri,
+        game?.miximageUri,
+        game?.coverUri,
+        game?.box3dUri
+    ) {
         buildList {
             game?.videoUri?.let { add(R.string.game_hub_gallery_video to it) }
             game?.fanartUri?.let { add(R.string.game_hub_gallery_fanart to it) }
-            game?.screenshotUri?.let { add(R.string.game_hub_gallery_screenshot to it) }
-            if (isEmpty()) game?.coverUri?.let { add(R.string.game_hub_gallery_cover to it) }
+            (game?.screenshotUri ?: game?.titlescreenUri)?.let { add(R.string.game_hub_gallery_screenshot to it) }
+            if (isEmpty()) game?.effectiveCoverUri?.let { add(R.string.game_hub_gallery_cover to it) }
         }
     }
     var galleryIndex by remember(game?.id) { mutableIntStateOf(0) }
@@ -648,9 +674,9 @@ internal fun PocketHubSingleScreenGameHero(
         activeGalleryItem.second
     } else null
     val bgUri = if (activeVideoUri != null) {
-        game?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri }
+        game?.effectiveBackdropUri
     } else {
-        activeGalleryItem?.second ?: game?.let { it.fanartUri ?: it.screenshotUri ?: it.coverUri }
+        activeGalleryItem?.second ?: game?.effectiveBackdropUri
     }
     LaunchedEffect(isHeroActive, screenKey, bgUri, activeVideoUri) {
         if (isHeroActive) {

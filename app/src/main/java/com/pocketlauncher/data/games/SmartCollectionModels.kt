@@ -40,7 +40,8 @@ data class SmartGameCollection(
     val id: String,
     val name: String,
     val rule: SmartCollectionRule,
-    val presetKey: String? = null
+    val presetKey: String? = null,
+    val iconKey: String? = null
 )
 
 enum class SmartCollectionPreset(
@@ -153,6 +154,7 @@ object SmartCollectionEvaluator {
                 put("id", sc.id)
                 put("name", sc.name)
                 sc.presetKey?.let { put("presetKey", it) }
+                sc.iconKey?.let { put("iconKey", it) }
                 put("rule", JSONObject().apply {
                     sc.rule.titleKeywords?.takeIf { it.isNotBlank() }?.let { put("titleKeywords", it) }
                     if (sc.rule.playingNow) put("playingNow", true)
@@ -209,7 +211,8 @@ object SmartCollectionEvaluator {
                             id = id,
                             name = name,
                             rule = rule,
-                            presetKey = o.optString("presetKey").takeIf { it.isNotBlank() }
+                            presetKey = o.optString("presetKey").takeIf { it.isNotBlank() },
+                            iconKey = o.optString("iconKey").takeIf { it.isNotBlank() }
                         )
                     )
                 }

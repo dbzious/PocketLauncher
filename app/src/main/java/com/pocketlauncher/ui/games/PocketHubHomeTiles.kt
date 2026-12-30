@@ -578,8 +578,12 @@ fun HomeGameSystemFolderTile(
         GameHubCollection.All -> "all"
         GameHubCollection.Favorites -> "favorites"
         GameHubCollection.Recents -> "recents"
-        is GameHubCollection.Custom -> null
-        is GameHubCollection.Smart -> null
+        is GameHubCollection.Custom -> com.pocketlauncher.util.TextNormalization
+            .stripDiacritics(collection.collection.name)
+            .lowercase(java.util.Locale.ROOT)
+            .replace(Regex("""[^a-z0-9]+"""), "")
+            .takeIf { it.isNotBlank() }
+        is GameHubCollection.Smart -> smartCollectionThemeSlug(collection.smartCollection).takeIf { it.isNotBlank() }
     }
     val themeLogoUri = if (themeKey != null) themeAssets.systemLogos[themeKey] else null
     val featuredId = (collection as? GameHubCollection.System)?.let { prefs.gameHubSystemFeaturedGames[it.system.id] }
@@ -651,6 +655,12 @@ fun HomeGameSystemFolderTile(
                             system = sys,
                             size = if (isCompact) 32.dp else 48.dp,
                             isFocused = true
+                        )
+                    } else if (collection is GameHubCollection.Smart) {
+                        SmartCollectionEmblem(
+                            collection = collection.smartCollection,
+                            isFocused = true,
+                            size = if (isCompact) 36.dp else 52.dp
                         )
                     } else {
                         Icon(

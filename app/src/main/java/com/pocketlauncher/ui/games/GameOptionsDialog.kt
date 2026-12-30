@@ -37,6 +37,8 @@ import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -114,7 +116,7 @@ private sealed class GameOptionItem(val key: String) {
     data object GameInfo : GameOptionItem("game_info")
     data object AddToHome : GameOptionItem("add_to_home")
     data object ToggleFavorite : GameOptionItem("favorite")
-    data object CycleBacklogStatus : GameOptionItem("backlog_status")
+    data object BacklogSelector : GameOptionItem("backlog_status")
     data object SetAsSystemImage : GameOptionItem("set_sys_img")
     data object Scrape : GameOptionItem("scrape")
     data object PickScrapeMatch : GameOptionItem("pick_scrape_match")
@@ -142,6 +144,9 @@ internal fun GameOptionsDialog(
     val isFeaturedForSystem = prefs.gameHubSystemFeaturedGames[game.systemId] == game.id
     val hasGameArt = !game.fanartUri.isNullOrBlank() || !game.screenshotUri.isNullOrBlank() || !game.coverUri.isNullOrBlank()
     val collections by GameLibraryRepository.customCollections.collectAsState()
+    LaunchedEffect(Unit) {
+        com.pocketlauncher.data.games.ActivityLogRepository.loadIfNeeded(context)
+    }
     val backlogMap by com.pocketlauncher.data.games.ActivityLogRepository.backlogStatusByGameId.collectAsState()
     val raSummaries by com.pocketlauncher.data.games.RetroAchievementsService.summariesByGameId.collectAsState()
     val effectiveBacklogStatus = remember(game, backlogMap, raSummaries) {
@@ -150,6 +155,26 @@ internal fun GameOptionsDialog(
             explicitStatus = backlogMap[game.id],
             raSummary = raSummaries[game.id]
         )
+    }
+    val selectableStatuses = remember {
+        listOf(
+            com.pocketlauncher.data.games.BacklogStatus.BACKLOG,
+            com.pocketlauncher.data.games.BacklogStatus.PLAYING,
+            com.pocketlauncher.data.games.BacklogStatus.COMPLETED,
+            com.pocketlauncher.data.games.BacklogStatus.DROPPED
+        )
+    }
+    var focusedStatusIdx by remember(game.id) {
+        mutableIntStateOf(selectableStatuses.indexOf(effectiveBacklogStatus).coerceAtLeast(0))
+    }
+
+    fun toggleBacklogStatus(status: com.pocketlauncher.data.games.BacklogStatus) {
+        val next = if (effectiveBacklogStatus == status) {
+            com.pocketlauncher.data.games.BacklogStatus.NONE
+        } else {
+            status
+        }
+        com.pocketlauncher.data.games.ActivityLogRepository.setBacklogStatus(context, game.id, next)
     }
     val installedEmulators = remember(game.systemId) {
         if (game.androidComponentName != null) emptyList()
@@ -169,7 +194,7 @@ internal fun GameOptionsDialog(
             add(GameOptionItem.GameInfo)
             add(GameOptionItem.AddToHome)
             add(GameOptionItem.ToggleFavorite)
-            add(GameOptionItem.CycleBacklogStatus)
+            add(GameOptionItem.BacklogSelector)
             if (hasGameArt && system != null) add(GameOptionItem.SetAsSystemImage)
             add(GameOptionItem.Scrape)
             add(GameOptionItem.PickScrapeMatch)
@@ -230,10 +255,8 @@ internal fun GameOptionsDialog(
                 onDismiss()
             }
             GameOptionItem.ToggleFavorite -> GameLibraryRepository.toggleFavorite(context, game.id)
-            GameOptionItem.CycleBacklogStatus -> {
-                val entries = com.pocketlauncher.data.games.BacklogStatus.entries
-                val next = entries[(entries.indexOf(effectiveBacklogStatus) + 1) % entries.size]
-                com.pocketlauncher.data.games.ActivityLogRepository.setBacklogStatus(context, game.id, next)
+            GameOptionItem.BacklogSelector -> {
+                toggleBacklogStatus(selectableStatuses[focusedStatusIdx.coerceIn(0, selectableStatuses.lastIndex)])
             }
             GameOptionItem.SetAsSystemImage -> {
                 val nextId = if (isFeaturedForSystem) null else game.id
@@ -283,6 +306,18 @@ internal fun GameOptionsDialog(
                 if (items.isNotEmpty() && focusedIdx < items.lastIndex) focusedIdx++
                 true
             }
+            GamepadAction.DPAD_LEFT -> {
+                if (items.getOrNull(safeFocus) == GameOptionItem.BacklogSelector) {
+                    focusedStatusIdx = (focusedStatusIdx - 1 + selectableStatuses.size) % selectableStatuses.size
+                }
+                true
+            }
+            GamepadAction.DPAD_RIGHT -> {
+                if (items.getOrNull(safeFocus) == GameOptionItem.BacklogSelector) {
+                    focusedStatusIdx = (focusedStatusIdx + 1) % selectableStatuses.size
+                }
+                true
+            }
             GamepadAction.ACTIVATE_PRIMARY -> {
                 items.getOrNull(safeFocus)?.let(::executeItem)
                 true
@@ -328,6 +363,18 @@ internal fun GameOptionsDialog(
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (native.action == KeyEvent.ACTION_DOWN && items.isNotEmpty() && focusedIdx < items.lastIndex) focusedIdx++
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (native.action == KeyEvent.ACTION_DOWN && items.getOrNull(safeFocus) == GameOptionItem.BacklogSelector) {
+                            focusedStatusIdx = (focusedStatusIdx - 1 + selectableStatuses.size) % selectableStatuses.size
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (native.action == KeyEvent.ACTION_DOWN && items.getOrNull(safeFocus) == GameOptionItem.BacklogSelector) {
+                            focusedStatusIdx = (focusedStatusIdx + 1) % selectableStatuses.size
+                        }
                         true
                     }
                     KeyEvent.KEYCODE_BUTTON_A,
@@ -435,15 +482,16 @@ internal fun GameOptionsDialog(
                                 focused = isFocused,
                                 onClick = { focusedIdx = idx; executeItem(item) }
                             )
-                            GameOptionItem.CycleBacklogStatus -> OptionActionRow(
-                                icon = Icons.Rounded.Bookmark,
-                                label = stringResource(
-                                    R.string.game_options_backlog_fmt,
-                                    stringResource(effectiveBacklogStatus.labelRes)
-                                ),
-                                accent = effectiveBacklogStatus != com.pocketlauncher.data.games.BacklogStatus.NONE,
+                            GameOptionItem.BacklogSelector -> BacklogStatusSelectorCard(
+                                statuses = selectableStatuses,
+                                activeStatus = effectiveBacklogStatus,
                                 focused = isFocused,
-                                onClick = { focusedIdx = idx; executeItem(item) }
+                                focusedStatusIndex = focusedStatusIdx,
+                                onSelectStatus = { statusIdx, status ->
+                                    focusedIdx = idx
+                                    focusedStatusIdx = statusIdx
+                                    toggleBacklogStatus(status)
+                                }
                             )
                             GameOptionItem.SetAsSystemImage -> OptionActionRow(
                                 icon = Icons.Rounded.Image,
@@ -842,6 +890,125 @@ private fun GameInfoPill(
 }
 
 @Composable
+private fun BacklogStatusSelectorCard(
+    statuses: List<com.pocketlauncher.data.games.BacklogStatus>,
+    activeStatus: com.pocketlauncher.data.games.BacklogStatus,
+    focused: Boolean,
+    focusedStatusIndex: Int,
+    onSelectStatus: (Int, com.pocketlauncher.data.games.BacklogStatus) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val cardShape = RoundedCornerShape(14.dp)
+    Surface(
+        shape = cardShape,
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(
+            width = if (focused) 1.5.dp else 1.dp,
+            color = if (focused) colors.primary.copy(alpha = 0.65f) else colors.outlineVariant.copy(alpha = 0.35f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bookmark,
+                        contentDescription = null,
+                        tint = if (activeStatus != com.pocketlauncher.data.games.BacklogStatus.NONE) colors.primary else colors.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.game_options_section_status),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = stringResource(activeStatus.labelRes),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (activeStatus != com.pocketlauncher.data.games.BacklogStatus.NONE) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.7f)
+                )
+            }
+            for (rowIndex in 0..1) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    for (colIndex in 0..1) {
+                        val sIdx = rowIndex * 2 + colIndex
+                        val status = statuses.getOrNull(sIdx) ?: continue
+                        val selected = status == activeStatus
+                        val pillFocused = focused && sIdx == focusedStatusIndex
+                        val (activeBg, activeFg, icon) = when (status) {
+                            com.pocketlauncher.data.games.BacklogStatus.BACKLOG ->
+                                Triple(colors.secondaryContainer, colors.onSecondaryContainer, Icons.Rounded.Bookmark)
+                            com.pocketlauncher.data.games.BacklogStatus.PLAYING ->
+                                Triple(colors.primaryContainer, colors.onPrimaryContainer, Icons.Rounded.PlayArrow)
+                            com.pocketlauncher.data.games.BacklogStatus.COMPLETED ->
+                                Triple(colors.tertiaryContainer, colors.onTertiaryContainer, Icons.Rounded.CheckCircle)
+                            com.pocketlauncher.data.games.BacklogStatus.DROPPED ->
+                                Triple(colors.errorContainer.copy(alpha = 0.85f), colors.onErrorContainer, Icons.Rounded.Close)
+                            com.pocketlauncher.data.games.BacklogStatus.NONE ->
+                                Triple(colors.surfaceContainerHighest, colors.onSurfaceVariant, Icons.Rounded.Bookmark)
+                        }
+                        val bg = if (selected) activeBg else colors.surfaceContainerHighest.copy(alpha = 0.58f)
+                        val fg = if (selected) activeFg else colors.onSurfaceVariant
+                        val pillShape = RoundedCornerShape(10.dp)
+                        Surface(
+                            shape = pillShape,
+                            color = bg,
+                            contentColor = fg,
+                            border = when {
+                                pillFocused -> BorderStroke(2.dp, colors.primary)
+                                selected -> BorderStroke(1.dp, fg.copy(alpha = 0.35f))
+                                else -> null
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(pillShape)
+                                .clickable { onSelectStatus(sIdx, status) }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = stringResource(status.labelRes),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected || pillFocused) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DialogSectionLabel(text: String) {
     Text(
         text = text,
@@ -900,6 +1067,7 @@ private fun OptionActionRow(
 
 private sealed class SystemContextOption(val key: String) {
     data object Open : SystemContextOption("open")
+    data object EditCollection : SystemContextOption("edit_collection")
     data object AddToHome : SystemContextOption("add_to_home")
     data object Scrape : SystemContextOption("scrape")
     data object Emulator : SystemContextOption("emulator")
@@ -915,6 +1083,7 @@ internal fun SystemContextMenuDialog(
     hasCustomOrder: Boolean,
     targetScreenKey: String = "primary",
     onOpen: () -> Unit,
+    onEditSmartCollection: ((com.pocketlauncher.data.games.SmartGameCollection) -> Unit)? = null,
     onHide: () -> Unit,
     onResetOrder: () -> Unit,
     onDismiss: () -> Unit
@@ -923,15 +1092,18 @@ internal fun SystemContextMenuDialog(
     val colors = MaterialTheme.colorScheme
     val prefs by LauncherSettings.prefs.collectAsState()
     val system = (collection as? GameHubCollection.System)?.system
+    val smartCollection = (collection as? GameHubCollection.Smart)?.smartCollection
+    val canEditSmart = smartCollection != null && onEditSmartCollection != null
     val canScrape = system != null
     val canPickEmulator = system != null && system != GameSystem.ANDROID
     val canHide = collection !is GameHubCollection.All
 
     var showEmulatorPicker by remember { mutableStateOf(false) }
 
-    val options = remember(collection.key, canScrape, canPickEmulator, canHide, hasCustomOrder) {
+    val options = remember(collection.key, canEditSmart, canScrape, canPickEmulator, canHide, hasCustomOrder) {
         buildList {
             add(SystemContextOption.Open)
+            if (canEditSmart) add(SystemContextOption.EditCollection)
             add(SystemContextOption.AddToHome)
             if (canScrape) add(SystemContextOption.Scrape)
             if (canPickEmulator) add(SystemContextOption.Emulator)
@@ -949,6 +1121,12 @@ internal fun SystemContextMenuDialog(
             SystemContextOption.Open -> {
                 onDismiss()
                 onOpen()
+            }
+            SystemContextOption.EditCollection -> {
+                onDismiss()
+                if (smartCollection != null) {
+                    onEditSmartCollection?.invoke(smartCollection)
+                }
             }
             SystemContextOption.AddToHome -> {
                 val label = when (collection) {
@@ -1130,6 +1308,12 @@ internal fun SystemContextMenuDialog(
                     ) {
                         if (system != null) {
                             GameSystemBadgeMini(system = system, size = 24.dp, highlighted = true)
+                        } else if (smartCollection != null) {
+                            SmartCollectionEmblem(
+                                collection = smartCollection,
+                                isFocused = true,
+                                size = 26.dp
+                            )
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.SportsEsports,
@@ -1169,6 +1353,12 @@ internal fun SystemContextMenuDialog(
                                 SystemContextOption.Open -> OptionActionRow(
                                     icon = Icons.Rounded.PlayArrow,
                                     label = stringResource(R.string.pocket_hub_system_open),
+                                    focused = isFocused,
+                                    onClick = { focusedIdx = idx; execute(opt) }
+                                )
+                                SystemContextOption.EditCollection -> OptionActionRow(
+                                    icon = Icons.Rounded.Edit,
+                                    label = stringResource(R.string.smart_col_edit_title),
                                     focused = isFocused,
                                     onClick = { focusedIdx = idx; execute(opt) }
                                 )

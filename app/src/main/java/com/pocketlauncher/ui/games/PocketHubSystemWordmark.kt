@@ -89,6 +89,48 @@ private fun systemVisualIdentity(system: GameSystem): SystemVisualIdentity = whe
     GameSystem.WINDOWS -> SystemVisualIdentity("PC", "WINDOWS", null, Color(0xFF0288D1), Color(0xFF4FC3F7))
     GameSystem.ARCADE -> SystemVisualIdentity("COIN-OP", "ARCADE", null, Color(0xFFFFA726), Color(0xFFEC407A))
     GameSystem.ANDROID -> SystemVisualIdentity("MOBILE", "ANDROID", null, Color(0xFF43A047), Color(0xFF69F0AE))
+    GameSystem.GENESIS -> SystemVisualIdentity("SEGA", "SEGA", "GENESIS", Color(0xFF0288D1), Color(0xFF26C6DA))
+    GameSystem.SEGA32X -> SystemVisualIdentity("SEGA", "SEGA", "32X", Color(0xFFE53935), Color(0xFF42A5F5))
+    GameSystem.NGPC -> SystemVisualIdentity("SNK", "NEOGEO", "POCKET COLOR", Color(0xFF00897B), Color(0xFF26C6DA))
+    GameSystem.NEOGEOCD -> SystemVisualIdentity("SNK", "NEOGEO", "CD", Color(0xFFFFB300), Color(0xFFFF7043))
+    GameSystem.WONDERSWANCOLOR -> SystemVisualIdentity("BANDAI", "WONDER", "SWAN COLOR", Color(0xFF3949AB), Color(0xFF42A5F5))
+    GameSystem.FAMICOM -> SystemVisualIdentity("NINTENDO", "FAMI", "COM", Color(0xFFC62828), Color(0xFFFFCA28), joinAccentWithoutSpace = true)
+    GameSystem.FDS -> SystemVisualIdentity("NINTENDO", "DISK", "SYSTEM", Color(0xFFFFB300), Color(0xFFE53935))
+    GameSystem.SFC -> SystemVisualIdentity("NINTENDO", "SUPER", "FAMICOM", Color(0xFF43A047), Color(0xFFEF5350))
+    GameSystem.VIRTUALBOY -> SystemVisualIdentity("NINTENDO", "VIRTUAL", "BOY", Color(0xFFD50000), Color(0xFFFF5252))
+    GameSystem.PS3 -> SystemVisualIdentity("SONY", "PLAYSTATION", "3", Color(0xFF283593), Color(0xFF64B5F6))
+    GameSystem.XBOX -> SystemVisualIdentity("MICROSOFT", "XBOX", null, Color(0xFF2E7D32), Color(0xFF76FF03))
+    GameSystem.XBOX360 -> SystemVisualIdentity("MICROSOFT", "XBOX", "360", Color(0xFF43A047), Color(0xFFB2FF59))
+    GameSystem.THREEDO -> SystemVisualIdentity("3DO", "3DO", null, Color(0xFFEF6C00), Color(0xFF42A5F5))
+    GameSystem.ATARI5200 -> SystemVisualIdentity("ATARI", "ATARI", "5200", Color(0xFFC62828), Color(0xFFFF8A65))
+    GameSystem.ATARI7800 -> SystemVisualIdentity("ATARI", "ATARI", "7800", Color(0xFFD84315), Color(0xFFFFAB40))
+    GameSystem.ATARIJAGUAR -> SystemVisualIdentity("ATARI", "ATARI", "JAGUAR", Color(0xFFB71C1C), Color(0xFFFF5252))
+    GameSystem.ATARILYNX -> SystemVisualIdentity("ATARI", "ATARI", "LYNX", Color(0xFFE65100), Color(0xFFFFCA28))
+    GameSystem.TG16 -> SystemVisualIdentity("NEC", "TURBO", "GRAFX-16", Color(0xFFE65100), Color(0xFFFFB74D), joinAccentWithoutSpace = true)
+    GameSystem.PCENGINECD -> SystemVisualIdentity("NEC", "PC ENGINE", "CD", Color(0xFFE65100), Color(0xFFFF8A65))
+    GameSystem.TG_CD -> SystemVisualIdentity("NEC", "TURBO", "GRAFX-CD", Color(0xFFE65100), Color(0xFFFF8A65), joinAccentWithoutSpace = true)
+    GameSystem.FBNEO -> SystemVisualIdentity("ARCADE", "FINALBURN", "NEO", Color(0xFFFF7043), Color(0xFFFFCA28))
+    GameSystem.MAME -> SystemVisualIdentity("ARCADE", "MAME", null, Color(0xFF1E88E5), Color(0xFF29B6F6))
+    GameSystem.DOS -> SystemVisualIdentity("PC", "MS-DOS", null, Color(0xFF0288D1), Color(0xFF4DD0E1))
+    else -> defaultSystemVisualIdentity(system)
+}
+
+private fun defaultSystemVisualIdentity(system: GameSystem): SystemVisualIdentity {
+    val (eyebrow, start, end) = when (system.family) {
+        com.pocketlauncher.data.games.ConsoleFamily.NINTENDO -> Triple("NINTENDO", Color(0xFFE53935), Color(0xFFFF7043))
+        com.pocketlauncher.data.games.ConsoleFamily.SONY -> Triple("SONY", Color(0xFF1E88E5), Color(0xFF40C4FF))
+        com.pocketlauncher.data.games.ConsoleFamily.SEGA -> Triple("SEGA", Color(0xFF0288D1), Color(0xFF26C6DA))
+        com.pocketlauncher.data.games.ConsoleFamily.MICROSOFT -> Triple("MICROSOFT", Color(0xFF2E7D32), Color(0xFF69F0AE))
+        com.pocketlauncher.data.games.ConsoleFamily.ATARI -> Triple("ATARI", Color(0xFFC62828), Color(0xFFFF8A65))
+        com.pocketlauncher.data.games.ConsoleFamily.NEC -> Triple("NEC", Color(0xFFE65100), Color(0xFFFFB74D))
+        com.pocketlauncher.data.games.ConsoleFamily.SNK -> Triple("SNK", Color(0xFFFFB300), Color(0xFF4DB6AC))
+        com.pocketlauncher.data.games.ConsoleFamily.OTHER -> Triple("RETRO", Color(0xFF5C6BC0), Color(0xFF26A69A))
+    }
+    val upper = system.displayName.uppercase(java.util.Locale.ROOT)
+    val parts = upper.split(' ').filter { it.isNotBlank() }
+    val primary = if (parts.size >= 2) parts.dropLast(1).joinToString(" ") else upper
+    val accent = if (parts.size >= 2) parts.last() else null
+    return SystemVisualIdentity(eyebrow, primary, accent, start, end)
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -284,6 +326,96 @@ internal fun PocketHubSystemHeroWordmark(
                                 letterSpacing = 0.5.sp,
                                 shadow = textShadow
                             ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    } else if (collection is GameHubCollection.Smart) {
+        val visual = remember(collection.smartCollection) {
+            resolveSmartCollectionVisual(collection.smartCollection)
+        }
+        val glassShape = RoundedCornerShape(26.dp)
+        val glassBg = if (onDarkBackdrop) {
+            Color(0xFF14161D).copy(alpha = 0.68f)
+        } else {
+            colors.surfaceContainerHigh.copy(alpha = 0.72f)
+        }
+        val glassBorder = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    visual.accentStart.copy(alpha = 0.45f),
+                    Color.White.copy(alpha = if (onDarkBackdrop) 0.16f else 0.10f),
+                    visual.accentEnd.copy(alpha = 0.45f)
+                )
+            )
+        )
+        Surface(
+            shape = glassShape,
+            color = glassBg,
+            border = glassBorder,
+            modifier = modifier
+                .width(332.dp)
+                .height(164.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)
+                ) {
+                    SmartCollectionEmblem(
+                        collection = collection.smartCollection,
+                        isFocused = true,
+                        size = 62.dp
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.horizontalGradient(listOf(visual.accentStart, visual.accentEnd)))
+                            )
+                            Text(
+                                text = visual.eyebrow,
+                                fontFamily = fredoka,
+                                fontSize = 10.sp,
+                                letterSpacing = 2.4.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textColor.copy(alpha = 0.82f),
+                                maxLines = 1
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(14.dp)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.horizontalGradient(listOf(visual.accentEnd, visual.accentStart)))
+                            )
+                        }
+                        Text(
+                            text = collection.label(),
+                            fontFamily = fredoka,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = 21.sp,
+                                lineHeight = 25.sp,
+                                letterSpacing = 0.6.sp,
+                                shadow = textShadow
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            color = textColor,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
