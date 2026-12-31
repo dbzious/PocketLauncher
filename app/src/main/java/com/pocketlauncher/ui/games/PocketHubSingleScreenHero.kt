@@ -102,6 +102,13 @@ import com.pocketlauncher.ui.components.drawerOpenBottomBorder
 import com.pocketlauncher.ui.theme.LocalAnimationsEnabled
 import kotlinx.coroutines.delay
 
+internal data class HeroSheetMetrics(
+    val heroVisibleProgress: Float,
+    val fullBodyHeightDp: Dp
+)
+
+internal val LocalHeroSheetMetrics = androidx.compose.runtime.compositionLocalOf<HeroSheetMetrics?> { null }
+
 internal fun clampHeroExtraDrag(rawOffsetPx: Float, maxExtraDragPx: Float): Float =
     rawOffsetPx.coerceIn(0f, maxExtraDragPx.coerceAtLeast(0f))
 
@@ -193,16 +200,23 @@ internal fun PocketHubHeroSheetContainer(
     ) {
         val containerHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
         val defaultHeroHeightDp = (maxHeight * defaultHeroHeightFraction).coerceIn(minHeroHeight, maxHeroHeight)
-        val targetRestTopPx = if (isHeroActive) with(density) { defaultHeroHeightDp.toPx() } else 0f
+        val defaultHeroHeightPx = with(density) { defaultHeroHeightDp.toPx() }
+        val targetRestTopPx = if (isHeroActive) defaultHeroHeightPx else 0f
 
-        val animatedRestTopPx by animateFloatAsState(
-            targetValue = targetRestTopPx,
+        val heroVisibleProgress by animateFloatAsState(
+            targetValue = if (isHeroActive) 1f else 0f,
             animationSpec = if (animationsEnabled) {
-                motionScheme.defaultSpatialSpec()
+                androidx.compose.animation.core.tween(
+                    durationMillis = 220,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
             } else snap(),
-            label = "heroSheetRestTopPx"
+            label = "heroSheetVisibleProgress"
         )
-        val safeRestTopPx = animatedRestTopPx.coerceAtLeast(0f)
+        val safeRestTopPx = (defaultHeroHeightPx * heroVisibleProgress).coerceAtLeast(0f)
+        val animatedNotchHeightPx = with(density) { (16.dp * heroVisibleProgress).toPx() }
+        val baseHeaderHeightPx = (headerChromeHeightPx - animatedNotchHeightPx).coerceAtLeast(with(density) { 44.dp.toPx() })
+        val fullBodyHeightDp = with(density) { (containerHeightPx - baseHeaderHeightPx).coerceAtLeast(1f).toDp() }
 
         val bottomInsetPx = with(density) { bottomInset.toPx() }
         val maxExtraDragPx = if (isHeroActive) {
@@ -401,21 +415,23 @@ internal fun PocketHubHeroSheetContainer(
                             else Modifier
                         )
                 ) {
-                    if (isHeroActive) {
+                    if (heroVisibleProgress > 0.001f) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(16.dp * heroVisibleProgress)
+                                .graphicsLayer { alpha = heroVisibleProgress }
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {
-                                    animateToShowcase(!isArtShowcase)
-                                }
-                                .padding(top = 10.dp, bottom = 2.dp),
-                            contentAlignment = Alignment.Center
+                                    if (isHeroActive) animateToShowcase(!isArtShowcase)
+                                },
+                            contentAlignment = Alignment.BottomCenter
                         ) {
                             Box(
                                 modifier = Modifier
+                                    .padding(bottom = 2.dp)
                                     .width(notchWidth.coerceAtLeast(24.dp))
                                     .height(4.dp)
                                     .clip(CircleShape)
@@ -426,17 +442,24 @@ internal fun PocketHubHeroSheetContainer(
                     headerContent()
                 }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val extra = clampHeroExtraDrag(extraDragAnim.value, maxExtraDragPx)
-                            val frac = if (maxExtraDragPx > 1f) (extra / maxExtraDragPx).coerceIn(0f, 1f) else 0f
-                            alpha = (1f - frac * 1.25f).coerceIn(0f, 1f)
-                        }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalHeroSheetMetrics provides HeroSheetMetrics(
+                        heroVisibleProgress = heroVisibleProgress,
+                        fullBodyHeightDp = fullBodyHeightDp
+                    )
                 ) {
-                    bodyContent()
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val extra = clampHeroExtraDrag(extraDragAnim.value, maxExtraDragPx)
+                                val frac = if (maxExtraDragPx > 1f) (extra / maxExtraDragPx).coerceIn(0f, 1f) else 0f
+                                alpha = (1f - frac * 1.25f).coerceIn(0f, 1f)
+                            }
+                    ) {
+                        bodyContent()
+                    }
                 }
             }
         }
@@ -817,7 +840,27 @@ internal fun PocketHubSingleScreenGameHero(
                 }
             }
 
-            // Centered key metadata strip along bottom
+            // Centered key metadata strip along bottom (Year · Genre · ★ /5 · Playtime · RA · Emulator)
+            val heroContext = androidx.compose.ui.platform.LocalContext.current
+            val heroInstalledEmulators = remember(game.systemId, game.androidComponentName) {
+                if (game.androidComponentName != null) emptyList()
+                else com.pocketlauncher.data.games.EmulatorCatalog.getInstalledEmulatorsForSystem(heroContext, game.systemId)
+            }
+            val heroEmulatorBadge = remember(
+                game.id,
+                game.customEmulatorPackage,
+                prefs.gameHubSystemEmulators,
+                prefs.gameHubRetroArchCores,
+                heroInstalledEmulators
+            ) {
+                com.pocketlauncher.data.games.EmulatorCatalog.resolveEmulatorBadge(
+                    context = heroContext,
+                    game = game,
+                    prefs = prefs,
+                    installedForSystem = heroInstalledEmulators
+                )
+            }
+            val heroEmulatorIcon = rememberPackageIconBitmap(heroEmulatorBadge?.packageName)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -825,9 +868,8 @@ internal fun PocketHubSingleScreenGameHero(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
             ) {
-                val meta = remember(system, game.releaseYear, game.genre) {
+                val meta = remember(game.releaseYear, game.genre) {
                     listOfNotNull(
-                        system?.shortCode,
                         game.releaseYear?.takeIf { it.isNotBlank() },
                         game.genre?.takeIf { it.isNotBlank() }?.substringBefore(",")?.trim()
                     ).joinToString(" · ")
@@ -842,12 +884,13 @@ internal fun PocketHubSingleScreenGameHero(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                 }
-                game.rating?.takeIf { it > 0f }?.let { r ->
-                    val scaled = if (r <= 1f) r * 10f else r
-                    HeroStatChip(
-                        icon = Icons.Rounded.Star,
-                        text = String.format(java.util.Locale.US, "%.1f", scaled)
-                    )
+                game.rating?.let { r ->
+                    GameLibraryUtils.normalizeRating(r)?.takeIf { it > 0f }?.let { norm ->
+                        HeroStatChip(
+                            icon = Icons.Rounded.Star,
+                            text = String.format(java.util.Locale.US, "%.1f", norm * 5f)
+                        )
+                    }
                 }
                 if (game.playTimeSeconds > 0L) {
                     HeroStatChip(
@@ -869,6 +912,14 @@ internal fun PocketHubSingleScreenGameHero(
                         accent = true
                     )
                 }
+                heroEmulatorBadge?.let { badge ->
+                    HeroStatChip(
+                        icon = Icons.Rounded.SportsEsports,
+                        iconBitmap = heroEmulatorIcon,
+                        text = badge.label,
+                        accent = false
+                    )
+                }
             }
         }
     }
@@ -878,7 +929,8 @@ internal fun PocketHubSingleScreenGameHero(
 private fun HeroStatChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     text: String,
-    accent: Boolean = false
+    accent: Boolean = false,
+    iconBitmap: androidx.compose.ui.graphics.ImageBitmap? = null
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -892,21 +944,38 @@ private fun HeroStatChip(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (accent) colors.primary else Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(12.dp)
+            modifier = Modifier.padding(
+                start = if (iconBitmap != null) 5.dp else 8.dp,
+                end = 8.dp,
+                top = 3.dp,
+                bottom = 3.dp
             )
+        ) {
+            if (iconBitmap != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = iconBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clip(CircleShape)
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (accent) colors.primary else Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(12.dp)
+                )
+            }
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
