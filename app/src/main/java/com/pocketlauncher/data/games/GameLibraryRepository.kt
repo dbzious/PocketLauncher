@@ -241,86 +241,47 @@ object GameLibraryRepository {
     private val _maintenanceProgress = MutableStateFlow<HubMaintenanceProgress?>(null)
     val maintenanceProgress: StateFlow<HubMaintenanceProgress?> = _maintenanceProgress.asStateFlow()
 
-    /**
-     * Rescans ROMs first so the live library is up to date, then removes any media/metadata files
-     * whose ROM no longer exists on disk. Returns the number of cleaned files/entries.
-     */
-    suspend fun cleanOrphanedData(context: Context): Int {
-        val appContext = context.applicationContext
-        val localizedContext = LauncherSettings.localizedContext(appContext)
-        _maintenanceProgress.value = HubMaintenanceProgress(
-            active = true,
-            taskKey = "clean_orphans",
-            processed = 0,
-            total = 0,
-            detail = localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_clean_orphans_stage_rescan)
+    suspend fun scanOrphanedData(context: Context): GameHubStorage.OrphanCleanupPlan =
+        GameLibraryMaintenance.scanOrphanedData(
+            context = context,
+            rescanLibrary = { rescan(it) },
+            currentGames = { _state.value.games },
+            onProgress = { _maintenanceProgress.value = it }
         )
-        return try {
-            rescan(appContext)
-            withContext(Dispatchers.IO) {
-                val prefs = LauncherSettings.prefs.value
-                val validKeysBySystem = mutableMapOf<String, MutableSet<String>>()
-                _state.value.games.forEach { game ->
-                    val base = GameLibraryUtils.mediaBaseName(game.systemId, game.fileName)
-                    val rawKey = base.lowercase(Locale.ROOT)
-                    val sanitizedKey = GameHubStorage.sanitizeFileName(base).lowercase(Locale.ROOT)
-                    val set = validKeysBySystem.getOrPut(game.systemId) { mutableSetOf() }
-                    set += rawKey
-                    set += sanitizedKey
-                }
-                val cleaned = GameHubStorage.cleanOrphanedMedia(
-                    context = appContext,
-                    customTreeUri = prefs.gameHubDataTreeUri,
-                    validBaseKeysBySystem = validKeysBySystem,
-                    onProgress = { processed, total, name ->
-                        _maintenanceProgress.value = HubMaintenanceProgress(
-                            active = true,
-                            taskKey = "clean_orphans",
-                            processed = processed,
-                            total = total,
-                            detail = name
-                        )
-                    }
-                )
-                if (cleaned > 0) {
-                    com.pocketlauncher.ui.games.GameArtCache.clear()
-                }
-                cleaned
-            }
-        } finally {
-            _maintenanceProgress.value = null
-        }
+
+    suspend fun executeOrphanedDataCleanup(
+        context: Context,
+        plan: GameHubStorage.OrphanCleanupPlan,
+        backupToDeletedFolder: Boolean
+    ): GameHubStorage.OrphanCleanupResult =
+        GameLibraryMaintenance.executeOrphanedDataCleanup(
+            context = context,
+            plan = plan,
+            backupToDeletedFolder = backupToDeletedFolder,
+            onProgress = { _maintenanceProgress.value = it }
+        )
+
+    suspend fun cleanOrphanedData(context: Context): Int {
+        val plan = scanOrphanedData(context)
+        if (plan.isEmpty) return 0
+        return executeOrphanedDataCleanup(context, plan, backupToDeletedFolder = false).totalCleaned
     }
 
-    /**
-     * Deletes all downloaded video previews and clears videoUri from all cached/in-memory games.
-     */
-    suspend fun deleteAllDownloadedVideos(context: Context): Int {
-        val appContext = context.applicationContext
-        val localizedContext = LauncherSettings.localizedContext(appContext)
-        _maintenanceProgress.value = HubMaintenanceProgress(
-            active = true,
-            taskKey = "delete_videos",
-            processed = 0,
-            total = 0,
-            detail = localizedContext.getString(com.pocketlauncher.R.string.pocket_hub_delete_videos_stage_scan)
+    suspend fun scanDownloadedVideos(context: Context): GameHubStorage.VideoCleanupPlan =
+        GameLibraryMaintenance.scanDownloadedVideos(
+            context = context,
+            onProgress = { _maintenanceProgress.value = it }
         )
-        return try {
-            withContext(Dispatchers.IO) {
-                val prefs = LauncherSettings.prefs.value
-                val deleted = GameHubStorage.deleteAllVideos(
-                    context = appContext,
-                    customTreeUri = prefs.gameHubDataTreeUri,
-                    onProgress = { processed, total, name ->
-                        _maintenanceProgress.value = HubMaintenanceProgress(
-                            active = true,
-                            taskKey = "delete_videos",
-                            processed = processed,
-                            total = total,
-                            detail = name
-                        )
-                    }
-                )
+
+    suspend fun executeDeleteDownloadedVideos(
+        context: Context,
+        plan: GameHubStorage.VideoCleanupPlan
+    ): Int =
+        GameLibraryMaintenance.executeDeleteVideos(
+            context = context,
+            plan = plan,
+            onProgress = { _maintenanceProgress.value = it },
+            onVideosCleared = { appContext ->
                 val updatedGames = _state.value.games.map { g ->
                     if (g.videoUri != null) g.copy(videoUri = null) else g
                 }
@@ -329,12 +290,24 @@ object GameLibraryRepository {
                 _activeSessionGame.update { it?.copy(videoUri = null) }
                 _companionVideoUri.value = null
                 saveCache(appContext, updatedGames, _state.value.lastScanMs)
-                deleted
             }
-        } finally {
-            _maintenanceProgress.value = null
-        }
-    }
+        )
+
+    suspend fun deleteAllDownloadedVideos(context: Context): Int =
+        GameLibraryMaintenance.deleteAllDownloadedVideos(
+            context = context,
+            onProgress = { _maintenanceProgress.value = it },
+            onVideosCleared = { appContext ->
+                val updatedGames = _state.value.games.map { g ->
+                    if (g.videoUri != null) g.copy(videoUri = null) else g
+                }
+                _state.update { it.copy(games = updatedGames) }
+                _selectedGame.update { it?.copy(videoUri = null) }
+                _activeSessionGame.update { it?.copy(videoUri = null) }
+                _companionVideoUri.value = null
+                saveCache(appContext, updatedGames, _state.value.lastScanMs)
+            }
+        )
 
     private val _activeHostScreen = MutableStateFlow<String?>(null)
     val activeHostScreen: StateFlow<String?> = _activeHostScreen.asStateFlow()
@@ -1356,9 +1329,16 @@ object GameLibraryRepository {
         return root
     }
 
-    fun importBackupPayload(context: Context, payload: JSONObject?) {
-        if (payload == null) return
+    fun importBackupPayload(
+        context: Context,
+        payload: JSONObject?,
+        clearStaleLibraryIfUnconfigured: Boolean = false
+    ) {
         val appContext = context.applicationContext
+        if (clearStaleLibraryIfUnconfigured) {
+            clearLocalCaches(appContext)
+        }
+        if (payload == null) return
         payload.optJSONArray("collections")?.let { colsArr ->
             val parsed = parseCollectionsJson(colsArr.toString())
             _customCollections.value = parsed

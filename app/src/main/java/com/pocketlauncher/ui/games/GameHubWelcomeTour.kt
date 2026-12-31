@@ -370,7 +370,7 @@ internal fun GameHubWelcomeTour(
                         )
                         TourFolderCard(
                             label = stringResource(R.string.settings_game_hub_roms_folder),
-                            path = prefs.gameHubRomsTreeUri?.let { GameHubStorage.formatDisplayPath("", it) }
+                            path = prefs.gameHubRomsTreeUri?.let { GameHubStorage.formatDisplayPath("", it, context) }
                                 ?: stringResource(R.string.settings_game_hub_roms_folder_sub),
                             actionLabel = stringResource(R.string.settings_game_hub_choose),
                             actionKeyBadge = if (!isPhone) stringResource(R.string.gamepad_btn_y) else null,
@@ -385,7 +385,7 @@ internal fun GameHubWelcomeTour(
                         )
                         val defaultPath = remember { GameHubStorage.defaultDisplayPath(context) }
                         val currentDataPath = remember(prefs.gameHubDataTreeUri, defaultPath) {
-                            GameHubStorage.formatDisplayPath(defaultPath, prefs.gameHubDataTreeUri)
+                            GameHubStorage.formatDisplayPath(defaultPath, prefs.gameHubDataTreeUri, context)
                         }
                         val hasRestore = prefs.gameHubDataTreeUri != null
                         TourFolderCard(
@@ -401,7 +401,7 @@ internal fun GameHubWelcomeTour(
                         )
                         TourFolderCard(
                             label = stringResource(R.string.settings_game_hub_media_folder),
-                            path = prefs.gameHubMediaTreeUri?.let { GameHubStorage.formatDisplayPath("", it) }
+                            path = prefs.gameHubMediaTreeUri?.let { GameHubStorage.formatDisplayPath("", it, context) }
                                 ?: stringResource(R.string.settings_game_hub_media_folder_sub),
                             actionLabel = stringResource(R.string.settings_game_hub_choose),
                             actionKeyBadge = if (!isPhone) stringResource(R.string.gamepad_btn_r1) else null,

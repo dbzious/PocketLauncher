@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,10 +45,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -639,4 +644,394 @@ private fun ReviewMetadataRow(
             }
         }
     }
+}
+
+@Composable
+internal fun SingleScrapeOverlaysHost(
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pendingReview by com.pocketlauncher.data.games.GameScraper.pendingReview.collectAsState()
+    val pendingChoices by com.pocketlauncher.data.games.GameScraper.pendingChoices.collectAsState()
+    val pendingRetry by com.pocketlauncher.data.games.GameScraper.pendingRetry.collectAsState()
+
+    pendingReview?.let { review ->
+        SingleScrapeReviewDialog(
+            review = review,
+            bottomInset = bottomInset,
+            onConfirm = { keptMedia, keptMeta ->
+                com.pocketlauncher.data.games.GameScraper.commitPendingReview(context, keptMedia, keptMeta)
+            },
+            onCancelAll = {
+                com.pocketlauncher.data.games.GameScraper.cancelPendingReview()
+            }
+        )
+    }
+
+    pendingChoices?.let { choices ->
+        SingleScrapeChoicesDialog(
+            choices = choices,
+            onPick = { candidate ->
+                com.pocketlauncher.data.games.GameScraper.selectPendingChoice(context, candidate)
+            },
+            onEditQuery = {
+                com.pocketlauncher.data.games.GameScraper.editQueryFromPendingChoices()
+            },
+            onDismiss = {
+                com.pocketlauncher.data.games.GameScraper.dismissPendingChoices()
+            }
+        )
+    }
+
+    pendingRetry?.let { retry ->
+        SingleScrapeRetryDialog(
+            retry = retry,
+            onDismiss = { com.pocketlauncher.data.games.GameScraper.dismissPendingRetry() },
+            onRetry = { editedQuery ->
+                com.pocketlauncher.data.games.GameScraper.launchSingleGameScrape(
+                    context = context,
+                    game = retry.game,
+                    providerOverride = retry.providerOverride,
+                    customQuery = editedQuery
+                )
+            }
+        )
+    }
+}
+
+@Composable
+internal fun SingleScrapeChoicesDialog(
+    choices: com.pocketlauncher.data.games.PendingSingleScrapeChoices,
+    onPick: (com.pocketlauncher.data.games.ScrapeMatchCandidate) -> Unit,
+    onEditQuery: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var focusedIndex by remember(choices.query, choices.candidates.size) { mutableIntStateOf(0) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    androidx.compose.runtime.LaunchedEffect(focusedIndex) {
+        if (focusedIndex in choices.candidates.indices) {
+            runCatching { listState.animateScrollToItem(focusedIndex) }
+        }
+    }
+
+    RegisterHubModalGamepad(
+        hints = remember {
+            listOf(
+                GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
+                GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
+                GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
+            )
+        }
+    ) { action ->
+        when (action) {
+            GamepadAction.DPAD_UP -> {
+                if (focusedIndex > 0) focusedIndex--
+                true
+            }
+            GamepadAction.DPAD_DOWN -> {
+                if (focusedIndex < choices.candidates.lastIndex) focusedIndex++
+                true
+            }
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                choices.candidates.getOrNull(focusedIndex)?.let(onPick)
+                true
+            }
+            GamepadAction.BACK -> {
+                onDismiss()
+                true
+            }
+            else -> true
+        }
+    }
+
+    com.pocketlauncher.ui.components.CompactDialog(
+        onDismissRequest = onDismiss,
+        inlineOverlay = true,
+        maxWidth = 460.dp,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.primaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.scrape_choices_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.scrape_choices_subtitle, choices.candidates.size, choices.query),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        content = {
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+            ) {
+                items(choices.candidates.size, key = { choices.candidates[it].id }) { idx ->
+                    val item = choices.candidates[idx]
+                    val focused = idx == focusedIndex
+                    Surface(
+                        onClick = {
+                            focusedIndex = idx
+                            onPick(item)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (focused) colors.primaryContainer.copy(alpha = 0.55f) else colors.surfaceContainerHigh,
+                        border = if (focused) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceContainerHighest)
+                            ) {
+                                if (!item.previewCoverUrl.isNullOrBlank()) {
+                                    RemoteOrLocalImage(
+                                        uriString = item.previewCoverUrl,
+                                        contentDescription = item.title,
+                                        maxDimension = 128,
+                                        contentScale = ContentScale.Crop,
+                                        showPlaceholder = false,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Image,
+                                        contentDescription = null,
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val meta = listOfNotNull(item.releaseYear?.takeIf { it.isNotBlank() }, item.provider).joinToString(" · ")
+                                if (meta.isNotBlank()) {
+                                    Text(
+                                        text = meta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        footer = {
+            OutlinedButton(onClick = onDismiss, shape = CircleShape) {
+                Text(stringResource(android.R.string.cancel))
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = onEditQuery, shape = CircleShape) {
+                Text(stringResource(R.string.scrape_choices_edit_query_btn))
+            }
+        }
+    )
+}
+
+@Composable
+internal fun SingleScrapeRetryDialog(
+    retry: com.pocketlauncher.data.games.PendingSingleScrapeRetry,
+    onDismiss: () -> Unit,
+    onRetry: (String) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var queryText by remember(retry.game.id, retry.lastQuery) { mutableStateOf(retry.lastQuery) }
+    // focusZone: 0 = text field, 1 = cancel, 2 = retry
+    var focusZone by remember { mutableIntStateOf(2) }
+    val inputFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
+    fun submitRetry() {
+        val clean = queryText.trim()
+        if (clean.length < 2) return
+        keyboardController?.hide()
+        onRetry(clean)
+    }
+
+    RegisterHubModalGamepad(
+        hints = remember {
+            listOf(
+                GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
+                GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
+                GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
+            )
+        }
+    ) { action ->
+        when (action) {
+            GamepadAction.DPAD_UP -> {
+                focusZone = 0
+                runCatching { inputFocusRequester.requestFocus() }
+                true
+            }
+            GamepadAction.DPAD_DOWN -> {
+                if (focusZone == 0) {
+                    keyboardController?.hide()
+                    focusZone = 2
+                }
+                true
+            }
+            GamepadAction.DPAD_LEFT -> {
+                if (focusZone == 2) focusZone = 1 else if (focusZone == 1) focusZone = 2
+                true
+            }
+            GamepadAction.DPAD_RIGHT -> {
+                if (focusZone == 1) focusZone = 2 else if (focusZone == 2) focusZone = 1
+                true
+            }
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                when (focusZone) {
+                    0 -> {
+                        runCatching { inputFocusRequester.requestFocus() }
+                        keyboardController?.show()
+                    }
+                    1 -> {
+                        keyboardController?.hide()
+                        onDismiss()
+                    }
+                    2 -> submitRetry()
+                }
+                true
+            }
+            GamepadAction.BACK -> {
+                keyboardController?.hide()
+                onDismiss()
+                true
+            }
+            else -> true
+        }
+    }
+
+    com.pocketlauncher.ui.components.CompactDialog(
+        onDismissRequest = {
+            keyboardController?.hide()
+            onDismiss()
+        },
+        inlineOverlay = true,
+        maxWidth = 420.dp,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.secondaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.onSecondaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.scrape_retry_no_match_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface
+                )
+            }
+        },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.scrape_retry_no_match_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = queryText,
+                    onValueChange = { queryText = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(R.string.scrape_retry_query_label)) },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onSearch = { submitRetry() }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(inputFocusRequester)
+                )
+            }
+        },
+        footer = {
+            OutlinedButton(
+                onClick = {
+                    keyboardController?.hide()
+                    onDismiss()
+                },
+                shape = CircleShape,
+                border = if (focusZone == 1) {
+                    BorderStroke(2.dp, colors.primary)
+                } else {
+                    BorderStroke(1.dp, colors.outlineVariant)
+                }
+            ) {
+                Text(stringResource(android.R.string.cancel))
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = { submitRetry() },
+                enabled = queryText.trim().length >= 2,
+                shape = CircleShape,
+                border = if (focusZone == 2) BorderStroke(2.dp, colors.onSurface) else null
+            ) {
+                Text(stringResource(R.string.scrape_retry_confirm_btn), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
 }

@@ -1731,18 +1731,7 @@ fun GameHubScreen(
                 )
             }
 
-            pendingScrapeReview?.let { review ->
-                SingleScrapeReviewDialog(
-                    review = review,
-                    bottomInset = gamepadHintBottomInset,
-                    onConfirm = { keptMedia, keptMeta ->
-                        GameScraper.commitPendingReview(context, keptMedia, keptMeta)
-                    },
-                    onCancelAll = {
-                        GameScraper.cancelPendingReview()
-                    }
-                )
-            }
+            SingleScrapeOverlaysHost(bottomInset = gamepadHintBottomInset)
 
             achievementsDialogGame?.let { achGame ->
                 HomeGameAchievementsDialog(

@@ -216,17 +216,20 @@ internal fun GameHubSettingsScreen(
     var showBgSourcePickerDialog by remember { mutableStateOf(false) }
     var showBgVariantPickerDialog by remember { mutableStateOf(false) }
     var showScrapeMediaDialog by remember { mutableStateOf(false) }
-    var showDeleteVideosDialog by remember { mutableStateOf(false) }
+    var pendingVideoPlan by remember { mutableStateOf<GameHubStorage.VideoCleanupPlan?>(null) }
+    var isScanningVideos by remember { mutableStateOf(false) }
+    var pendingFolderReset by remember { mutableStateOf<HubFolderResetTarget?>(null) }
     var showHiddenGamesDialog by remember { mutableStateOf(false) }
     var showHiddenSystemsDialog by remember { mutableStateOf(false) }
     var isCleaningOrphans by remember { mutableStateOf(false) }
+    var pendingOrphanPlan by remember { mutableStateOf<GameHubStorage.OrphanCleanupPlan?>(null) }
 
     val anyDialogOpen = newCollectionDialog || renameCollectionTarget != null ||
         emuPickerSystem != null || scrapePickerOnlyMissing != null ||
         showSsCredsDialog || showTgdbKeyDialog || showSgdbKeyDialog || showRaCredsDialog ||
         showThemePickerDialog || showBgSourcePickerDialog || showBgVariantPickerDialog ||
-        showScrapeMediaDialog || showDeleteVideosDialog ||
-        showHiddenGamesDialog || showHiddenSystemsDialog
+        showScrapeMediaDialog || pendingVideoPlan != null || pendingOrphanPlan != null ||
+        pendingFolderReset != null || showHiddenGamesDialog || showHiddenSystemsDialog
 
     val contentScrollState = rememberScrollState()
     val drawerListState = rememberLazyListState()
@@ -775,20 +778,17 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.LaunchTour -> onLaunchTour()
             HubSettingRow.RomsFolder -> {
                 if (useSecondary && prefs.gameHubRomsTreeUri != null) {
-                    LauncherSettings.setGameHubRomsTreeUri(context, null)
-                    GameLibraryRepository.launchRescan(context)
+                    pendingFolderReset = HubFolderResetTarget.ROMS
                 } else romsPicker.launch(null)
             }
             HubSettingRow.DataFolder -> {
                 if (useSecondary && prefs.gameHubDataTreeUri != null) {
-                    LauncherSettings.setGameHubDataTreeUri(context, null)
-                    GameLibraryRepository.launchRescan(context)
+                    pendingFolderReset = HubFolderResetTarget.DATA
                 } else dataPicker.launch(null)
             }
             HubSettingRow.EsDeFolder -> {
                 if (useSecondary && prefs.gameHubMediaTreeUri != null) {
-                    LauncherSettings.setGameHubMediaTreeUri(context, null)
-                    GameLibraryRepository.launchRescan(context)
+                    pendingFolderReset = HubFolderResetTarget.ESDE
                 } else esDePicker.launch(null)
             }
             HubSettingRow.ScanNow -> if (!libraryState.isScanning) GameLibraryRepository.launchRescan(context)
@@ -833,17 +833,27 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.CleanOrphanedData -> if (!isCleaningOrphans && maintenanceProgress?.active != true && scrapeProgress?.active != true) {
                 scope.launch {
                     isCleaningOrphans = true
-                    val cleaned = GameLibraryRepository.cleanOrphanedData(context)
+                    val plan = GameLibraryRepository.scanOrphanedData(context)
                     isCleaningOrphans = false
-                    val msg = if (cleaned > 0) {
-                        context.getString(R.string.pocket_hub_clean_orphans_done, cleaned)
+                    if (plan.isEmpty) {
+                        Toast.makeText(context, context.getString(R.string.pocket_hub_clean_orphans_none), Toast.LENGTH_SHORT).show()
                     } else {
-                        context.getString(R.string.pocket_hub_clean_orphans_none)
+                        pendingOrphanPlan = plan
                     }
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
             }
-            HubSettingRow.DeleteAllVideos -> showDeleteVideosDialog = true
+            HubSettingRow.DeleteAllVideos -> if (!isScanningVideos && maintenanceProgress?.active != true && scrapeProgress?.active != true) {
+                scope.launch {
+                    isScanningVideos = true
+                    val plan = GameLibraryRepository.scanDownloadedVideos(context)
+                    isScanningVideos = false
+                    if (plan.isEmpty) {
+                        Toast.makeText(context, context.getString(R.string.pocket_hub_delete_videos_none), Toast.LENGTH_SHORT).show()
+                    } else {
+                        pendingVideoPlan = plan
+                    }
+                }
+            }
             HubSettingRow.RaCreds -> showRaCredsDialog = true
             HubSettingRow.RaGetKey -> {
                 GameLibraryRepository.markAwaitingExternalReturn()
@@ -1435,8 +1445,47 @@ internal fun GameHubSettingsScreen(
         onDismissRenameCollection = { renameCollectionTarget = null },
         showScrapeMediaDialog = showScrapeMediaDialog,
         onDismissScrapeMediaDialog = { showScrapeMediaDialog = false },
-        showDeleteVideosDialog = showDeleteVideosDialog,
-        onDismissDeleteVideosDialog = { showDeleteVideosDialog = false },
+        pendingVideoPlan = pendingVideoPlan,
+        onDismissPendingVideoPlan = { pendingVideoPlan = null },
+        onConfirmDeleteVideos = { plan ->
+            pendingVideoPlan = null
+            scope.launch {
+                val deleted = GameLibraryRepository.executeDeleteDownloadedVideos(context, plan)
+                val msg = if (deleted > 0) {
+                    context.getString(R.string.pocket_hub_delete_videos_done, deleted)
+                } else {
+                    context.getString(R.string.pocket_hub_delete_videos_none)
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        },
+        pendingOrphanPlan = pendingOrphanPlan,
+        onDismissPendingOrphanPlan = { pendingOrphanPlan = null },
+        onConfirmOrphanCleanup = { plan, backupToDeleted ->
+            pendingOrphanPlan = null
+            scope.launch {
+                isCleaningOrphans = true
+                val result = GameLibraryRepository.executeOrphanedDataCleanup(context, plan, backupToDeleted)
+                isCleaningOrphans = false
+                val msg = when {
+                    result.totalCleaned <= 0 -> context.getString(R.string.pocket_hub_clean_orphans_none)
+                    result.movedToBackup -> context.getString(R.string.pocket_hub_clean_orphans_backed_up_done, result.cleanedFiles, result.prunedDirs)
+                    else -> context.getString(R.string.pocket_hub_clean_orphans_done_detailed, result.cleanedFiles, result.prunedDirs)
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        },
+        pendingFolderReset = pendingFolderReset,
+        onDismissPendingFolderReset = { pendingFolderReset = null },
+        onConfirmFolderReset = { target ->
+            pendingFolderReset = null
+            when (target) {
+                HubFolderResetTarget.ROMS -> LauncherSettings.setGameHubRomsTreeUri(context, null)
+                HubFolderResetTarget.DATA -> LauncherSettings.setGameHubDataTreeUri(context, null)
+                HubFolderResetTarget.ESDE -> LauncherSettings.setGameHubMediaTreeUri(context, null)
+            }
+            GameLibraryRepository.launchRescan(context)
+        },
         showHiddenGamesDialog = showHiddenGamesDialog,
         onDismissHiddenGamesDialog = { showHiddenGamesDialog = false },
         showHiddenSystemsDialog = showHiddenSystemsDialog,

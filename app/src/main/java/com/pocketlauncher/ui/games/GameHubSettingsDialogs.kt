@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
@@ -82,6 +83,7 @@ import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.data.games.EmulatorCatalog
 import com.pocketlauncher.data.games.EsDeThemeAssets
 import com.pocketlauncher.data.games.GameCollection
+import com.pocketlauncher.data.games.GameHubStorage
 import com.pocketlauncher.data.games.GameLibraryRepository
 import com.pocketlauncher.data.games.GameScraper
 import com.pocketlauncher.data.games.GameSystem
@@ -131,8 +133,15 @@ internal fun GameHubSettingsDialogsHost(
     onDismissRenameCollection: () -> Unit,
     showScrapeMediaDialog: Boolean,
     onDismissScrapeMediaDialog: () -> Unit,
-    showDeleteVideosDialog: Boolean,
-    onDismissDeleteVideosDialog: () -> Unit,
+    pendingVideoPlan: GameHubStorage.VideoCleanupPlan? = null,
+    onDismissPendingVideoPlan: () -> Unit = {},
+    onConfirmDeleteVideos: (GameHubStorage.VideoCleanupPlan) -> Unit = {},
+    pendingOrphanPlan: GameHubStorage.OrphanCleanupPlan? = null,
+    onDismissPendingOrphanPlan: () -> Unit = {},
+    onConfirmOrphanCleanup: (GameHubStorage.OrphanCleanupPlan, Boolean) -> Unit = { _, _ -> },
+    pendingFolderReset: HubFolderResetTarget? = null,
+    onDismissPendingFolderReset: () -> Unit = {},
+    onConfirmFolderReset: (HubFolderResetTarget) -> Unit = {},
     showHiddenGamesDialog: Boolean,
     onDismissHiddenGamesDialog: () -> Unit,
     showHiddenSystemsDialog: Boolean,
@@ -429,11 +438,30 @@ internal fun GameHubSettingsDialogsHost(
         )
     }
 
-    if (showDeleteVideosDialog) {
+    pendingVideoPlan?.let { plan ->
         ConfirmDeleteVideosDialog(
             context = context,
-            scope = scope,
-            onDismiss = onDismissDeleteVideosDialog
+            plan = plan,
+            onDismiss = onDismissPendingVideoPlan,
+            onConfirm = { onConfirmDeleteVideos(plan) }
+        )
+    }
+
+    pendingOrphanPlan?.let { plan ->
+        ConfirmCleanOrphansDialog(
+            context = context,
+            plan = plan,
+            onDismiss = onDismissPendingOrphanPlan,
+            onConfirm = { backupToDeleted -> onConfirmOrphanCleanup(plan, backupToDeleted) }
+        )
+    }
+
+    pendingFolderReset?.let { target ->
+        ConfirmResetFolderDialog(
+            target = target,
+            inlineOverlay = true,
+            onDismiss = onDismissPendingFolderReset,
+            onConfirm = { onConfirmFolderReset(target) }
         )
     }
 
@@ -1213,26 +1241,21 @@ internal fun ScrapeMediaOptionsDialog(
 @Composable
 internal fun ConfirmDeleteVideosDialog(
     context: Context,
-    scope: CoroutineScope,
-    onDismiss: () -> Unit
+    plan: GameHubStorage.VideoCleanupPlan,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     var confirmFocused by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
+    val formattedSize = remember(plan.totalBytes) {
+        android.text.format.Formatter.formatShortFileSize(context, plan.totalBytes)
+    }
 
     fun executeDelete() {
         if (isDeleting) return
         isDeleting = true
-        onDismiss()
-        scope.launch {
-            val deleted = GameLibraryRepository.deleteAllDownloadedVideos(context)
-            val msg = if (deleted > 0) {
-                context.getString(R.string.pocket_hub_delete_videos_done, deleted)
-            } else {
-                context.getString(R.string.pocket_hub_delete_videos_none)
-            }
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        }
+        onConfirm()
     }
 
     RegisterHubModalGamepad(
@@ -1294,11 +1317,23 @@ internal fun ConfirmDeleteVideosDialog(
             }
         },
         content = {
-            Text(
-                text = stringResource(R.string.pocket_hub_delete_videos_confirm_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(
+                        R.string.pocket_hub_delete_videos_confirm_summary,
+                        plan.totalFiles,
+                        formattedSize
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.pocket_hub_delete_videos_confirm_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+            }
         },
         footer = {
             OutlinedButton(
@@ -1324,6 +1359,367 @@ internal fun ConfirmDeleteVideosDialog(
                 border = if (confirmFocused) BorderStroke(2.dp, colors.onSurface) else null
             ) {
                 Text(stringResource(R.string.pocket_hub_delete_videos_confirm_btn), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+internal fun ConfirmCleanOrphansDialog(
+    context: Context,
+    plan: GameHubStorage.OrphanCleanupPlan,
+    onDismiss: () -> Unit,
+    onConfirm: (backupToDeleted: Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var backupToDeleted by remember { mutableStateOf(true) }
+    // focusZone: 0 = backup toggle, 1 = cancel button, 2 = confirm button
+    var focusZone by remember { mutableIntStateOf(2) }
+    var isExecuting by remember { mutableStateOf(false) }
+    val formattedSize = remember(plan.totalBytes) {
+        android.text.format.Formatter.formatShortFileSize(context, plan.totalBytes)
+    }
+
+    fun triggerConfirm() {
+        if (isExecuting) return
+        isExecuting = true
+        onConfirm(backupToDeleted)
+    }
+
+    RegisterHubModalGamepad(
+        hints = remember {
+            listOf(
+                GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
+                GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
+                GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
+            )
+        }
+    ) { action ->
+        when (action) {
+            GamepadAction.DPAD_UP -> {
+                focusZone = 0
+                true
+            }
+            GamepadAction.DPAD_DOWN -> {
+                if (focusZone == 0) focusZone = 2
+                true
+            }
+            GamepadAction.DPAD_LEFT -> {
+                if (focusZone == 2) focusZone = 1
+                else if (focusZone == 1) focusZone = 2
+                true
+            }
+            GamepadAction.DPAD_RIGHT -> {
+                if (focusZone == 1) focusZone = 2
+                else if (focusZone == 2) focusZone = 1
+                true
+            }
+            GamepadAction.ACTIVATE_PRIMARY -> {
+                when (focusZone) {
+                    0 -> backupToDeleted = !backupToDeleted
+                    1 -> onDismiss()
+                    2 -> triggerConfirm()
+                }
+                true
+            }
+            GamepadAction.BACK -> {
+                onDismiss()
+                true
+            }
+            else -> true
+        }
+    }
+
+    CompactDialog(
+        onDismissRequest = onDismiss,
+        inlineOverlay = true,
+        maxWidth = 420.dp,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (backupToDeleted) colors.secondaryContainer else colors.errorContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = if (backupToDeleted) colors.onSecondaryContainer else colors.onErrorContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.pocket_hub_clean_orphans_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface
+                )
+            }
+        },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(
+                        R.string.pocket_hub_clean_orphans_confirm_summary,
+                        plan.totalFiles,
+                        formattedSize
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface
+                )
+                if (plan.totalEmptyDirs > 0 || plan.totalMetadataEntries > 0) {
+                    val extras = buildList {
+                        if (plan.totalEmptyDirs > 0) {
+                            add(stringResource(R.string.pocket_hub_clean_orphans_empty_dirs_count, plan.totalEmptyDirs))
+                        }
+                        if (plan.totalMetadataEntries > 0) {
+                            add(stringResource(R.string.pocket_hub_clean_orphans_metadata_count, plan.totalMetadataEntries))
+                        }
+                    }.joinToString(" · ")
+                    Text(
+                        text = extras,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    onClick = {
+                        focusZone = 0
+                        backupToDeleted = !backupToDeleted
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (focusZone == 0) colors.primaryContainer.copy(alpha = 0.45f) else colors.surfaceContainerHigh,
+                    border = if (focusZone == 0) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.pocket_hub_clean_orphans_backup_toggle_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.pocket_hub_clean_orphans_backup_toggle_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = backupToDeleted,
+                            onCheckedChange = {
+                                focusZone = 0
+                                backupToDeleted = it
+                            }
+                        )
+                    }
+                }
+            }
+        },
+        footer = {
+            OutlinedButton(
+                onClick = { if (!isExecuting) onDismiss() },
+                shape = CircleShape,
+                border = if (focusZone == 1) {
+                    BorderStroke(2.dp, colors.primary)
+                } else {
+                    BorderStroke(1.dp, colors.outlineVariant)
+                }
+            ) {
+                Text(stringResource(android.R.string.cancel))
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = { triggerConfirm() },
+                enabled = !isExecuting,
+                shape = CircleShape,
+                colors = if (backupToDeleted) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
+                    )
+                } else {
+                    ButtonDefaults.buttonColors(
+                        containerColor = colors.error,
+                        contentColor = colors.onError
+                    )
+                },
+                border = if (focusZone == 2) BorderStroke(2.dp, colors.onSurface) else null
+            ) {
+                Text(
+                    text = stringResource(
+                        if (backupToDeleted) R.string.pocket_hub_clean_orphans_confirm_backup_btn
+                        else R.string.pocket_hub_clean_orphans_confirm_delete_btn
+                    ),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    )
+}
+
+internal enum class HubFolderResetTarget { ROMS, DATA, ESDE }
+
+@Composable
+internal fun ConfirmResetFolderDialog(
+    target: HubFolderResetTarget,
+    inlineOverlay: Boolean = true,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var confirmFocused by remember { mutableStateOf(false) }
+
+    val titleRes = when (target) {
+        HubFolderResetTarget.ROMS -> R.string.pocket_hub_reset_folder_roms_title
+        HubFolderResetTarget.DATA -> R.string.pocket_hub_reset_folder_data_title
+        HubFolderResetTarget.ESDE -> R.string.pocket_hub_reset_folder_esde_title
+    }
+    val bodyRes = when (target) {
+        HubFolderResetTarget.ROMS -> R.string.pocket_hub_reset_folder_roms_body
+        HubFolderResetTarget.DATA -> R.string.pocket_hub_reset_folder_data_body
+        HubFolderResetTarget.ESDE -> R.string.pocket_hub_reset_folder_esde_body
+    }
+
+    if (inlineOverlay) {
+        RegisterHubModalGamepad(
+            hints = remember {
+                listOf(
+                    GamepadHint(GamepadAction.DPAD_LEFT, R.string.gamepad_hint_navigate),
+                    GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
+                    GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
+                )
+            }
+        ) { action ->
+            when (action) {
+                GamepadAction.DPAD_LEFT,
+                GamepadAction.DPAD_RIGHT -> {
+                    confirmFocused = !confirmFocused
+                    true
+                }
+                GamepadAction.ACTIVATE_PRIMARY -> {
+                    if (confirmFocused) onConfirm() else onDismiss()
+                    true
+                }
+                GamepadAction.BACK -> {
+                    onDismiss()
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    val dialogFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (!inlineOverlay) {
+        LaunchedEffect(Unit) {
+            runCatching { dialogFocus.requestFocus() }
+        }
+    }
+
+    CompactDialog(
+        onDismissRequest = onDismiss,
+        inlineOverlay = inlineOverlay,
+        maxWidth = 380.dp,
+        modifier = if (!inlineOverlay) {
+            Modifier
+                .focusRequester(dialogFocus)
+                .focusable()
+                .onPreviewKeyEvent { keyEvent ->
+                    val native = keyEvent.nativeKeyEvent
+                    if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                    when (native.keyCode) {
+                        android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            confirmFocused = !confirmFocused
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_BUTTON_A,
+                        android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                        android.view.KeyEvent.KEYCODE_ENTER -> {
+                            if (confirmFocused) onConfirm() else onDismiss()
+                            true
+                        }
+                        android.view.KeyEvent.KEYCODE_BUTTON_B,
+                        android.view.KeyEvent.KEYCODE_BACK -> {
+                            onDismiss()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+        } else Modifier,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.errorContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Restore,
+                            contentDescription = null,
+                            tint = colors.onErrorContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(titleRes),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface
+                )
+            }
+        },
+        content = {
+            Text(
+                text = stringResource(bodyRes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+        },
+        footer = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = CircleShape,
+                border = if (!confirmFocused) {
+                    BorderStroke(2.dp, colors.primary)
+                } else {
+                    BorderStroke(1.dp, colors.outlineVariant)
+                }
+            ) {
+                Text(stringResource(android.R.string.cancel))
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onConfirm,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.error,
+                    contentColor = colors.onError
+                ),
+                border = if (confirmFocused) BorderStroke(2.dp, colors.onSurface) else null
+            ) {
+                Text(stringResource(R.string.pocket_hub_reset_folder_confirm_btn), fontWeight = FontWeight.SemiBold)
             }
         }
     )

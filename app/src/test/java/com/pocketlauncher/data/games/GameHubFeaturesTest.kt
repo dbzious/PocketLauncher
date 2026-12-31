@@ -69,13 +69,34 @@ class GameHubFeaturesTest {
     fun gameHubStorage_formatsDefaultAndCustomPaths() {
         val defaultAbs = "/storage/emulated/0/Android/data/com.pocketlauncher/files/GameHub"
         assertEquals(
-            "Android/data/com.pocketlauncher/files/GameHub",
+            "Internal/Android/data/com.pocketlauncher/files/GameHub",
             GameHubStorage.formatDisplayPath(defaultAbs, null)
         )
         assertEquals(
-            "Games/PocketGameHub",
+            "Internal/Games/PocketGameHub",
             GameHubStorage.formatDisplayPath(defaultAbs, "content://com.android.externalstorage.documents/tree/primary%3AGames%2FPocketGameHub")
         )
+        assertEquals(
+            "6945-78DB/ROMs",
+            GameHubStorage.formatDisplayPath("", "content://com.android.externalstorage.documents/tree/6945-78DB%3AROMs")
+        )
+        val variants = GameScraper.buildSearchQueryVariants("Dragon Ball Z: Sparking! Zero", "Dragon Ball Z - Sparking! Zero")
+        assertEquals("Dragon Ball Z: Sparking! Zero", variants[0])
+        assertEquals("Dragon Ball Z Sparking Zero", variants[1])
+
+        val multiJson = """
+            {"response":{"jeux":[
+              {"id":"1","noms":[{"region":"us","text":"Dragon Ball FighterZ"}]},
+              {"id":"2","noms":[{"region":"us","text":"Dragon Ball: Sparking! ZERO"}]}
+            ]}}
+        """.trimIndent()
+        val ambiguous = GameScraper.parseScreenScraperSearchCandidates(multiJson, "dragon ball")
+        assertEquals(2, ambiguous.size)
+        assertFalse(GameScraper.isUnmistakableCandidate(ambiguous))
+
+        val exact = GameScraper.parseScreenScraperSearchCandidates(multiJson, "Dragon Ball: Sparking! ZERO")
+        assertTrue(GameScraper.isUnmistakableCandidate(exact))
+        assertEquals("Dragon Ball: Sparking! ZERO", exact.first().second.title)
         assertEquals(
             "downloaded_media/snes/covers/Super_Metroid.png",
             GameHubStorage.resolveMediaRelativePath("snes", GameHubStorage.MEDIA_COVERS, "Super:Metroid", ".PNG")
@@ -1023,6 +1044,57 @@ class GameHubFeaturesTest {
             assertFalse(orphanVideo.exists())
             assertFalse(removedSysCover.exists())
             assertFalse(java.io.File(tempRoot, "gba").exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun scanOrphanedMediaDetectsEsDeSidecarsNestedSubfoldersAndEmptyDirs() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("pockethub_orphans_esde_test").toFile()
+        try {
+            val snesDir = java.io.File(tempRoot, "snes").apply { mkdirs() }
+            val snesCovers = java.io.File(snesDir, "covers").apply { mkdirs() }
+            val snesNested = java.io.File(snesCovers, "Translations").apply { mkdirs() }
+            val emptySysDir = java.io.File(tempRoot, "atarist").apply { mkdirs() }
+            java.io.File(emptySysDir, "covers").mkdirs()
+            java.io.File(emptySysDir, "screenshots").mkdirs()
+
+            java.io.File(tempRoot, ".nomedia").writeText("")
+            val keepCover = java.io.File(snesCovers, "Super Mario World.png").apply { writeText("keep-bytes") }
+            val snesMetaTxt = java.io.File(snesDir, "metadata.txt").apply { writeText("esde") }
+            val snesGamelistXml = java.io.File(snesDir, "gamelist.xml").apply { writeText("<xml/>") }
+            val snesNestedJson = java.io.File(snesNested, "extra.json").apply { writeText("{}") }
+            val snesNestedOrphan = java.io.File(snesNested, "Removed Hack.png").apply { writeText("123456") }
+            val emptySysMeta = java.io.File(emptySysDir, "metadata.txt").apply { writeText("meta") }
+            val emptySysInfo = java.io.File(emptySysDir, "systeminfo.txt").apply { writeText("info") }
+
+            val validKeys = mapOf("snes" to setOf("super mario world"))
+            val (orphans, emptyDirs) = GameHubStorage.scanOrphanedMediaInDir(tempRoot, "downloaded_media", validKeys)
+
+            val orphanPaths = orphans.map { it.relativePath }.toSet()
+            assertEquals(6, orphans.size)
+            assertTrue("downloaded_media/snes/metadata.txt" in orphanPaths)
+            assertTrue("downloaded_media/snes/gamelist.xml" in orphanPaths)
+            assertTrue("downloaded_media/snes/covers/Translations/extra.json" in orphanPaths)
+            assertTrue("downloaded_media/snes/covers/Translations/Removed Hack.png" in orphanPaths)
+            assertTrue("downloaded_media/atarist/metadata.txt" in orphanPaths)
+            assertTrue("downloaded_media/atarist/systeminfo.txt" in orphanPaths)
+            assertFalse(orphans.any { it.file == keepCover })
+            // Translations + atarist/covers + atarist/screenshots + atarist = 4 empty dirs
+            assertEquals(4, emptyDirs)
+            assertEquals(
+                snesMetaTxt.length() + snesGamelistXml.length() + snesNestedJson.length() +
+                    snesNestedOrphan.length() + emptySysMeta.length() + emptySysInfo.length(),
+                orphans.sumOf { it.sizeBytes }
+            )
+
+            val cleaned = GameHubStorage.cleanOrphanedMediaInDir(tempRoot, validKeys)
+            assertEquals(6, cleaned)
+            assertTrue(keepCover.exists())
+            assertFalse(snesNested.exists())
+            assertFalse(emptySysDir.exists())
+            assertTrue(java.io.File(tempRoot, ".nomedia").exists())
         } finally {
             tempRoot.deleteRecursively()
         }

@@ -133,8 +133,9 @@ internal fun SettingsGameHubPage(
 
     val defaultDataPath = remember { GameHubStorage.defaultDisplayPath(context) }
     val currentDataPath = remember(prefs.gameHubDataTreeUri, defaultDataPath) {
-        GameHubStorage.formatDisplayPath(defaultDataPath, prefs.gameHubDataTreeUri)
+        GameHubStorage.formatDisplayPath(defaultDataPath, prefs.gameHubDataTreeUri, context)
     }
+    var pendingFolderReset by remember { mutableStateOf<com.pocketlauncher.ui.games.HubFolderResetTarget?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Master toggle card
@@ -175,13 +176,12 @@ internal fun SettingsGameHubPage(
                     )
                     GameHubFolderRow(
                         title = stringResource(R.string.settings_game_hub_roms_folder),
-                        subtitle = prefs.gameHubRomsTreeUri?.let { GameHubStorage.formatDisplayPath("", it) }
+                        subtitle = prefs.gameHubRomsTreeUri?.let { GameHubStorage.formatDisplayPath("", it, context) }
                             ?: stringResource(R.string.settings_game_hub_roms_folder_sub),
                         hasSelection = prefs.gameHubRomsTreeUri != null,
                         onPick = { romsPickerLauncher.launch(null) },
                         onClear = {
-                            LauncherSettings.setGameHubRomsTreeUri(context, null)
-                            scope.launch { GameLibraryRepository.rescan(context) }
+                            pendingFolderReset = com.pocketlauncher.ui.games.HubFolderResetTarget.ROMS
                         }
                     )
                     SectionDivider()
@@ -196,20 +196,18 @@ internal fun SettingsGameHubPage(
                         clearIcon = Icons.Rounded.Restore,
                         onPick = { dataPickerLauncher.launch(null) },
                         onClear = {
-                            LauncherSettings.setGameHubDataTreeUri(context, null)
-                            scope.launch { GameLibraryRepository.rescan(context) }
+                            pendingFolderReset = com.pocketlauncher.ui.games.HubFolderResetTarget.DATA
                         }
                     )
                     SectionDivider()
                     GameHubFolderRow(
                         title = stringResource(R.string.settings_game_hub_media_folder),
-                        subtitle = prefs.gameHubMediaTreeUri?.let { GameHubStorage.formatDisplayPath("", it) }
+                        subtitle = prefs.gameHubMediaTreeUri?.let { GameHubStorage.formatDisplayPath("", it, context) }
                             ?: stringResource(R.string.settings_game_hub_media_folder_sub),
                         hasSelection = prefs.gameHubMediaTreeUri != null,
                         onPick = { mediaPickerLauncher.launch(null) },
                         onClear = {
-                            LauncherSettings.setGameHubMediaTreeUri(context, null)
-                            scope.launch { GameLibraryRepository.rescan(context) }
+                            pendingFolderReset = com.pocketlauncher.ui.games.HubFolderResetTarget.ESDE
                         }
                     )
                 }
@@ -285,6 +283,26 @@ internal fun SettingsGameHubPage(
                             )
                         }
                     }
+                }
+
+                pendingFolderReset?.let { target ->
+                    com.pocketlauncher.ui.games.ConfirmResetFolderDialog(
+                        target = target,
+                        inlineOverlay = false,
+                        onDismiss = { pendingFolderReset = null },
+                        onConfirm = {
+                            pendingFolderReset = null
+                            when (target) {
+                                com.pocketlauncher.ui.games.HubFolderResetTarget.ROMS ->
+                                    LauncherSettings.setGameHubRomsTreeUri(context, null)
+                                com.pocketlauncher.ui.games.HubFolderResetTarget.DATA ->
+                                    LauncherSettings.setGameHubDataTreeUri(context, null)
+                                com.pocketlauncher.ui.games.HubFolderResetTarget.ESDE ->
+                                    LauncherSettings.setGameHubMediaTreeUri(context, null)
+                            }
+                            scope.launch { GameLibraryRepository.rescan(context) }
+                        }
+                    )
                 }
 
                 if (showDeleteAllDialog) {
