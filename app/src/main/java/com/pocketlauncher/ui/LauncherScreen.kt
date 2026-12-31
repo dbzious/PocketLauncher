@@ -764,8 +764,10 @@ fun LauncherScreen(
         prefs.gamepadNavigationEnabled && screenSettings.contextualGamepadHintsEnabled && gamepadDispatcher?.usingGamepad == true && !isPreviewMode
     val reserveGamepadHints = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
         screenSettings.contextualGamepadHintsEnabled && !isPreviewMode
-    val legendBottomInset = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), if (reserveGamepadHints) 40.dp + WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding() else 0.dp)
-    val homeLegendBottomInset = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), if (reserveGamepadHints) 32.dp + WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding() else 0.dp)
+    val tappableBottomInset = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
+    val legendBottomInset = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), if (reserveGamepadHints) 40.dp + tappableBottomInset else 0.dp)
+    val hubBottomInset = if (showGamepadHints) 40.dp + tappableBottomInset else tappableBottomInset
+    val homeLegendBottomInset = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), if (reserveGamepadHints) 32.dp + tappableBottomInset else 0.dp)
     val dialogHints = listOf(
         com.pocketlauncher.input.GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
         com.pocketlauncher.input.GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
@@ -864,7 +866,7 @@ fun LauncherScreen(
                         primaryDisplayId = displayState.primaryDisplayId,
                         secondaryDisplayId = displayState.secondaryDisplayId,
                         oppositeDisplayId = oppositeDisplayId,
-                        legendBottomInset = legendBottomInset,
+                        legendBottomInset = hubBottomInset,
                         gameHubGamepadDispatcher = gameHubGamepadDispatcher,
                         onOpenAppDrawer = {},
                         onClosePocketHub = { closePocketHubPage() }

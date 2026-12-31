@@ -237,10 +237,12 @@ internal fun HomePagerSection(
         val homeGridOuterBottomPad = (if (pagerState.pageCount > 1) 12.dp else 8.dp) + homeBottomInset
         val hubPageIndex = if (hasPocketHubPage) toolsPageOffset + pageCount else -1
         val lastHomePageIndex = toolsPageOffset + pageCount - 1
+        val hubSettingsOpenScreens by com.pocketlauncher.data.games.GameLibraryRepository.hubSettingsOpenScreens.collectAsState()
+        val isHubSettingsOpenHere = hasPocketHubPage && (homeScreenKey in hubSettingsOpenScreens)
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = HomeGridRepository.MAX_PAGES + toolsPageOffset + if (hasPocketHubPage) 1 else 0,
-            userScrollEnabled = !isAnyDragging && homeAux.openFolderId == null && homeAux.resizingWidgetId == null,
+            userScrollEnabled = !isAnyDragging && homeAux.openFolderId == null && homeAux.resizingWidgetId == null && !isHubSettingsOpenHere,
             modifier = Modifier
                 .fillMaxSize()
                 .focusProperties { canFocus = false }
