@@ -660,9 +660,9 @@ fun GameHubScreen(
                                     xDownInHubHolder[0] = false
                                     optionsGameId = null
                                     contextMenuTarget = null
-                                    val searchTarget = if (hardwareDual) "primary" else screenKey
+                                    val searchTarget = com.pocketlauncher.MainActivity.resolveSpotlightTargetScreen(hardwareDual, screenKey)
                                     GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = searchTarget)
-                                    if (hardwareDual && screenKey == "secondary") {
+                                    if (searchTarget == "primary" && screenKey == "secondary") {
                                         onRequestFocusOppositeDisplay()
                                     }
                                     true
@@ -963,9 +963,9 @@ fun GameHubScreen(
                                         }
                                         SystemHeaderAction.SEARCH -> {
                                             focusedSystemHeaderAction = null
-                                            val searchTarget = if (hardwareDual) "primary" else screenKey
+                                            val searchTarget = com.pocketlauncher.MainActivity.resolveSpotlightTargetScreen(hardwareDual, screenKey)
                                             GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = searchTarget)
-                                            if (hardwareDual && screenKey == "secondary") {
+                                            if (searchTarget == "primary" && screenKey == "secondary") {
                                                 onRequestFocusOppositeDisplay()
                                             }
                                         }
@@ -1532,9 +1532,9 @@ fun GameHubScreen(
                         collectionBoundsMap = collectionBoundsMap,
                         onOpenSearch = {
                             focusedSystemHeaderAction = null
-                            val searchTarget = if (hardwareDual) "primary" else screenKey
+                            val searchTarget = com.pocketlauncher.MainActivity.resolveSpotlightTargetScreen(hardwareDual, screenKey)
                             GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = searchTarget)
-                            if (hardwareDual && screenKey == "secondary") {
+                            if (searchTarget == "primary" && screenKey == "secondary") {
                                 onRequestFocusOppositeDisplay()
                             }
                         },

@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Restore
@@ -786,7 +787,7 @@ internal fun GameInfoDialog(
     }
     val ratingText = remember(game.rating) {
         val norm = GameLibraryUtils.normalizeRating(game.rating)
-        if (norm != null && norm > 0f) String.format(java.util.Locale.US, "★ %.1f", norm * 10f) else null
+        if (norm != null && norm > 0f) String.format(java.util.Locale.US, "★ %.1f", norm * 5f) else null
     }
     val raText = remember(raSummary) {
         if (raSummary != null && raSummary.numTotal > 0) {
@@ -1015,6 +1016,7 @@ internal fun GameInfoDialog(
                 ) {
                     game.releaseYear?.takeIf { it.isNotBlank() }?.let { GameInfoPill(it) }
                     game.genre?.takeIf { it.isNotBlank() }?.let { GameInfoPill(it) }
+                    game.players?.takeIf { it.isNotBlank() }?.let { GameInfoPill(it, icon = Icons.Rounded.Person) }
                     ratingText?.let { GameInfoPill(it) }
                     if (game.playTimeSeconds > 0L) {
                         GameInfoPill(GameLibraryUtils.formatPlayTime(game.playTimeSeconds), icon = Icons.Rounded.Schedule)
@@ -1027,7 +1029,9 @@ internal fun GameInfoDialog(
                 }
 
                 // Full description
-                val desc = game.description?.trim()?.takeIf { it.isNotBlank() }
+                val desc = remember(game.description) {
+                    GameLibraryUtils.decodeHtmlEntities(game.description)?.trim()?.takeIf { it.isNotBlank() }
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = colors.surfaceContainerHigh.copy(alpha = 0.55f),

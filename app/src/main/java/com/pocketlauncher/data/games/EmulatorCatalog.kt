@@ -29,6 +29,11 @@ data class RetroArchCore(
     val fileName: String
 )
 
+data class EmulatorBadgeInfo(
+    val label: String,
+    val packageName: String?
+)
+
 object EmulatorCatalog {
     val definitions = listOf(
         EmulatorDefinition(
@@ -375,8 +380,57 @@ object EmulatorCatalog {
             val core = defaultRetroArchCoreForSystem(systemId)
             if (core != null) formatRetroArchCoreLabel(core.label) else first.definition.displayName
         } else {
-            first.definition.displayName
+            resolveInstalledAppLabel(context, first.packageName) ?: first.definition.displayName
         }
+    }
+
+    fun resolveInstalledAppLabel(context: Context, packageName: String): String? = runCatching {
+        val info = context.packageManager.getApplicationInfo(packageName, 0)
+        context.packageManager.getApplicationLabel(info)?.toString()?.trim()?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    fun resolveRetroArchCoreLabel(systemId: String, coreFileName: String?): String? {
+        val file = coreFileName?.takeIf { it.isNotBlank() } ?: return null
+        retroArchCoresForSystem(systemId).firstOrNull { it.fileName.equals(file, ignoreCase = true) }?.let {
+            return it.label
+        }
+        return file
+            .removeSuffix("_libretro_android.so")
+            .removeSuffix("_libretro.so")
+            .removeSuffix(".so")
+            .replace('_', ' ')
+            .trim()
+            .takeIf { it.isNotBlank() }
+    }
+
+    fun resolveEmulatorBadge(
+        context: Context,
+        game: GameEntry,
+        prefs: com.pocketlauncher.data.LauncherPrefs,
+        installedForSystem: List<InstalledEmulator>
+    ): EmulatorBadgeInfo? {
+        if (game.androidComponentName != null) {
+            return EmulatorBadgeInfo(label = "Android", packageName = null)
+        }
+        val preferredPkg = game.customEmulatorPackage ?: prefs.gameHubSystemEmulators[game.systemId]
+        val matched = installedForSystem.firstOrNull { it.packageName == preferredPkg }
+            ?: installedForSystem.firstOrNull()
+        val effectivePkg = matched?.packageName ?: preferredPkg ?: return null
+        if (effectivePkg.startsWith("com.retroarch")) {
+            val coreFile = resolveEffectiveRetroArchCore(
+                emulatorPkg = effectivePkg,
+                systemId = game.systemId,
+                configuredCoreFileName = prefs.gameHubRetroArchCores[game.systemId]
+            )
+            val coreLabel = resolveRetroArchCoreLabel(game.systemId, coreFile)
+                ?: resolveInstalledAppLabel(context, effectivePkg)
+                ?: "RetroArch"
+            return EmulatorBadgeInfo(label = coreLabel, packageName = effectivePkg)
+        }
+        val explicitName = resolveInstalledAppLabel(context, effectivePkg)
+            ?: matched?.definition?.displayName
+            ?: effectivePkg.substringAfterLast('.')
+        return EmulatorBadgeInfo(label = explicitName, packageName = effectivePkg)
     }
 
     fun getInstalledEmulatorsForSystem(context: Context, systemId: String): List<InstalledEmulator> {

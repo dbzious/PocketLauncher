@@ -61,8 +61,13 @@ internal object GameArtCache {
     fun put(key: String, bitmap: ImageBitmap) {
         cache.put(key, bitmap)
     }
+    fun trimToFraction(fraction: Float) {
+        val targetKb = (maxKb * fraction.coerceIn(0f, 1f)).toInt().coerceAtLeast(0)
+        cache.trimToSize(targetKb)
+    }
     fun clear() {
         cache.evictAll()
+        packageIconCache.evictAll()
     }
 }
 
@@ -400,4 +405,31 @@ internal fun GameArtImage(
             }
         }
     }
+}
+
+private val packageIconCache = LruCache<String, ImageBitmap>(48)
+
+@Composable
+internal fun rememberPackageIconBitmap(
+    packageName: String?,
+    sizePx: Int = 48
+): ImageBitmap? {
+    val pkg = packageName?.takeIf { it.isNotBlank() } ?: return null
+    val context = LocalContext.current
+    val cacheKey = "$pkg@$sizePx"
+    var icon by remember(cacheKey) { mutableStateOf(packageIconCache.get(cacheKey)) }
+    LaunchedEffect(cacheKey) {
+        if (icon != null) return@LaunchedEffect
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val drawable = context.packageManager.getApplicationIcon(pkg)
+                drawable.toBitmap(sizePx, sizePx).asImageBitmap()
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            packageIconCache.put(cacheKey, loaded)
+            icon = loaded
+        }
+    }
+    return icon
 }

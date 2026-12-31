@@ -169,4 +169,25 @@ class HomeGridRepositoryTest {
         val target = widget(col = 1, row = 0, width = 2, height = 2)
         assertNull(HomeGridRepository.displacedItemForItem(listOf(pair, target), pair.id, 0, 1, 0, GridConfig(3, 2)))
     }
+
+    @Test fun threeItemGroupMovesAsRigidBlockAndClampsToBounds() {
+        val a = shortcut("a", 1, 1)
+        val b = shortcut("b", 2, 1)
+        val c = shortcut("c", 3, 2)
+        val other = shortcut("other", 3, 1)
+        val config = GridConfig(columns = 5, rows = 4)
+        val move = com.pocketlauncher.ui.home.EditUiMoveState()
+        move.begin(listOf(a, b, c, other), setOf("a", "b", "c"), a)
+
+        // Attempting to push right by +3 must clamp to +1 so item c (col 3) stays inside column 4.
+        assertEquals(1 to 1, move.clampedDelta(3, 5, config))
+        assertEquals(-1 to -1, move.clampedDelta(-4, -3, config))
+
+        val moved = HomeGridRepository.planGroupMove(listOf(a, b, c, other), setOf("a", "b", "c"), 0, 1, 0, config)
+        assertNotNull(moved)
+        val byId = moved!!.associateBy { it.id }
+        assertEquals(2 to 1, byId.getValue("a").let { it.col to it.row })
+        assertEquals(3 to 1, byId.getValue("b").let { it.col to it.row })
+        assertEquals(4 to 2, byId.getValue("c").let { it.col to it.row })
+    }
 }

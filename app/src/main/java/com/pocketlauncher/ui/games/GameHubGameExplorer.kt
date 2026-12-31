@@ -1,6 +1,5 @@
 package com.pocketlauncher.ui.games
 
-import com.pocketlauncher.ui.components.verticalFade
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -706,6 +705,7 @@ internal fun GameHubGameExplorer(
                                 prefs = prefs,
                                 rightStickY = rightStickY,
                                 showInlineActions = true,
+                                compactLayout = heroContent != null && heroVisible,
                                 bottomContentPadding = bottomContentPadding,
                                 onPlay = { selectedGame?.let(onPlayGame) },
                                 onToggleFavorite = { selectedGame?.let(onToggleFavorite) },
@@ -737,6 +737,7 @@ internal fun GameHubGameExplorer(
                                 prefs = prefs,
                                 rightStickY = rightStickY,
                                 showInlineActions = true,
+                                compactLayout = heroContent != null && heroVisible,
                                 bottomContentPadding = 0.dp,
                                 onPlay = { selectedGame?.let(onPlayGame) },
                                 onToggleFavorite = { selectedGame?.let(onToggleFavorite) },
@@ -873,7 +874,6 @@ private fun EdgeToEdgeGamesList(
         verticalArrangement = Arrangement.spacedBy(0.dp),
         modifier = modifier
             .clip(RoundedCornerShape(topStart = panelCorner, topEnd = panelCorner))
-            .verticalFade(listState, topOnly = true)
     ) {
         itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
             val isFirst = idx == 0
@@ -1057,6 +1057,7 @@ private fun GameInspectorPane(
     prefs: LauncherPrefs,
     rightStickY: Float = 0f,
     showInlineActions: Boolean,
+    compactLayout: Boolean = false,
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -1107,30 +1108,47 @@ private fun GameInspectorPane(
                 if (target.androidComponentName != null) emptyList()
                 else EmulatorCatalog.getInstalledEmulatorsForSystem(context, target.systemId)
             }
-            val emulatorLabel = remember(target.systemId, target.androidComponentName, target.customEmulatorPackage, prefs.gameHubSystemEmulators, installedForSystem) {
-                if (target.androidComponentName != null) {
-                    "Android"
-                } else {
-                    val pkg = target.customEmulatorPackage ?: prefs.gameHubSystemEmulators[target.systemId]
-                    installedForSystem.firstOrNull { it.packageName == pkg }?.definition?.displayName
-                        ?: installedForSystem.firstOrNull()?.definition?.displayName
-                        ?: pkg?.substringAfterLast('.')
-                }
+            val emulatorBadge = remember(
+                target.systemId,
+                target.androidComponentName,
+                target.customEmulatorPackage,
+                prefs.gameHubSystemEmulators,
+                prefs.gameHubRetroArchCores,
+                installedForSystem
+            ) {
+                EmulatorCatalog.resolveEmulatorBadge(context, target, prefs, installedForSystem)
             }
+            val emulatorIcon = rememberPackageIconBitmap(emulatorBadge?.packageName)
             val heroBackdropUri = target.effectiveBackdropUri
+            val effectiveBottomPad = maxOf(10.dp, bottomContentPadding)
+            val heroMetrics = LocalHeroSheetMetrics.current
+            val heroProg = (heroMetrics?.heroVisibleProgress ?: if (compactLayout) 1f else 0f).coerceIn(0f, 1f)
+            val detailsProg = (1f - heroProg).coerceIn(0f, 1f)
+            // Constant target details height and base full-stage height computed from the fixed full-screen body height
+            // (never from animated sheetHeight), so State 0 and State 2 are pixel-identical and the assets scale
+            // purely on the GPU with floating-point coordinates (zero integer re-measurement, zero tremble).
+            val fullWeightedAvailDp = remember(heroMetrics?.fullBodyHeightDp, showInlineActions, effectiveBottomPad) {
+                val fullBody = heroMetrics?.fullBodyHeightDp ?: 380.dp
+                val nonWeightedChrome = 10.dp + effectiveBottomPad + 44.dp + (if (showInlineActions) 38.dp else 0.dp) + 24.dp
+                (fullBody - nonWeightedChrome).coerceAtLeast(160.dp)
+            }
+            val fixedNoHeroDetailsHeight = remember(fullWeightedAvailDp, showInlineActions) {
+                fullWeightedAvailDp * (if (showInlineActions) 0.44f else 0.40f)
+            }
+            val baseStageHeightDp = remember(fullWeightedAvailDp, fixedNoHeroDetailsHeight) {
+                (fullWeightedAvailDp - fixedNoHeroDetailsHeight - 20.dp).coerceAtLeast(100.dp)
+            }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp + bottomContentPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = effectiveBottomPad)
             ) {
-                // Top Showcase Stage: Atmospheric art stage with crisp Cover + Screenshot/Physical art
                 val stageShape = RoundedCornerShape(18.dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(if (showInlineActions) 0.48f else 0.56f)
+                        .weight(1f)
                         .clip(stageShape)
                         .background(colors.surfaceContainer)
                 ) {
@@ -1159,58 +1177,40 @@ private fun GameInspectorPane(
                         )
                     }
 
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(10.dp)
-                    ) {
-                        val stageW = maxWidth
-                        val stageH = maxHeight
-                        val hasSecondary = !secondaryArtUri.isNullOrBlank()
-                        val coverBitmap = rememberLoadedArtBitmap(
-                            game = target,
-                            preferredUri = primaryCoverUri,
-                            maxDimension = 540
-                        )
-                        val defaultCoverAspect = remember(target.systemId, preferFitPrimary, primaryCoverUri) {
-                            if (preferFitPrimary && primaryCoverUri == target.miximageUri) 1.35f
-                            else systemDefaultBoxAspect(target.systemId)
-                        }
-                        val coverAspect = remember(coverBitmap, defaultCoverAspect) {
-                            if (coverBitmap != null && coverBitmap.height > 0) {
-                                (coverBitmap.width.toFloat() / coverBitmap.height.toFloat()).coerceIn(0.54f, 1.85f)
-                            } else {
-                                defaultCoverAspect
-                            }
-                        }
-                        // Left asset (Miximage / Box Art / 3D Box) occupies full height of the stage;
-                        // right asset (cartridge/disc or screenshot) uses the remaining width.
-                        val maxCoverW = stageW * (if (hasSecondary) 0.68f else 0.72f)
-                        val rawCoverW = stageH * coverAspect
-                        val coverW: androidx.compose.ui.unit.Dp
-                        val coverH: androidx.compose.ui.unit.Dp
-                        if (rawCoverW > maxCoverW) {
-                            coverW = maxCoverW
-                            coverH = (maxCoverW / coverAspect).coerceAtMost(stageH)
+                    val hasSecondary = !secondaryArtUri.isNullOrBlank()
+                    val coverBitmap = rememberLoadedArtBitmap(
+                        game = target,
+                        preferredUri = primaryCoverUri,
+                        maxDimension = 540
+                    )
+                    val defaultCoverAspect = remember(target.systemId, preferFitPrimary, primaryCoverUri) {
+                        if (preferFitPrimary && primaryCoverUri == target.miximageUri) 1.35f
+                        else systemDefaultBoxAspect(target.systemId)
+                    }
+                    val coverAspect = remember(coverBitmap, defaultCoverAspect) {
+                        if (coverBitmap != null && coverBitmap.height > 0) {
+                            (coverBitmap.width.toFloat() / coverBitmap.height.toFloat()).coerceIn(0.54f, 1.85f)
                         } else {
-                            coverW = rawCoverW
-                            coverH = stageH
+                            defaultCoverAspect
                         }
+                    }
 
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    // Custom single-pass Layout measuring assets ONCE at their constant full State-2 size and
+                    // scaling/centering them purely in GPU floating-point graphicsLayer coordinates (zero integer
+                    // re-measurement, zero pixel-parity jitter, zero tremble, pixel-symmetric horizontal margins).
+                    val densityLocal = androidx.compose.ui.platform.LocalDensity.current
+                    val gapPx = remember(densityLocal) { with(densityLocal) { 14.dp.roundToPx() } }
+                    val baseStageHPx = remember(densityLocal, baseStageHeightDp) {
+                        with(densityLocal) { baseStageHeightDp.roundToPx() }.coerceAtLeast(1)
+                    }
+                    val secondaryAspect = if (isSecondaryScreenshot) 1.33f else 1.0f
+                    val secondaryHeightFrac = if (isSecondaryScreenshot) 0.90f else 0.82f
+                    androidx.compose.ui.layout.Layout(
+                        content = {
                             val coverShape = RoundedCornerShape(12.dp)
                             val hasCoverLoaded = coverBitmap != null
                             if (preferFitPrimary) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .width(coverW)
-                                        .height(coverH)
-                                ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                     if (coverBitmap != null) {
                                         androidx.compose.foundation.Image(
                                             bitmap = coverBitmap,
@@ -1235,9 +1235,7 @@ private fun GameInspectorPane(
                                     color = androidx.compose.ui.graphics.Color.Transparent,
                                     border = if (hasCoverLoaded) BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)) else null,
                                     shadowElevation = if (hasCoverLoaded) 6.dp else 0.dp,
-                                    modifier = Modifier
-                                        .width(coverW)
-                                        .height(coverH)
+                                    modifier = Modifier.fillMaxSize()
                                 ) {
                                     if (coverBitmap != null) {
                                         androidx.compose.foundation.Image(
@@ -1260,14 +1258,7 @@ private fun GameInspectorPane(
                             }
 
                             if (hasSecondary) {
-                                val remainingW = (stageW - coverW - 12.dp).coerceAtLeast(48.dp)
-                                val secondaryMaxW = minOf(remainingW, stageW * 0.34f)
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .width(secondaryMaxW)
-                                        .fillMaxHeight()
-                                ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                                     GameArtImage(
                                         game = target,
                                         preferredUri = secondaryArtUri,
@@ -1275,16 +1266,13 @@ private fun GameInspectorPane(
                                         contentScale = ContentScale.Fit,
                                         showPlaceholder = false,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .fillMaxHeight(if (isSecondaryScreenshot) 0.80f else 0.60f)
+                                            .fillMaxSize()
                                             .padding(if (isSecondaryScreenshot) 2.dp else 4.dp)
                                     )
                                 }
                             } else {
                                 Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
+                                    modifier = Modifier.fillMaxSize(),
                                     verticalArrangement = Arrangement.Center
                                 ) {
                                     Text(
@@ -1310,6 +1298,102 @@ private fun GameInspectorPane(
                                     }
                                 }
                             }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(10.dp)
+                    ) { measurables, constraints ->
+                        val stageW = constraints.maxWidth.coerceAtLeast(1)
+                        val stageH = constraints.maxHeight.coerceAtLeast(1)
+                        val stageWf = stageW.toFloat()
+                        val stageHf = stageH.toFloat()
+                        val gapF = gapPx.toFloat()
+
+                        // Fixed State-2 base dimensions (constant during vertical Hero animation -> zero re-rasterization!)
+                        val maxCoverWf = stageWf * (if (hasSecondary) 0.62f else 0.56f)
+                        val baseHRef = baseStageHPx.toFloat()
+                        val baseRawCoverWf = baseHRef * coverAspect
+                        val baseCoverW = if (baseRawCoverWf > maxCoverWf) maxCoverWf.toInt().coerceAtLeast(1)
+                        else baseRawCoverWf.toInt().coerceAtLeast(1)
+                        val baseCoverH = if (baseRawCoverWf > maxCoverWf) (maxCoverWf / coverAspect).toInt().coerceIn(1, baseStageHPx)
+                        else baseStageHPx
+
+                        val coverPlaceable = measurables[0].measure(
+                            androidx.compose.ui.unit.Constraints.fixed(baseCoverW, baseCoverH)
+                        )
+
+                        // Exact floating-point target size for the current animated stageH
+                        val rawCoverWf = stageHf * coverAspect
+                        val targetCoverWf: Float
+                        val targetCoverHf: Float
+                        if (rawCoverWf > maxCoverWf) {
+                            targetCoverWf = maxCoverWf
+                            targetCoverHf = (maxCoverWf / coverAspect).coerceIn(1f, stageHf)
+                        } else {
+                            targetCoverWf = rawCoverWf
+                            targetCoverHf = stageHf
+                        }
+                        val coverScale = (targetCoverHf / baseCoverH.toFloat()).coerceIn(0.1f, 2.5f)
+                        val centerYf = stageHf * 0.5f
+
+                        if (hasSecondary && measurables.size > 1) {
+                            val maxSecWf = (stageWf * 0.34f - gapF).coerceAtLeast(1f)
+                            val baseSecTargetHf = baseHRef * secondaryHeightFrac
+                            val baseSecW = minOf(maxSecWf, baseSecTargetHf * secondaryAspect).toInt().coerceAtLeast(1)
+                            val baseSecH = minOf(baseSecTargetHf, baseSecW / secondaryAspect).toInt().coerceAtLeast(1)
+                            val secPlaceable = measurables[1].measure(
+                                androidx.compose.ui.unit.Constraints.fixed(baseSecW, baseSecH)
+                            )
+
+                            val secTargetHf = stageHf * secondaryHeightFrac
+                            val targetSecWf = minOf(maxSecWf, secTargetHf * secondaryAspect).coerceAtLeast(1f)
+                            val targetSecHf = minOf(secTargetHf, targetSecWf / secondaryAspect).coerceAtLeast(1f)
+                            val secScale = (targetSecHf / baseSecH.toFloat()).coerceIn(0.1f, 2.5f)
+
+                            val totalWf = targetCoverWf + gapF + targetSecWf
+                            val startXf = ((stageWf - totalWf) * 0.5f).coerceAtLeast(0f)
+                            val coverCenterXf = startXf + targetCoverWf * 0.5f
+                            val secCenterXf = startXf + targetCoverWf + gapF + targetSecWf * 0.5f
+
+                            layout(stageW, stageH) {
+                                coverPlaceable.placeRelativeWithLayer(0, 0) {
+                                    scaleX = coverScale
+                                    scaleY = coverScale
+                                    translationX = coverCenterXf - baseCoverW * 0.5f
+                                    translationY = centerYf - baseCoverH * 0.5f
+                                }
+                                secPlaceable.placeRelativeWithLayer(0, 0) {
+                                    scaleX = secScale
+                                    scaleY = secScale
+                                    translationX = secCenterXf - baseSecW * 0.5f
+                                    translationY = centerYf - baseSecH * 0.5f
+                                }
+                            }
+                        } else if (measurables.size > 1) {
+                            val textW = (stageW - targetCoverWf.toInt() - gapPx).coerceAtLeast(1)
+                            val textPlaceable = measurables[1].measure(
+                                androidx.compose.ui.unit.Constraints.fixed(textW, stageH)
+                            )
+                            val coverCenterXf = targetCoverWf * 0.5f
+                            layout(stageW, stageH) {
+                                coverPlaceable.placeRelativeWithLayer(0, 0) {
+                                    scaleX = coverScale
+                                    scaleY = coverScale
+                                    translationX = coverCenterXf - baseCoverW * 0.5f
+                                    translationY = centerYf - baseCoverH * 0.5f
+                                }
+                                textPlaceable.placeRelative(targetCoverWf.toInt() + gapPx, 0)
+                            }
+                        } else {
+                            val coverCenterXf = stageWf * 0.5f
+                            layout(stageW, stageH) {
+                                coverPlaceable.placeRelativeWithLayer(0, 0) {
+                                    scaleX = coverScale
+                                    scaleY = coverScale
+                                    translationX = coverCenterXf - baseCoverW * 0.5f
+                                    translationY = centerYf - baseCoverH * 0.5f
+                                }
+                            }
                         }
                     }
                 }
@@ -1327,66 +1411,67 @@ private fun GameInspectorPane(
                         }
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(if (showInlineActions) 0.52f else 0.44f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (!secondaryArtUri.isNullOrBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = target.cleanTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val devPub = listOfNotNull(target.developer, target.publisher)
-                                    .distinct()
-                                    .joinToString(" · ")
-                                if (devPub.isNotBlank()) {
-                                    Text(
-                                        text = devPub,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
+                // Title + Developer always stay at fixed natural height outside the weighted details block
+                // so toggling the Hero NEVER squishes or jumps the header.
+                if (!secondaryArtUri.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = target.cleanTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val devPub = listOfNotNull(target.developer, target.publisher)
+                            .distinct()
+                            .joinToString(" · ")
+                        if (devPub.isNotBlank()) {
+                            Text(
+                                text = devPub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
+                }
 
-                    // Scrollable metadata chips + description (touch + right stick) so heavy metadata never squeezes action buttons
+                if (detailsProg > 0.005f) {
+                    Spacer(modifier = Modifier.height(8.dp * detailsProg))
                     Column(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
-                            .weight(1f)
                             .fillMaxWidth()
+                            .height(fixedNoHeroDetailsHeight * detailsProg)
+                            .graphicsLayer { alpha = detailsProg }
+                            .clip(RoundedCornerShape(12.dp))
                             .verticalScroll(descScroll)
                     ) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             target.releaseYear?.let { MetaChip(it) }
                             target.genre?.let { MetaChip(it) }
-                            target.players?.let { MetaChip(stringResource(R.string.game_hub_meta_players, it)) }
                             target.rating?.let { r ->
-                                val stars = String.format(Locale.ROOT, "%.1f", r * 5f)
-                                MetaChip("★ $stars")
+                                GameLibraryUtils.normalizeRating(r)?.takeIf { it > 0f }?.let { norm ->
+                                    val stars = String.format(Locale.ROOT, "%.1f", norm * 5f)
+                                    MetaChip("★ $stars")
+                                }
                             }
                             if (target.playTimeSeconds > 0L) {
                                 MetaChip(GameLibraryUtils.formatPlayTime(target.playTimeSeconds))
                             }
-                            emulatorLabel?.let { MetaChip(it, emphasized = true) }
+                            emulatorBadge?.let { badge ->
+                                MetaChip(
+                                    label = badge.label,
+                                    emphasized = true,
+                                    iconBitmap = emulatorIcon
+                                )
+                            }
                         }
 
                         Surface(
@@ -1399,7 +1484,9 @@ private fun GameInspectorPane(
                                     .fillMaxWidth()
                                     .padding(horizontal = 10.dp, vertical = 8.dp)
                             ) {
-                                val desc = target.description?.takeIf { it.isNotBlank() }
+                                val desc = remember(target.description) {
+                                    GameLibraryUtils.decodeHtmlEntities(target.description)?.trim()?.takeIf { it.isNotBlank() }
+                                }
                                 Text(
                                     text = desc ?: stringResource(R.string.game_hub_no_description),
                                     style = MaterialTheme.typography.bodySmall,
@@ -1412,6 +1499,7 @@ private fun GameInspectorPane(
 
                 // Pinned action bar outside weighted zones so Play / Fav / Scrape / Options are always full-height & visible
                 if (showInlineActions) {
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1545,21 +1633,42 @@ private fun GameInspectorPane(
 @Composable
 private fun MetaChip(
     label: String,
-    emphasized: Boolean = false
+    emphasized: Boolean = false,
+    iconBitmap: androidx.compose.ui.graphics.ImageBitmap? = null
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CircleShape,
         color = if (emphasized) colors.primaryContainer else colors.surfaceContainerHigh
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (emphasized) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(
+                start = if (iconBitmap != null) 5.dp else 8.dp,
+                end = 8.dp,
+                top = 4.dp,
+                bottom = 4.dp
+            )
+        ) {
+            if (iconBitmap != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = iconBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .clip(CircleShape)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (emphasized) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

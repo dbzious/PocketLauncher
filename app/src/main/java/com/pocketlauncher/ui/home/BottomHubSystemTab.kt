@@ -12,6 +12,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -97,12 +99,15 @@ internal fun BottomHubSystemTab(
         )
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(500L)
-            volume = readTopVolume()
-            topBrightness = readTopBrightness()
-            canWriteSettings = Settings.System.canWrite(context)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                volume = readTopVolume()
+                topBrightness = readTopBrightness()
+                canWriteSettings = Settings.System.canWrite(context)
+                delay(500L)
+            }
         }
     }
 
