@@ -126,7 +126,7 @@ internal fun systemDefaultBoxAspect(systemId: String): Float = when (systemId.lo
 private fun formatCompactRating(rating: Float?): String? {
     val normalized = GameLibraryUtils.normalizeRating(rating) ?: return null
     if (normalized <= 0f) return null
-    return String.format(Locale.US, "%.1f", normalized * 10f)
+    return String.format(Locale.US, "%.1f", normalized * 5f)
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)

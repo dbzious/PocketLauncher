@@ -401,3 +401,30 @@ internal fun GameArtImage(
         }
     }
 }
+
+private val packageIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+@Composable
+internal fun rememberPackageIconBitmap(
+    packageName: String?,
+    sizePx: Int = 48
+): ImageBitmap? {
+    val pkg = packageName?.takeIf { it.isNotBlank() } ?: return null
+    val context = LocalContext.current
+    val cacheKey = "$pkg@$sizePx"
+    var icon by remember(cacheKey) { mutableStateOf(packageIconCache[cacheKey]) }
+    LaunchedEffect(cacheKey) {
+        if (icon != null) return@LaunchedEffect
+        val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val drawable = context.packageManager.getApplicationIcon(pkg)
+                drawable.toBitmap(sizePx, sizePx).asImageBitmap()
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            packageIconCache[cacheKey] = loaded
+            icon = loaded
+        }
+    }
+    return icon
+}

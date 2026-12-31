@@ -563,13 +563,17 @@ internal fun GameHubSecondaryPreview(
                     if (target.androidComponentName != null) emptyList()
                     else EmulatorCatalog.getInstalledEmulatorsForSystem(context, target.systemId)
                 }
-                val currentEmulatorLabel = remember(target.customEmulatorPackage, prefs.gameHubSystemEmulators, installedEmulators) {
-                    val pkg = target.customEmulatorPackage ?: prefs.gameHubSystemEmulators[target.systemId]
-                    installedEmulators.firstOrNull { it.packageName == pkg }?.definition?.displayName
-                        ?: installedEmulators.firstOrNull()?.definition?.displayName
-                        ?: pkg?.substringAfterLast('.')
-                        ?: context.getString(R.string.game_hub_detail_emulator_default)
+                val currentEmulatorBadge = remember(
+                    target.customEmulatorPackage,
+                    prefs.gameHubSystemEmulators,
+                    prefs.gameHubRetroArchCores,
+                    installedEmulators
+                ) {
+                    EmulatorCatalog.resolveEmulatorBadge(context, target, prefs, installedEmulators)
                 }
+                val currentEmulatorLabel = currentEmulatorBadge?.label
+                    ?: context.getString(R.string.game_hub_detail_emulator_default)
+                val currentEmulatorIcon = rememberPackageIconBitmap(currentEmulatorBadge?.packageName)
 
                 LaunchedEffect(heroArtUri) {
                     GameLibraryRepository.setCompanionBackdropUri(heroArtUri)
@@ -716,14 +720,14 @@ internal fun GameHubSecondaryPreview(
                             }
                         }
 
-                        // Top-Start: Sleek dark glass capsule (System · Year · ★ Rating)
-                        val metaLabel = remember(systemInfo, target.releaseYear, target.rating) {
+                        // Top-Start: Sleek dark glass capsule (Year · ★ Rating / 5)
+                        val metaLabel = remember(target.releaseYear, target.rating) {
                             buildList<String> {
-                                systemInfo?.shortCode?.let { add(it) }
                                 target.releaseYear?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                target.rating?.takeIf { it > 0f }?.let { r ->
-                                    val stars = if (r <= 1f) r * 5f else r.coerceAtMost(5f)
-                                    add("★ ${String.format(java.util.Locale.ROOT, "%.1f", stars)}")
+                                target.rating?.let { r ->
+                                    GameLibraryUtils.normalizeRating(r)?.takeIf { it > 0f }?.let { norm ->
+                                        add("★ ${String.format(java.util.Locale.ROOT, "%.1f", norm * 5f)}")
+                                    }
                                 }
                             }.joinToString(" · ")
                         }
@@ -810,12 +814,23 @@ internal fun GameHubSecondaryPreview(
                                                 .clip(CircleShape)
                                                 .clickable { showEmulatorPicker = true }
                                         ) {
-                                            Icon(
-                                                Icons.Rounded.Tune,
-                                                contentDescription = null,
-                                                tint = Color.White.copy(alpha = 0.82f),
-                                                modifier = Modifier.size(15.dp)
-                                            )
+                                            if (currentEmulatorIcon != null) {
+                                                androidx.compose.foundation.Image(
+                                                    bitmap = currentEmulatorIcon,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(15.dp)
+                                                        .clip(CircleShape)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    Icons.Rounded.Tune,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.82f),
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
                                             Text(
                                                 text = currentEmulatorLabel,
                                                 style = MaterialTheme.typography.labelMedium,
