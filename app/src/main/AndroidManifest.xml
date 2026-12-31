@@ -48,7 +48,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:resizeableActivity="true"
-            android:taskAffinity="com.pocketlauncher.manual" />
+            android:taskAffinity="${applicationId}.manual" />
 
         <activity
             android:name=".LauncherEntryActivity"
@@ -87,7 +87,7 @@
             android:exported="true"
             android:launchMode="singleInstance"
             android:resizeableActivity="true"
-            android:taskAffinity="com.pocketlauncher.pin"
+            android:taskAffinity="${applicationId}.pin"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
