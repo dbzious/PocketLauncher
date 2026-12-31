@@ -82,7 +82,8 @@ object GamelistXmlParser {
     private fun childText(parent: Element, tagName: String): String? {
         val list = parent.getElementsByTagName(tagName)
         if (list.length == 0) return null
-        return list.item(0)?.textContent?.trim()?.takeIf { it.isNotBlank() }
+        val raw = list.item(0)?.textContent?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return GameLibraryUtils.decodeHtmlEntities(raw)?.trim()?.takeIf { it.isNotBlank() }
     }
 
     internal fun parseEsDeTimestamp(raw: String?): Long {

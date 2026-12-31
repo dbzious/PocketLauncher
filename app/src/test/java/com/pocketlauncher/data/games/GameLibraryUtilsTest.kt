@@ -58,4 +58,20 @@ class GameLibraryUtilsTest {
         assertTrue(GameLibraryUtils.isHiddenOrBiosPath(".nomedia"))
         assertTrue(GameLibraryUtils.isHiddenOrBiosPath("BIOS"))
     }
+
+    @Test
+    fun decodeHtmlEntities_handlesNamedDoubleEscapedAndNumericEntities() {
+        assertEquals(
+            "\"Novela visual\" & aventura",
+            GameLibraryUtils.decodeHtmlEntities("&quot;Novela visual&quot; &amp; aventura")
+        )
+        assertEquals(
+            "\"Double escaped\" it's <ok>",
+            GameLibraryUtils.decodeHtmlEntities("&amp;quot;Double escaped&amp;quot; it&#39;s &lt;ok&gt;")
+        )
+        assertEquals(
+            "Pokémon — 999",
+            GameLibraryUtils.decodeHtmlEntities("Pok&#233;mon &mdash; 999")
+        )
+    }
 }

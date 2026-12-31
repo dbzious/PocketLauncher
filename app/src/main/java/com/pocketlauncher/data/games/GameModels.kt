@@ -274,6 +274,57 @@ object GameLibraryUtils {
         return keys.toList()
     }
 
+    private val HTML_ENTITY_REGEX = Regex("&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);")
+
+    /**
+     * Decodes common HTML/XML character entities (including numeric decimal/hex entities and
+     * double-escaped `&amp;quot;` from scraped ES-DE gamelists) into plain text.
+     */
+    fun decodeHtmlEntities(raw: String?): String? {
+        if (raw == null || raw.isEmpty() || !raw.contains('&')) return raw
+        var current: String = raw
+        repeat(2) {
+            if (!current.contains('&')) return current
+            val decoded = HTML_ENTITY_REGEX.replace(current) { match ->
+                val token = match.groupValues[1]
+                when {
+                    token.startsWith("#x", ignoreCase = true) -> {
+                        val cp = token.substring(2).toIntOrNull(16)
+                        if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp))
+                        else match.value
+                    }
+                    token.startsWith("#") -> {
+                        val cp = token.substring(1).toIntOrNull(10)
+                        if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp))
+                        else match.value
+                    }
+                    else -> when (token.lowercase(Locale.ROOT)) {
+                        "quot" -> "\""
+                        "apos" -> "'"
+                        "amp" -> "&"
+                        "lt" -> "<"
+                        "gt" -> ">"
+                        "nbsp" -> " "
+                        "ndash" -> "–"
+                        "mdash" -> "—"
+                        "hellip" -> "…"
+                        "lsquo" -> "‘"
+                        "rsquo" -> "’"
+                        "ldquo" -> "“"
+                        "rdquo" -> "”"
+                        "copy" -> "©"
+                        "reg" -> "®"
+                        "trade" -> "™"
+                        else -> match.value
+                    }
+                }
+            }
+            if (decoded == current) return decoded
+            current = decoded
+        }
+        return current
+    }
+
     fun resolveMediaUri(mediaMap: Map<String, String>, candidates: List<String>): String? {
         if (mediaMap.isEmpty()) return null
         for (key in candidates) {
