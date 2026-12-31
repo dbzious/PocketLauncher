@@ -100,7 +100,7 @@ object IconPackManager {
     private const val MAX_CACHED_PACKS = 3
 
     private val loadedPackIcons = ConcurrentHashMap<String, Map<String, ImageBitmap>>()
-    private val fastDiskMemCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val fastDiskMemCache = android.util.LruCache<String, ImageBitmap>(128)
     @Volatile
     private var diskCacheRoot: File? = null
     private val cacheOrder = ArrayDeque<String>()
@@ -125,12 +125,12 @@ object IconPackManager {
 
     private fun readDiskIcon(packKey: String, componentKey: String): ImageBitmap? {
         val memKey = "$packKey|$componentKey"
-        fastDiskMemCache[memKey]?.let { return it }
+        fastDiskMemCache.get(memKey)?.let { return it }
         val file = diskIconFile(packKey, componentKey) ?: return null
         if (!file.exists()) return null
         val bmp = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
         val img = bmp.asImageBitmap()
-        fastDiskMemCache[memKey] = img
+        fastDiskMemCache.put(memKey, img)
         return img
     }
 
@@ -331,16 +331,33 @@ object IconPackManager {
         return if (loadedPackIcons.containsKey(key)) app.icon else null
     }
 
-    private val customIconCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+    private val customIconCache = android.util.LruCache<String, ImageBitmap>(64)
     private val parsedFilterCache = java.util.concurrent.ConcurrentHashMap<String, AppFilterData>()
     private val packDrawablesCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
+    fun trimMemory(aggressive: Boolean) {
+        fastDiskMemCache.evictAll()
+        parsedFilterCache.clear()
+        packDrawablesCache.clear()
+        if (aggressive) {
+            customIconCache.evictAll()
+            synchronized(cacheOrder) {
+                while (cacheOrder.size > 1) {
+                    val evicted = cacheOrder.removeFirst()
+                    loadedPackIcons.remove(evicted)
+                }
+            }
+        } else {
+            customIconCache.trimToSize(32)
+        }
+    }
+
     fun getCachedCustomIcon(iconPackPackage: String, drawableName: String): ImageBitmap? {
         val key = "$iconPackPackage/$drawableName"
-        customIconCache[key]?.let { return it }
+        customIconCache.get(key)?.let { return it }
         val fromDisk = readDiskIcon("__custom__$iconPackPackage", drawableName)
         if (fromDisk != null) {
-            customIconCache[key] = fromDisk
+            customIconCache.put(key, fromDisk)
         }
         return fromDisk
     }
@@ -352,11 +369,11 @@ object IconPackManager {
     ): ImageBitmap? {
         initDiskCache(context)
         val key = "$iconPackPackage/$drawableName"
-        customIconCache[key]?.let { return it }
+        customIconCache.get(key)?.let { return it }
         return withContext(Dispatchers.IO) {
             val fromDisk = readDiskIcon("__custom__$iconPackPackage", drawableName)
             if (fromDisk != null) {
-                customIconCache[key] = fromDisk
+                customIconCache.put(key, fromDisk)
                 return@withContext fromDisk
             }
             val rawBitmap = if (iconPackPackage == STOCK_PACK_SENTINEL) {
@@ -372,7 +389,7 @@ object IconPackManager {
             }
             if (rawBitmap != null) {
                 val bmp = rawBitmap.asImageBitmap()
-                customIconCache[key] = bmp
+                customIconCache.put(key, bmp)
                 writeDiskIcon("__custom__$iconPackPackage", drawableName, rawBitmap)
                 bmp
             } else {
