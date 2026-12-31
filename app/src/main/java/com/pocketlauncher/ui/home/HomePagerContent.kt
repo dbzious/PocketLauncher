@@ -1262,12 +1262,14 @@ internal fun HomePagerSection(
                                                     }
                                                 },
                                                 onLongClick = {
-                                                    if (hapticEnabled) {
-                                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                    }
-                                                    homeAux.widgetMenuTargetId = item.id
-                                                    if (!screenSettings.lockLayout) {
-                                                        homeAux.resizingWidgetId = item.id
+                                                    if (!homeAux.isEditingUi) {
+                                                        if (hapticEnabled) {
+                                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                        }
+                                                        homeAux.widgetMenuTargetId = item.id
+                                                        if (!screenSettings.lockLayout) {
+                                                            homeAux.resizingWidgetId = item.id
+                                                        }
                                                     }
                                                 }
                                             )

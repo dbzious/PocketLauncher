@@ -762,8 +762,8 @@ private fun HomeScreenBody(
                     }
                 }
             }
-            .pointerInput(params.screenSettings.dockEnabled, homeDrag.dockBounds, homeDrag.dockSlotBounds, isAnyDragging, homeAux.openFolderId, homeAux.resizingWidgetId, isOnSpecialPage) {
-                if (!params.screenSettings.dockEnabled || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || isOnSpecialPage) return@pointerInput
+            .pointerInput(params.screenSettings.dockEnabled, homeDrag.dockBounds, homeDrag.dockSlotBounds, isAnyDragging, homeAux.openFolderId, homeAux.resizingWidgetId, isOnSpecialPage, homeAux.isEditingUi) {
+                if (!params.screenSettings.dockEnabled || isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || isOnSpecialPage || homeAux.isEditingUi) return@pointerInput
                 awaitEachGesture {
                     if (latestIsOnSpecialPage) { awaitFirstDown(requireUnconsumed = false); return@awaitEachGesture }
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -901,6 +901,14 @@ private fun HomeDesktopStage(
     val homeGeometry = local.homeGeometry
     val editMove = local.editMove
     val latestEditSelection by rememberUpdatedState(homeAux.selectedItemIds)
+    val latestCurrentGridPage by rememberUpdatedState(currentGridPage)
+    val latestGridConfig by rememberUpdatedState(gridConfig)
+    val latestDockLeftPx by rememberUpdatedState(
+        if (params.screenSettings.dockEnabled && dockPosEffective == DockPosition.LEFT) local.dockWidthPx.toFloat() else 0f
+    )
+    val latestDockTopPx by rememberUpdatedState(
+        if (params.screenSettings.dockEnabled && dockPosEffective == DockPosition.TOP) local.dockHeightPx.toFloat() else 0f
+    )
 
     fun liveToolsFraction(): Float = if (!params.hasToolsPage || !params.hideDockInBottomHub) 0f else {
         (1f - (params.pagerState.currentPage + params.pagerState.currentPageOffsetFraction)).coerceIn(0f, 1f)
@@ -967,39 +975,64 @@ private fun HomeDesktopStage(
                         .background(Color.Transparent)
                         .pointerInput(homeAux.isEditingUi) {
                             if (!homeAux.isEditingUi) return@pointerInput
-                            var travel = Offset.Zero
-                            detectDragGestures(
-                                onDragStart = { position ->
-                                    val col = ((position.x - 8.dp.toPx()) / homeGeometry.cellWidthPx).toInt()
-                                    val row = ((position.y - 8.dp.toPx()) / homeGeometry.cellHeightPx).toInt()
-                                    val anchor = latestHomeItems.firstOrNull { it.page == currentGridPage && col in it.col until it.col + it.colSpan && row in it.row until it.row + it.rowSpan }
-                                    if (anchor != null) { editMove.begin(latestHomeItems, latestEditSelection, anchor); homeAux.selectedItemIds = editMove.ids }
-                                    travel = Offset.Zero
-                                },
-                                onDrag = { change, amount ->
-                                    if (editMove.active) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val cellW = homeGeometry.cellWidthPx.coerceAtLeast(1f)
+                                val cellH = homeGeometry.cellHeightPx.coerceAtLeast(1f)
+                                val col = ((down.position.x - latestDockLeftPx - 8.dp.toPx()) / cellW).toInt()
+                                val row = ((down.position.y - latestDockTopPx - 8.dp.toPx()) / cellH).toInt()
+                                val anchor = latestHomeItems.firstOrNull {
+                                    it.page == latestCurrentGridPage &&
+                                        col in it.col until it.col + it.colSpan &&
+                                        row in it.row until it.row + it.rowSpan
+                                } ?: return@awaitEachGesture
+                                var travel = Offset.Zero
+                                var dragging = false
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null || !change.pressed) {
+                                        if (dragging && editMove.active) {
+                                            HomeGridRepository.moveItemsTogether(
+                                                context,
+                                                homeScreenKey,
+                                                editMove.ids,
+                                                editMove.page,
+                                                editMove.delta.first,
+                                                editMove.delta.second,
+                                                latestGridConfig
+                                            )
+                                            editMove.cancel()
+                                            homeDrag.edgeDirection = 0
+                                            homeDrag.oppositeDropDirection = 0
+                                        }
+                                        break
+                                    }
+                                    val step = change.positionChange()
+                                    travel += step
+                                    if (!dragging && travel.getDistance() > touchSlop) {
+                                        dragging = true
+                                        editMove.begin(latestHomeItems, latestEditSelection, anchor)
+                                        homeAux.selectedItemIds = editMove.ids
+                                    }
+                                    if (dragging && editMove.active) {
                                         change.consume()
-                                        travel += amount
-                                        editMove.delta = (travel.x / homeGeometry.cellWidthPx).roundToInt() to (travel.y / homeGeometry.cellHeightPx).roundToInt()
+                                        val rawDx = (travel.x / homeGeometry.cellWidthPx.coerceAtLeast(1f)).roundToInt()
+                                        val rawDy = (travel.y / homeGeometry.cellHeightPx.coerceAtLeast(1f)).roundToInt()
+                                        editMove.delta = editMove.clampedDelta(rawDx, rawDy, latestGridConfig)
                                         val finger = homeDrag.gridOriginInRoot + change.position
                                         homeDrag.edgeDirection = computeEdgeDirection(finger.x)
                                         homeDrag.oppositeDropDirection = computeOppositeDropDirection(finger.y)
                                     }
-                                },
-                                onDragEnd = {
-                                    if (editMove.active) HomeGridRepository.moveItemsTogether(context, homeScreenKey, editMove.ids, editMove.page, editMove.delta.first, editMove.delta.second, gridConfig)
-                                    editMove.cancel()
-                                    homeDrag.edgeDirection = 0
-                                    homeDrag.oppositeDropDirection = 0
-                                },
-                                onDragCancel = { editMove.cancel(); homeDrag.edgeDirection = 0; homeDrag.oppositeDropDirection = 0 }
-                            )
+                                }
+                            }
                         }
                         .onGloballyPositioned { coords ->
                             local.rawGridOriginInRoot = coords.positionInRoot()
                         }
-                        .pointerInput(params.swipeDownOneFinger, params.swipeDownTwoFingers, isAnyDragging, homeAux.openFolderId, params.homeItems, currentGridPage, homeAux.resizingWidgetId) {
-                            if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null ||
+                        .pointerInput(params.swipeDownOneFinger, params.swipeDownTwoFingers, isAnyDragging, homeAux.openFolderId, params.homeItems, currentGridPage, homeAux.resizingWidgetId, homeAux.isEditingUi) {
+                            if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || homeAux.isEditingUi ||
                                 (params.swipeDownOneFinger == SwipeDownAction.NONE && params.swipeDownTwoFingers == SwipeDownAction.NONE)
                             ) return@pointerInput
                             awaitEachGesture {
@@ -1053,8 +1086,8 @@ private fun HomeDesktopStage(
                                 }
                             }
                         }
-                        .pointerInput(!isAnyDragging && homeAux.openFolderId == null, homeAux.resizingWidgetId, latestIsOnSpecialPage) {
-                            if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || latestIsOnSpecialPage) return@pointerInput
+                        .pointerInput(!isAnyDragging && homeAux.openFolderId == null && !homeAux.isEditingUi, homeAux.resizingWidgetId, latestIsOnSpecialPage) {
+                            if (isAnyDragging || homeAux.openFolderId != null || homeAux.resizingWidgetId != null || latestIsOnSpecialPage || homeAux.isEditingUi) return@pointerInput
                             var totalUp = 0f
                             var triggered = false
                             detectVerticalDragGestures(

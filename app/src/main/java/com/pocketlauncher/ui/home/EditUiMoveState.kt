@@ -23,6 +23,20 @@ internal class EditUiMoveState {
         delta = 0 to 0
     }
 
+    /** Clamps a group translation delta so every selected item stays inside the grid as one rigid block. */
+    fun clampedDelta(rawDeltaCol: Int, rawDeltaRow: Int, config: GridConfig): Pair<Int, Int> {
+        if (originals.isEmpty()) return 0 to 0
+        val minCol = originals.minOf { it.col }
+        val maxColEnd = originals.maxOf { it.col + it.colSpan }
+        val minRow = originals.minOf { it.row }
+        val maxRowEnd = originals.maxOf { it.row + it.rowSpan }
+        val minDeltaCol = -minCol
+        val maxDeltaCol = (config.columns - maxColEnd).coerceAtLeast(minDeltaCol)
+        val minDeltaRow = -minRow
+        val maxDeltaRow = (config.rows - maxRowEnd).coerceAtLeast(minDeltaRow)
+        return rawDeltaCol.coerceIn(minDeltaCol, maxDeltaCol) to rawDeltaRow.coerceIn(minDeltaRow, maxDeltaRow)
+    }
+
     fun preview(items: List<HomeItem>, config: GridConfig): List<HomeItem>? {
         if (!active || originals.any { original -> items.firstOrNull { it.id == original.id } != original }) return null
         return HomeGridRepository.planGroupMove(items, ids, page, delta.first, delta.second, config)

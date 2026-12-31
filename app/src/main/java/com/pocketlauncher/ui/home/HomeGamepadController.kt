@@ -209,14 +209,21 @@ internal fun installHomeGamepadHandler(
                         }
                         val dx = if (action == GamepadAction.DPAD_LEFT) -1 else if (action == GamepadAction.DPAD_RIGHT) 1 else 0
                         val dy = if (action == GamepadAction.DPAD_UP) -1 else if (action == GamepadAction.DPAD_DOWN) 1 else 0
-                        val focusedWidget = item?.takeIf { it.isResizableTile }
-                        val rawCol = if (!editMove.active && focusedWidget != null && dx > 0) focusedWidget.col + focusedWidget.colSpan else cell.first + dx
-                        val rawRow = if (!editMove.active && focusedWidget != null && dy > 0) focusedWidget.row + focusedWidget.rowSpan else cell.second + dy
-                        val rawNext = rawCol.coerceIn(0, gridConfig.columns - 1) to rawRow.coerceIn(0, gridConfig.rows - 1)
-                        val nextWidget = if (editMove.active || isOnToolsPage) null else homeItems.firstOrNull { it.isResizableTile && it.page == currentGridPage && rawNext.first in it.col until it.col + it.colSpan && rawNext.second in it.row until it.row + it.rowSpan }
-                        val next = if (nextWidget != null) nextWidget.col to nextWidget.row else rawNext
-                        homeAux.focusedCell = next
-                        if (editMove.active) editMove.delta = editMove.delta.first + next.first - cell.first to editMove.delta.second + next.second - cell.second
+                        if (editMove.active) {
+                            val nextDelta = editMove.clampedDelta(editMove.delta.first + dx, editMove.delta.second + dy, gridConfig)
+                            val stepX = nextDelta.first - editMove.delta.first
+                            val stepY = nextDelta.second - editMove.delta.second
+                            editMove.delta = nextDelta
+                            homeAux.focusedCell = (cell.first + stepX).coerceIn(0, gridConfig.columns - 1) to
+                                (cell.second + stepY).coerceIn(0, gridConfig.rows - 1)
+                        } else {
+                            val focusedWidget = item?.takeIf { it.isResizableTile }
+                            val rawCol = if (focusedWidget != null && dx > 0) focusedWidget.col + focusedWidget.colSpan else cell.first + dx
+                            val rawRow = if (focusedWidget != null && dy > 0) focusedWidget.row + focusedWidget.rowSpan else cell.second + dy
+                            val rawNext = rawCol.coerceIn(0, gridConfig.columns - 1) to rawRow.coerceIn(0, gridConfig.rows - 1)
+                            val nextWidget = if (isOnToolsPage) null else homeItems.firstOrNull { it.isResizableTile && it.page == currentGridPage && rawNext.first in it.col until it.col + it.colSpan && rawNext.second in it.row until it.row + it.rowSpan }
+                            homeAux.focusedCell = if (nextWidget != null) nextWidget.col to nextWidget.row else rawNext
+                        }
                         bumpGamepadFocusTick()
                         return@run true
                     }
