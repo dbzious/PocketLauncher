@@ -1244,25 +1244,30 @@ internal fun SettingsSystemPage(
                             }
                         }
 
+                        val importScope = rememberCoroutineScope()
                         val importBackupLauncher = rememberLauncherForActivityResult(
                             ActivityResultContracts.OpenDocument()
                         ) { uri ->
                             if (uri != null) {
-                                val result = runCatching {
-                                    val raw = context.contentResolver.openInputStream(uri)?.use { inp ->
-                                        inp.bufferedReader(Charsets.UTF_8).readText()
-                                    } ?: return@runCatching null
-                                    com.pocketlauncher.data.BackupManager.importJson(context, raw)
-                                }.getOrNull()
-                                Toast.makeText(
-                                    context,
-                                    when {
-                                        result == null -> context.getString(R.string.settings_backup_failed)
-                                        result.skippedItems > 0 -> context.getString(R.string.settings_backup_imported_partial, result.skippedItems)
-                                        else -> context.getString(R.string.settings_backup_imported)
-                                    },
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                importScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val result = runCatching {
+                                        val raw = context.contentResolver.openInputStream(uri)?.use { inp ->
+                                            inp.bufferedReader(Charsets.UTF_8).readText()
+                                        } ?: return@runCatching null
+                                        com.pocketlauncher.data.BackupManager.importJson(context.applicationContext, raw)
+                                    }.getOrNull()
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                        Toast.makeText(
+                                            context,
+                                            when {
+                                                result == null -> context.getString(R.string.settings_backup_failed)
+                                                result.skippedItems > 0 -> context.getString(R.string.settings_backup_imported_partial, result.skippedItems)
+                                                else -> context.getString(R.string.settings_backup_imported)
+                                            },
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
                             }
                         }
 

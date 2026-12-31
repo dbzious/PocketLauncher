@@ -208,6 +208,7 @@ object RetroAchievementsService {
         val completed = AtomicInteger(0)
         val matched = AtomicInteger(0)
         val updatedSummaries = _summariesByGameId.value.toMutableMap()
+        val pendingLibraryUpdates = mutableMapOf<String, Pair<String?, Int>>()
         var hashesDirty = false
         var summariesDirty = false
 
@@ -291,7 +292,7 @@ object RetroAchievementsService {
                         if (raGameId != null && !scanCancelRequested) {
                             consoleGame = consoleList.firstOrNull { it.id == raGameId }
                             if (game.romHash != hash || game.raGameId != raGameId) {
-                                GameLibraryRepository.updateGameEntry(appContext, game.copy(romHash = hash, raGameId = raGameId))
+                                pendingLibraryUpdates[game.id] = hash to raGameId
                             }
                             val userProg = userCompletionByGameId[raGameId]
                             val existing = updatedSummaries[game.id]
@@ -345,6 +346,10 @@ object RetroAchievementsService {
                         val snapshot = updatedSummaries.toMap()
                         _summariesByGameId.value = snapshot
                         runCatching { saveRaCache(appContext, snapshot) }
+                        if (pendingLibraryUpdates.isNotEmpty()) {
+                            GameLibraryRepository.updateGameRaMetadataBatch(appContext, pendingLibraryUpdates.toMap())
+                            pendingLibraryUpdates.clear()
+                        }
                         if (hashesDirty) {
                             runCatching { saveHashCache(appContext) }
                             hashesDirty = false
@@ -363,6 +368,10 @@ object RetroAchievementsService {
             }
             matched.get()
         } finally {
+            if (pendingLibraryUpdates.isNotEmpty()) {
+                GameLibraryRepository.updateGameRaMetadataBatch(appContext, pendingLibraryUpdates.toMap())
+                pendingLibraryUpdates.clear()
+            }
             if (summariesDirty || updatedSummaries.size != _summariesByGameId.value.size) {
                 val snapshot = updatedSummaries.toMap()
                 _summariesByGameId.value = snapshot
@@ -620,7 +629,7 @@ object RetroAchievementsService {
                         while (entry != null && entry.isDirectory) {
                             entry = zis.nextEntry
                         }
-                        if (entry != null && entry.size <= MAX_DIRECT_HASH_BYTES) {
+                        if (entry != null && (entry.size < 0L || entry.size <= MAX_DIRECT_HASH_BYTES)) {
                             computeRaCompatibleMd5(zis, game.systemId, entry.size)
                         } else null
                     }
@@ -667,12 +676,31 @@ object RetroAchievementsService {
                 feedStream(stream, md)
             }
             GameSystem.SNES.id, "sfc", "pcengine", "pce", "tg16", "supergrafx" -> {
-                // Strip 512-byte copier/SMC header if present
-                if (fileSize > 512L && (fileSize % 1024L) == 512L) {
-                    val skipBuf = ByteArray(512)
-                    readFully(stream, skipBuf)
+                // Strip 512-byte copier/SMC header if present.
+                // When ZipEntry.size is unknown (-1L), read into memory to measure exact uncompressed length.
+                if (fileSize < 0L) {
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = stream.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > MAX_DIRECT_HASH_BYTES) {
+                            throw IllegalStateException("ROM exceeds max direct hash size")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    val bytes = out.toByteArray()
+                    val offset = if (bytes.size > 512 && (bytes.size % 1024) == 512) 512 else 0
+                    md.update(bytes, offset, bytes.size - offset)
+                } else {
+                    if (fileSize > 512L && (fileSize % 1024L) == 512L) {
+                        val skipBuf = ByteArray(512)
+                        readFully(stream, skipBuf)
+                    }
+                    feedStream(stream, md)
                 }
-                feedStream(stream, md)
             }
             "atari7800" -> {
                 // Strip 128-byte .a78 header ("ATARI7800" at bytes 1..9)

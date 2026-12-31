@@ -176,4 +176,83 @@ internal object GameScraperSearchHelpers {
             marqueeFallbackUrls = marqueeFallbacks
         )
     }
+
+    fun isPdfFile(file: java.io.File): Boolean = runCatching {
+        if (!file.isFile || file.length() < 5L) return false
+        val header = ByteArray(5)
+        val n = file.inputStream().use { it.read(header) }
+        n >= 5 && header[0] == '%'.code.toByte() && header[1] == 'P'.code.toByte() &&
+            header[2] == 'D'.code.toByte() && header[3] == 'F'.code.toByte() && header[4] == '-'.code.toByte()
+    }.getOrDefault(false)
+
+    fun executeDownloadToFile(
+        urlStr: String,
+        destFile: java.io.File,
+        maxBytes: Int,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        userAgent: String
+    ): Pair<Int, Long> = runCatching {
+        val conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            setRequestProperty("User-Agent", userAgent)
+        }
+        try {
+            val code = conn.responseCode
+            if (code in 200..299) {
+                if (conn.contentLengthLong > maxBytes) return@runCatching code to -1L
+                destFile.parentFile?.mkdirs()
+                var total = 0L
+                val ok = conn.inputStream.use { inp ->
+                    destFile.outputStream().use { out ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > maxBytes) return@use false
+                            out.write(buf, 0, n)
+                        }
+                        true
+                    }
+                }
+                if (!ok) {
+                    runCatching { destFile.delete() }
+                    code to -1L
+                } else {
+                    code to total
+                }
+            } else {
+                code to -1L
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrElse {
+        runCatching { destFile.delete() }
+        -1 to -1L
+    }
+
+    fun guessVideoExtension(url: String): String {
+        val lower = url.substringBefore('?').lowercase(Locale.ROOT)
+        return when {
+            lower.endsWith(".webm") -> "webm"
+            lower.endsWith(".mkv") -> "mkv"
+            else -> "mp4"
+        }
+    }
+
+    fun guessImageExtension(url: String, bytes: ByteArray): String {
+        if (bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) return "jpg"
+        if (bytes.size >= 4 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte()) return "png"
+        val lower = url.lowercase(Locale.ROOT)
+        return when {
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "jpg"
+            lower.endsWith(".webp") -> "webp"
+            else -> "png"
+        }
+    }
 }

@@ -163,6 +163,45 @@ object GameHubStorage {
         target.canonicalPath.startsWith(rootCanonical)
     }.getOrDefault(false)
 
+    fun saveMediaFile(
+        context: Context,
+        customTreeUri: String?,
+        systemId: String,
+        mediaType: String,
+        baseName: String,
+        extension: String,
+        sourceFile: File
+    ): String? {
+        if (!sourceFile.isFile) return null
+        val safeSystem = systemStorageFolderName(systemId)
+        val safeMediaType = sanitizeFileName(mediaType)
+        val safeBase = sanitizeFileName(baseName)
+        val safeExt = sanitizeExt(extension)
+        val fileName = "$safeBase.$safeExt"
+        if (!customTreeUri.isNullOrBlank()) {
+            val saved = saveToSafTree(
+                context = context,
+                treeUri = Uri.parse(customTreeUri),
+                segments = listOf(MEDIA_ROOT_FOLDER, safeSystem, safeMediaType),
+                fileName = fileName,
+                mimeType = mimeForExtension(safeExt),
+                writePayload = { out -> sourceFile.inputStream().use { inp -> inp.copyTo(out, 64 * 1024) } }
+            )
+            if (saved != null) return saved
+        }
+        return runCatching {
+            val root = defaultRootDir(context)
+            val dir = File(root, "$MEDIA_ROOT_FOLDER/$safeSystem/$safeMediaType")
+            val outFile = File(dir, fileName)
+            if (!isInsideRoot(root, outFile)) return@runCatching null
+            if (!dir.exists()) dir.mkdirs()
+            sourceFile.inputStream().use { inp ->
+                outFile.outputStream().use { out -> inp.copyTo(out, 64 * 1024) }
+            }
+            Uri.fromFile(outFile).toString()
+        }.getOrNull()
+    }
+
     fun saveMediaBytes(
         context: Context,
         customTreeUri: String?,
@@ -1144,35 +1183,66 @@ object GameHubStorage {
         mimeType: String,
         bytes: ByteArray,
         allowRetryOnStaleCache: Boolean = true
+    ): String? = saveToSafTree(
+        context = context,
+        treeUri = treeUri,
+        segments = segments,
+        fileName = fileName,
+        mimeType = mimeType,
+        writePayload = { out -> out.write(bytes) },
+        allowRetryOnStaleCache = allowRetryOnStaleCache
+    )
+
+    private fun saveToSafTree(
+        context: Context,
+        treeUri: Uri,
+        segments: List<String>,
+        fileName: String,
+        mimeType: String,
+        writePayload: (java.io.OutputStream) -> Unit,
+        allowRetryOnStaleCache: Boolean = true
     ): String? {
         val result = runCatching {
             var currentDocId = DocumentsContract.getTreeDocumentId(treeUri)
             for (segment in segments) {
                 currentDocId = findOrCreateChildDir(context, treeUri, currentDocId, segment) ?: return null
             }
+            val dirCacheKey = "$treeUri|$currentDocId"
+            val nameLower = fileName.lowercase(Locale.ROOT)
             val targetUri = synchronized(safDirLock) {
-                val children = queryChildrenStrict(context, treeUri, currentDocId)
-                    ?: run {
-                        Thread.sleep(40L)
-                        queryChildrenStrict(context, treeUri, currentDocId)
+                val cachedFiles = safFileUriCache[dirCacheKey] ?: run {
+                    val children = queryChildrenStrict(context, treeUri, currentDocId)
+                        ?: run {
+                            Thread.sleep(40L)
+                            queryChildrenStrict(context, treeUri, currentDocId)
+                        }
+                        ?: return@synchronized null
+                    HashMap<String, Uri>(children.size).also { map ->
+                        children.forEach { child ->
+                            if (!child.isDirectory) {
+                                map[child.name.lowercase(Locale.ROOT)] = child.uri
+                            }
+                        }
+                        safFileUriCache[dirCacheKey] = map
                     }
-                    ?: return@synchronized null
-                val existing = children.firstOrNull { !it.isDirectory && it.name.equals(fileName, ignoreCase = true) }
-                existing?.uri ?: DocumentsContract.createDocument(
+                }
+                cachedFiles[nameLower] ?: DocumentsContract.createDocument(
                     context.contentResolver,
                     DocumentsContract.buildDocumentUriUsingTree(treeUri, currentDocId),
                     mimeType,
                     fileName
-                )
+                )?.also { createdUri ->
+                    cachedFiles[nameLower] = createdUri
+                }
             } ?: return null
             context.contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
-                out.write(bytes)
+                writePayload(out)
             } ?: return null
             targetUri.toString()
         }.getOrNull()
         if (result == null && allowRetryOnStaleCache) {
             evictSafDirCache(treeUri)
-            return saveToSafTree(context, treeUri, segments, fileName, mimeType, bytes, allowRetryOnStaleCache = false)
+            return saveToSafTree(context, treeUri, segments, fileName, mimeType, writePayload, allowRetryOnStaleCache = false)
         }
         return result
     }
@@ -1267,6 +1337,7 @@ object GameHubStorage {
 
     private val safDirLock = Any()
     private val safDirDocIdCache = HashMap<String, String>()
+    private val safFileUriCache = HashMap<String, HashMap<String, Uri>>()
     private val DUPLICATE_DIR_REGEX = Regex("""^(.+?)\s*\(\d+\)$""")
 
     internal fun isAutoRenamedDuplicateDir(dirName: String, siblingDirNamesLower: Set<String>): Boolean {
@@ -1279,6 +1350,7 @@ object GameHubStorage {
         val prefix = "$treeUri|"
         synchronized(safDirLock) {
             safDirDocIdCache.keys.removeAll { it.startsWith(prefix) }
+            safFileUriCache.keys.removeAll { it.startsWith(prefix) }
         }
     }
 

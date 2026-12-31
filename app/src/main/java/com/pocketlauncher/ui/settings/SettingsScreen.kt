@@ -243,27 +243,33 @@ fun SettingsScreen(
     var confirmResetSection by remember { mutableStateOf(false) }
     var showExportBackupDialog by remember { mutableStateOf(false) }
     var includeCredentialsInExport by remember { mutableStateOf(false) }
+    val exportScope = androidx.compose.runtime.rememberCoroutineScope()
     val exportBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            val ok = runCatching {
-                val json = com.pocketlauncher.data.BackupManager.exportJson(
-                    context = context,
-                    includeCredentials = includeCredentialsInExport
-                )
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                } ?: return@runCatching false
-                true
-            }.getOrDefault(false)
-            android.widget.Toast.makeText(
-                context,
-                context.getString(
-                    if (ok) R.string.settings_backup_exported else R.string.settings_backup_failed
-                ),
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            val includeCreds = includeCredentialsInExport
+            exportScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val ok = runCatching {
+                    val json = com.pocketlauncher.data.BackupManager.exportJson(
+                        context = context.applicationContext,
+                        includeCredentials = includeCreds
+                    )
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: return@runCatching false
+                    true
+                }.getOrDefault(false)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(
+                            if (ok) R.string.settings_backup_exported else R.string.settings_backup_failed
+                        ),
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
     var confirmResetMappings by remember { mutableStateOf(false) }

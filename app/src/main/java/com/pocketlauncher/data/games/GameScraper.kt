@@ -244,19 +244,11 @@ object GameScraper {
 
             val savedUris = mutableMapOf<String, String>()
             review.stagedMedia.forEach { (mediaType, staged) ->
-                if (mediaType in keptMediaTypes && staged.tempFile.isFile) {
-                    val bytes = runCatching { staged.tempFile.readBytes() }.getOrNull()
-                    if (bytes != null && bytes.size >= 256) {
-                        GameHubStorage.saveMediaBytes(
-                            context = appContext,
-                            customTreeUri = customDataUri,
-                            systemId = system.id,
-                            mediaType = mediaType,
-                            baseName = baseName,
-                            extension = staged.extension,
-                            bytes = bytes
-                        )?.let { savedUris[mediaType] = it }
-                    }
+                if (mediaType in keptMediaTypes && staged.tempFile.isFile && staged.tempFile.length() >= 256L) {
+                    GameHubStorage.saveMediaFile(
+                        context = appContext, customTreeUri = customDataUri, systemId = system.id,
+                        mediaType = mediaType, baseName = baseName, extension = staged.extension, sourceFile = staged.tempFile
+                    )?.let { savedUris[mediaType] = it }
                 }
                 runCatching { staged.tempFile.delete() }
             }
@@ -297,7 +289,7 @@ object GameScraper {
             )
 
             if (savedUris.isNotEmpty()) {
-                com.pocketlauncher.ui.games.GameArtCache.clear()
+                com.pocketlauncher.ui.games.GameArtCache.evictUris(savedUris.values)
             }
             GameLibraryRepository.updateGameEntry(appContext, updatedEntry)
 
@@ -398,14 +390,18 @@ object GameScraper {
                             isManual -> MAX_HTTP_MANUAL_BYTES
                             else -> MAX_HTTP_IMAGE_BYTES
                         }
+                        if (isVideo || isManual) {
+                            val ext = if (isVideo) guessVideoExtension(url) else "pdf"
+                            val file = java.io.File(stageDir, "${token}_${mediaType}.$ext")
+                            val size = downloadToFileSuspend(url, file, limit)
+                            if (size < 256L || (isManual && !GameScraperSearchHelpers.isPdfFile(file))) {
+                                runCatching { file.delete() }; continue
+                            }
+                            return StagedScrapeMedia(mediaType, file, ext)
+                        }
                         val bytes = downloadBytesSuspend(url, limit) ?: continue
                         if (bytes.size < 256) continue
-                        if (isManual && !isPdfBytes(bytes)) continue
-                        val ext = when {
-                            isVideo -> guessVideoExtension(url)
-                            isManual -> "pdf"
-                            else -> guessImageExtension(url, bytes)
-                        }
+                        val ext = guessImageExtension(url, bytes)
                         val file = java.io.File(stageDir, "${token}_${mediaType}.$ext")
                         if (runCatching { file.writeBytes(bytes) }.isFailure) continue
                         return StagedScrapeMedia(mediaType, file, ext)
@@ -683,9 +679,9 @@ object GameScraper {
             coroutineScope {
                 games.map { game ->
                     async {
-                        if (cancelRequested) return@async
+                        if (cancelRequested || lastScreenScraperError != ScreenScraperError.NONE) return@async
                         semaphore.withPermit {
-                            if (cancelRequested) return@withPermit
+                            if (cancelRequested || lastScreenScraperError != ScreenScraperError.NONE) return@withPermit
                             val system = GameSystem.fromId(game.systemId) ?: return@withPermit
                             _progress.value = ScrapeProgress(
                                 active = true,
@@ -710,12 +706,12 @@ object GameScraper {
                                     pendingMetaBySystem
                                         .getOrPut(system.id) { mutableMapOf() }[metaEntry.baseKey] = metaEntry
                                 }
-                            } else if (!cancelRequested) {
+                            } else if (!cancelRequested && lastScreenScraperError == ScreenScraperError.NONE) {
                                 failedIds += game.id
                             }
                             val done = completedCount.incrementAndGet()
                             _progress.value = ScrapeProgress(
-                                active = !cancelRequested,
+                                active = !cancelRequested && lastScreenScraperError == ScreenScraperError.NONE,
                                 systemId = system.id,
                                 currentTitle = game.cleanTitle,
                                 completed = done,
@@ -1057,23 +1053,21 @@ object GameScraper {
                     isManual -> MAX_HTTP_MANUAL_BYTES
                     else -> MAX_HTTP_IMAGE_BYTES
                 }
+                if (isVideo || isManual) {
+                    val ext = if (isVideo) guessVideoExtension(url) else "pdf"
+                    val tmp = java.io.File.createTempFile("scrape_${mediaType}_", ".$ext", context.cacheDir)
+                    val saved = try {
+                        val size = downloadToFileSuspend(url, tmp, limit)
+                        if (size >= 256L && (!isManual || GameScraperSearchHelpers.isPdfFile(tmp))) {
+                            GameHubStorage.saveMediaFile(context, customDataUri, system.id, mediaType, baseName, ext, tmp)
+                        } else null
+                    } finally { runCatching { tmp.delete() } }
+                    if (saved != null) return saved
+                    continue
+                }
                 val bytes = downloadBytesSuspend(url, limit) ?: continue
                 if (bytes.size < 256) continue
-                if (isManual && !isPdfBytes(bytes)) continue
-                val ext = when {
-                    isVideo -> guessVideoExtension(url)
-                    isManual -> "pdf"
-                    else -> guessImageExtension(url, bytes)
-                }
-                val saved = GameHubStorage.saveMediaBytes(
-                    context = context,
-                    customTreeUri = customDataUri,
-                    systemId = system.id,
-                    mediaType = mediaType,
-                    baseName = baseName,
-                    extension = ext,
-                    bytes = bytes
-                )
+                val saved = GameHubStorage.saveMediaBytes(context, customDataUri, system.id, mediaType, baseName, guessImageExtension(url, bytes), bytes)
                 if (saved != null) return saved
             }
             return null
@@ -1596,172 +1590,25 @@ object GameScraper {
         context: Context,
         customDataUri: String?,
         system: GameSystem
-    ): LibretroSystemIndex? {
-        libretroIndexCache[system.id]?.let { return it }
-        val repoName = system.libretroSystemName?.replace(' ', '_') ?: return null
-        return indexLoadMutex.withLock {
-            libretroIndexCache[system.id]?.let { return@withLock it }
-            val cacheFile = "libretro_idx_${system.id}.json"
-            val cachedJson = GameHubStorage.readCacheJson(context, customDataUri, cacheFile)
-            val parsedCached = cachedJson?.let { parseLibretroIndexCache(it) }
-            if (parsedCached != null) {
-                libretroIndexCache[system.id] = parsedCached
-                return@withLock parsedCached
-            }
+    ): LibretroSystemIndex? = GameScraperLibretro.loadIndex(context, customDataUri, system) { httpGetTextSuspend(it) }
 
-            val apiUrl = "https://api.github.com/repos/libretro-thumbnails/$repoName/git/trees/master?recursive=1"
-            val rawTree = httpGetTextSuspend(apiUrl) ?: return@withLock null
-            val parsed = parseLibretroGitTree(rawTree) ?: return@withLock null
-            libretroIndexCache[system.id] = parsed
-            runCatching {
-                GameHubStorage.writeCacheJson(context, customDataUri, cacheFile, serializeLibretroIndex(parsed))
-            }
-            parsed
-        }
-    }
-
-    private fun parseLibretroGitTree(rawJson: String): LibretroSystemIndex? = runCatching {
-        val root = JSONObject(rawJson)
-        val tree = root.optJSONArray("tree") ?: return null
-        val boxarts = mutableMapOf<String, MutableList<String>>()
-        val snaps = mutableMapOf<String, MutableList<String>>()
-        val titles = mutableMapOf<String, MutableList<String>>()
-        for (i in 0 until tree.length()) {
-            val item = tree.optJSONObject(i) ?: continue
-            val path = item.optString("path")
-            if (!path.endsWith(".png", ignoreCase = true)) continue
-            val targetMap = when {
-                path.startsWith("Named_Boxarts/") -> boxarts
-                path.startsWith("Named_Snaps/") -> snaps
-                path.startsWith("Named_Titles/") -> titles
-                else -> continue
-            }
-            val fileName = path.substringAfter('/')
-            val key = normalizeMatchKey(fileName.removeSuffix(".png"))
-            if (key.isNotBlank()) {
-                targetMap.getOrPut(key) { mutableListOf() }.add(fileName)
-            }
-        }
-        LibretroSystemIndex(boxarts, snaps, titles)
-    }.getOrNull()
-
-    private fun serializeLibretroIndex(idx: LibretroSystemIndex): String {
-        fun listOfAll(map: Map<String, List<String>>): JSONArray {
-            val arr = JSONArray()
-            map.values.forEach { list -> list.forEach { arr.put(it) } }
-            return arr
-        }
-        return JSONObject().apply {
-            put("boxarts", listOfAll(idx.boxarts))
-            put("snaps", listOfAll(idx.snaps))
-            put("titles", listOfAll(idx.titles))
-        }.toString()
-    }
-
-    private fun parseLibretroIndexCache(raw: String): LibretroSystemIndex? = runCatching {
-        val root = JSONObject(raw)
-        fun readMap(key: String): Map<String, List<String>> {
-            val arr = root.optJSONArray(key) ?: return emptyMap()
-            val map = mutableMapOf<String, MutableList<String>>()
-            for (i in 0 until arr.length()) {
-                val fileName = arr.optString(i).takeIf { it.isNotBlank() } ?: continue
-                val norm = normalizeMatchKey(fileName.removeSuffix(".png"))
-                if (norm.isNotBlank()) map.getOrPut(norm) { mutableListOf() }.add(fileName)
-            }
-            return map
-        }
-        val b = readMap("boxarts")
-        val s = readMap("snaps")
-        val t = readMap("titles")
-        if (b.isEmpty() && s.isEmpty() && t.isEmpty()) null else LibretroSystemIndex(b, s, t)
-    }.getOrNull()
-
-    private val ACCENTS_REGEX = Regex("""\p{Mn}+""")
-    private val PAREN_REGEX = Regex("""\([^)]*\)""")
-    private val BRACKET_REGEX = Regex("""\[[^\]]*]""")
-    private val NON_ALNUM_REGEX = Regex("""[^a-z0-9]+""")
-    private val MULTI_SPACE_REGEX = Regex("""\s+""")
-    private val LIBRETRO_UNSAFE_REGEX = Regex("""[&*/:`<>?\\|"]""")
     private const val MAX_HTTP_TEXT_BYTES = 16 * 1024 * 1024
     private const val MAX_HTTP_IMAGE_BYTES = 10 * 1024 * 1024
     private const val MAX_HTTP_VIDEO_BYTES = 40 * 1024 * 1024
 
-    internal fun normalizeMatchKey(raw: String): String =
-        com.pocketlauncher.util.TextNormalization.normalizeTitleKey(raw, stripMetadataTags = true)
+    internal fun normalizeMatchKey(raw: String): String = GameScraperLibretro.normalizeMatchKey(raw)
 
-    internal fun pickBestLibretroMatch(
-        candidates: List<String>,
-        preferredRegion: String
-    ): String? {
-        if (candidates.isEmpty()) return null
-        val regionTokens = when (preferredRegion.lowercase(Locale.ROOT)) {
-            "eu" -> listOf("(europe", "(world", "(usa", "(en")
-            "jp" -> listOf("(japan", "(world", "(usa", "(europe")
-            "wor" -> listOf("(world", "(usa", "(europe", "(japan")
-            else -> listOf("(usa", "(world", "(europe", "(en")
-        }
-        for (token in regionTokens) {
-            candidates.firstOrNull { it.lowercase(Locale.ROOT).contains(token) }?.let { return it }
-        }
-        return candidates.first()
-    }
+    internal fun pickBestLibretroMatch(candidates: List<String>, preferredRegion: String): String? =
+        GameScraperLibretro.pickBestMatch(candidates, preferredRegion)
 
     internal fun buildLibretroFallback(
         libretroSystemName: String,
         game: GameEntry,
         preferredRegion: String = "eu",
         index: LibretroSystemIndex? = null
-    ): ScrapedGameData {
-        val repoName = libretroSystemName.replace(' ', '_')
-        val baseUrl = "https://raw.githubusercontent.com/libretro-thumbnails/$repoName/master"
-        val normKey = normalizeMatchKey(game.cleanTitle).ifBlank {
-            normalizeMatchKey(GameLibraryUtils.romBaseName(game.fileName))
-        }
+    ): ScrapedGameData = GameScraperLibretro.buildFallback(libretroSystemName, game, preferredRegion, index)
 
-        fun resolveFromMap(map: Map<String, List<String>>): String? {
-            map[normKey]?.let { return pickBestLibretroMatch(it, preferredRegion) }
-            // Soft prefix match when ROM title omits subtitle or vice versa
-            if (normKey.length >= 6) {
-                val partial = map.entries.firstOrNull { (k, _) ->
-                    k.startsWith(normKey) || normKey.startsWith(k)
-                }?.value
-                if (partial != null) return pickBestLibretroMatch(partial, preferredRegion)
-            }
-            return null
-        }
-
-        val boxFile = index?.let { resolveFromMap(it.boxarts) }
-        val snapFile = index?.let { resolveFromMap(it.snaps) }
-        val titleFile = index?.let { resolveFromMap(it.titles) }
-
-        if (index != null) {
-            return ScrapedGameData(
-                coverUrl = boxFile?.let { "$baseUrl/Named_Boxarts/${encodePathSegment(it)}" },
-                screenshotUrl = snapFile?.let { "$baseUrl/Named_Snaps/${encodePathSegment(it)}" },
-                titlescreenUrl = titleFile?.let { "$baseUrl/Named_Titles/${encodePathSegment(it)}" }
-            )
-        }
-
-        // Fallback when GitHub tree index couldn't be fetched
-        val rawBase = sanitizeLibretroName(GameLibraryUtils.romBaseName(game.fileName))
-        val clean = sanitizeLibretroName(game.cleanTitle)
-        val regionTag = when (preferredRegion.lowercase(Locale.ROOT)) {
-            "eu" -> "Europe"
-            "jp" -> "Japan"
-            "wor" -> "World"
-            else -> "USA"
-        }
-        val guess = if (rawBase.contains("(")) rawBase else "$clean ($regionTag)"
-        val encodedName = encodePathSegment(guess)
-        return ScrapedGameData(
-            coverUrl = "$baseUrl/Named_Boxarts/$encodedName.png",
-            screenshotUrl = "$baseUrl/Named_Snaps/$encodedName.png",
-            titlescreenUrl = "$baseUrl/Named_Titles/$encodedName.png"
-        )
-    }
-
-    internal fun sanitizeLibretroName(name: String): String =
-        name.replace(LIBRETRO_UNSAFE_REGEX, "_").trim()
+    internal fun sanitizeLibretroName(name: String): String = GameScraperLibretro.sanitizeName(name)
 
     private fun mergeScrapedData(primary: ScrapedGameData?, fallback: ScrapedGameData?): ScrapedGameData? {
         if (primary == null) return fallback
@@ -1910,6 +1757,29 @@ object GameScraper {
         }
     }.getOrDefault(-1 to null)
 
+    private suspend fun downloadToFileSuspend(urlStr: String, destFile: java.io.File, maxBytes: Int): Long {
+        val safeUrl = normalizeScraperUrl(urlStr) ?: return -1L
+        val isSs = isScreenScraperHost(safeUrl)
+        var backoffMs = 1_200L
+        repeat(3) { attempt ->
+            if (cancelRequested) return -1L
+            val (code, size) = if (isSs) {
+                screenScraperGate.withPermit {
+                    val res = GameScraperSearchHelpers.executeDownloadToFile(safeUrl, destFile, maxBytes, CONNECT_TIMEOUT_MS, 25_000, USER_AGENT)
+                    kotlinx.coroutines.delay(140L); res
+                }
+            } else {
+                GameScraperSearchHelpers.executeDownloadToFile(safeUrl, destFile, maxBytes, CONNECT_TIMEOUT_MS, 25_000, USER_AGENT)
+            }
+            if (size >= 0L) return size
+            if (isSs && (code == 430 || code == 431)) { recordScreenScraperStatus(code, "mediaJeu", "media"); return -1L }
+            if ((code == -1 || code == 429 || code in 500..599) && attempt < 2 && !cancelRequested) {
+                kotlinx.coroutines.delay(backoffMs); backoffMs = (backoffMs * 2).coerceAtMost(4_800L)
+            } else return -1L
+        }
+        return -1L
+    }
+
     private suspend fun downloadBytesSuspend(urlStr: String, maxBytes: Int = MAX_HTTP_IMAGE_BYTES): ByteArray? {
         val safeUrl = normalizeScraperUrl(urlStr) ?: return null
         val isSs = isScreenScraperHost(safeUrl)
@@ -1964,35 +1834,8 @@ object GameScraper {
 
     private const val MAX_HTTP_MANUAL_BYTES = 25 * 1024 * 1024
 
-    private fun isPdfBytes(bytes: ByteArray): Boolean =
-        bytes.size >= 4 &&
-            bytes[0] == 0x25.toByte() &&
-            bytes[1] == 0x50.toByte() &&
-            bytes[2] == 0x44.toByte() &&
-            bytes[3] == 0x46.toByte()
-
-    private fun guessVideoExtension(url: String): String {
-        val lower = url.substringBefore('?').lowercase(Locale.ROOT)
-        return when {
-            lower.endsWith(".webm") -> "webm"
-            lower.endsWith(".mkv") -> "mkv"
-            else -> "mp4"
-        }
-    }
-
-    private fun guessImageExtension(url: String, bytes: ByteArray): String {
-        if (bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) return "jpg"
-        if (bytes.size >= 4 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte()) return "png"
-        val lower = url.lowercase(Locale.ROOT)
-        return when {
-            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "jpg"
-            lower.endsWith(".webp") -> "webp"
-            else -> "png"
-        }
-    }
-
+    private fun guessVideoExtension(url: String): String = GameScraperSearchHelpers.guessVideoExtension(url)
+    private fun guessImageExtension(url: String, bytes: ByteArray): String = GameScraperSearchHelpers.guessImageExtension(url, bytes)
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
-
-    private fun encodePathSegment(segment: String): String =
-        URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+    private fun encodePathSegment(segment: String): String = URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
 }
