@@ -196,13 +196,23 @@ object LauncherSettings {
     private val _prefs = MutableStateFlow(LauncherPrefs())
     val prefs: StateFlow<LauncherPrefs> = _prefs.asStateFlow()
 
+    internal fun isFreshInstallPrefs(
+        hasNewInstallFlag: Boolean,
+        settingsEmpty: Boolean,
+        gridEmpty: Boolean
+    ): Boolean = hasNewInstallFlag || (settingsEmpty && gridEmpty)
+
     fun load(context: Context) {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         // A secondary activity or service can load preferences before MainActivity.
         // Identify a genuinely fresh installation here as well, without touching an
         // existing home layout if settings have been lost or restored separately.
-        val wasFreshInstall = sp.all.isEmpty() && context.getSharedPreferences("pocket_launcher_grid_prefs", Context.MODE_PRIVATE).all.isEmpty()
-        if (wasFreshInstall) {
+        val wasFreshInstall = isFreshInstallPrefs(
+            hasNewInstallFlag = sp.getBoolean("new_install_defaults", false),
+            settingsEmpty = sp.all.isEmpty(),
+            gridEmpty = context.getSharedPreferences("pocket_launcher_grid_prefs", Context.MODE_PRIVATE).all.isEmpty()
+        )
+        if (wasFreshInstall && !sp.getBoolean("new_install_defaults", false)) {
             sp.edit().putBoolean("new_install_defaults", true).putBoolean("default_home_pending", true).apply()
         }
         if (!sp.contains("defaults_version")) {
@@ -673,7 +683,11 @@ object LauncherSettings {
         val keep = setOf(KEY_DEVICE_TYPE, KEY_DUAL_SCREEN_MODE, KEY_PROMPTED_DEFAULT_HOME, KEY_PROMPTED_CATEGORIES, KEY_PROMPTED_ACCESSIBILITY)
         val editor = sp.edit()
         sp.all.keys.filterNot { it in keep || it.contains("tour", ignoreCase = true) }.forEach(editor::remove)
-        editor.putInt("defaults_version", 2).putBoolean("default_home_pending", true).apply()
+        editor
+            .putInt("defaults_version", 2)
+            .putBoolean("default_home_pending", true)
+            .putBoolean(KEY_GAMEPAD_BINDINGS_V2_MIGRATED, true)
+            .commit()
         HomeGridRepository.resetAll(context)
         load(context)
     }
@@ -1233,8 +1247,10 @@ object LauncherSettings {
     fun setGameHubEsDeThemeName(context: Context, themeName: String?) {
         val clean = themeName?.takeIf { it.isNotBlank() }
         _prefs.value = _prefs.value.copy(gameHubEsDeThemeName = clean)
+        // Store "" (not null) for Pocket Type so SharedPreferences keeps the explicit user choice
+        // instead of removing the key and falling back to "builtin:monochrome" on next startup.
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_GAME_HUB_ESDE_THEME, clean).apply()
+            .putString(KEY_GAME_HUB_ESDE_THEME, clean ?: "").apply()
     }
 
     fun setGameHubThemeUseLogos(context: Context, enabled: Boolean) {

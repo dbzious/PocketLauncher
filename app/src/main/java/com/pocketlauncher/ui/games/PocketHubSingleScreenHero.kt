@@ -621,20 +621,9 @@ internal fun PocketHubSingleScreenSystemHero(
                         .height(62.dp)
                 )
             } else {
-                Text(
-                    text = collection.label(),
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.72f),
-                            offset = Offset(0f, 3f),
-                            blurRadius = 10f
-                        )
-                    ),
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                PocketHubSystemCompactHeroWordmark(
+                    collection = collection,
+                    onDarkBackdrop = true
                 )
             }
         }

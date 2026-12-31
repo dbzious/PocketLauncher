@@ -217,6 +217,118 @@ internal fun SystemHardwareEmblem(
 }
 
 /**
+ * Compact "Pocket Type" hero wordmark for the single-screen hero header when no SVG logo is active.
+ */
+@Composable
+internal fun PocketHubSystemCompactHeroWordmark(
+    collection: GameHubCollection,
+    onDarkBackdrop: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val fredoka = rememberPocketHubFredoka()
+    val textColor = if (onDarkBackdrop) Color.White else colors.onSurface
+    val textShadow = Shadow(
+        color = Color.Black.copy(alpha = if (onDarkBackdrop) 0.78f else 0.18f),
+        offset = Offset(0f, 3f),
+        blurRadius = 12f
+    )
+
+    if (collection is GameHubCollection.System) {
+        val id = systemVisualIdentity(collection.system)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = modifier
+        ) {
+            SystemHardwareEmblem(
+                system = collection.system,
+                isFocused = true,
+                size = 46.dp
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(12.dp)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(id.accentStart, id.accentEnd)))
+                    )
+                    Text(
+                        text = id.brandEyebrow,
+                        fontFamily = fredoka,
+                        fontSize = 9.5.sp,
+                        letterSpacing = 2.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textColor.copy(alpha = 0.82f),
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = buildAnnotatedString {
+                        if (id.accentWord.isNullOrBlank()) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = id.accentEnd)) {
+                                append(id.primaryWord)
+                            }
+                        } else {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = textColor)) {
+                                append(id.primaryWord)
+                            }
+                            if (!id.joinAccentWithoutSpace) append(" ")
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = id.accentEnd)) {
+                                append(id.accentWord)
+                            }
+                        }
+                    },
+                    fontFamily = fredoka,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 22.sp,
+                        lineHeight = 25.sp,
+                        letterSpacing = 0.4.sp,
+                        shadow = textShadow
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        return
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier
+    ) {
+        if (collection is GameHubCollection.Smart) {
+            SmartCollectionEmblem(
+                collection = collection.smartCollection,
+                isFocused = true,
+                size = 40.dp
+            )
+        }
+        Text(
+            text = collection.label(),
+            fontFamily = fredoka,
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                shadow = textShadow
+            ),
+            color = textColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
  * Built-in "Pocket Type" hero wordmark for the Info Screen when no logo theme is active.
  */
 @Composable

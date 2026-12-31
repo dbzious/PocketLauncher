@@ -41,4 +41,28 @@ class GamepadBindingsTest {
         assertEquals(GamepadCommand.OPPOSITE_SETTINGS, legacyLong[GamepadButton.X])
         assertEquals(GamepadCommand.NONE, legacyLong[GamepadButton.START])
     }
+
+    @Test fun freshInstallDetectionRecognizesMainActivityPrePopulatedFlag() {
+        assertTrue(
+            com.pocketlauncher.data.LauncherSettings.isFreshInstallPrefs(
+                hasNewInstallFlag = true,
+                settingsEmpty = false,
+                gridEmpty = true
+            )
+        )
+        assertTrue(
+            com.pocketlauncher.data.LauncherSettings.isFreshInstallPrefs(
+                hasNewInstallFlag = false,
+                settingsEmpty = true,
+                gridEmpty = true
+            )
+        )
+        assertFalse(
+            com.pocketlauncher.data.LauncherSettings.isFreshInstallPrefs(
+                hasNewInstallFlag = false,
+                settingsEmpty = false,
+                gridEmpty = false
+            )
+        )
+    }
 }

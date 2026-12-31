@@ -177,6 +177,14 @@ object EsDeThemeLoader {
     private const val MAX_ZIP_ENTRY_BYTES = 100L * 1024L * 1024L
     private const val MAX_ZIP_TOTAL_BYTES = 1_024L * 1024L * 1024L
 
+    fun hasLocalTheme(context: Context, themeName: String?): Boolean {
+        if (themeName.isNullOrBlank()) return false
+        val localRoot = localThemesRoot(context)
+        return localRoot.listFiles()?.any {
+            it.isDirectory && !it.name.startsWith(".") && it.name.equals(themeName, ignoreCase = true)
+        } == true
+    }
+
     fun localThemesRoot(context: Context): File =
         File(GameHubStorage.defaultRootDir(context), "themes").also { if (!it.exists()) it.mkdirs() }
 
@@ -430,7 +438,9 @@ object EsDeThemeLoader {
                 return@withContext
             }
 
-            _activeAssets.value = EsDeThemeAssets()
+            // Selected external theme is not installed on this device: fall back to the default built-in theme
+            // (Monochrome Classics) rather than dropping to Pocket Type.
+            _activeAssets.value = loadBuiltInAssetLogos(context, "hub_themes/monochrome")
         }
         lastLoadedKey = key
     }

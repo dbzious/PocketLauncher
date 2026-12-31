@@ -38,13 +38,16 @@ object AppRepository {
         "com.digdroid.alman.dig",
         "net.xdevelop.arcbrowser",
         "com.magneticchen.daijishou",
-        "com.unbroken.launchbox"
+        "com.unbroken.launchbox",
+        "com.limelight",
+        "com.limelight.noir",
+        "com.limelight.root"
     )
 
     private val frontendOrToolKeywords = listOf(
         "es-de", "esde", "emulationstation", "daijisho", "pegasus", "beacon",
         "launchbox", "resetcollection", "arcbrowser", "arc browser", "trinketos",
-        "obtainium"
+        "obtainium", "artemis", "moonlight", "parsec", "chiaki", "pxplay", "xbplay"
     )
 
     private val emulatorExactPackages = setOf(
@@ -92,6 +95,7 @@ object AppRepository {
         "com.swordfish.lemuroid",
         "com.aenu.aps3e",
         "net.rpcsx",
+        "com.armsx3",
         "com.rfandango.haku_x",         // HakuX (Xbox)
         "xendroid.compose"              // Xendroid (Xbox 360)
     )
@@ -115,6 +119,7 @@ object AppRepository {
         "io.github.mandarine3ds.",      // Mandarine
         "com.armsx2",                   // ARMSX2
         "come.nanodata.armsx2",         // ARMSX2
+        "com.armsx3",                   // ARMSX3 (PS3)
         "xyz.aethersx2.",               // AetherSX2 / NetherSX2
         "com.github.stenzek.duckstation",
         "org.vita3k.",                  // Vita3K forks
@@ -131,7 +136,7 @@ object AppRepository {
     private val emulatorKeywords = listOf(
         "retroarch", "dolphin", "ppsspp", "citra", "lime3ds", "azahar", "borked3ds",
         "mandarine3ds", "duckstation", "epsxe", "fpse", "nethersx2", "aethersx2",
-        "armsx2", "pcsx2", "damonps2", "yuzu", "sudachi", "citron", "suyu", "uzuy",
+        "armsx2", "armsx3", "pcsx2", "damonps2", "yuzu", "sudachi", "citron", "suyu", "uzuy",
         "torzu", "ryujinx", "kenjinx", "stratoemu", "melonds", "melondualds", "drastic",
         "desmume", "cemu", "winlator", "micewine", "mobox", "exagear", "horizonemu",
         "mupen", "m64plus", "redream", "flycast", "reicast", "yabasanshiro", "yaba sanshiro",

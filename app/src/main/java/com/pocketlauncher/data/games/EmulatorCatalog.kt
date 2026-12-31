@@ -49,6 +49,12 @@ object EmulatorCatalog {
             supportedSystems = setOf("ps2")
         ),
         EmulatorDefinition(
+            id = "armsx3",
+            displayName = "ARMSX3",
+            packageNames = listOf("com.armsx3"),
+            supportedSystems = setOf("ps3")
+        ),
+        EmulatorDefinition(
             id = "nethersx2",
             displayName = "NetherSX2 / AetherSX2",
             packageNames = listOf("xyz.aethersx2.android"),

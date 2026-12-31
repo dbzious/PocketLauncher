@@ -91,6 +91,55 @@ object BackupManager {
         }
     }
 
+    private val DEVICE_LOCAL_URI_KEYS = setOf(
+        "game_hub_roms_tree_uri",
+        "game_hub_media_tree_uri",
+        "game_hub_data_tree_uri"
+    )
+
+    internal fun isAccessiblePersistedTreeUri(
+        uriString: String?,
+        persistedReadUris: Set<String>
+    ): Boolean = !uriString.isNullOrBlank() && uriString in persistedReadUris
+
+    private fun sanitizeDeviceLocalUris(
+        context: Context,
+        settings: MutableMap<String, Any>,
+        sameInstallation: Boolean
+    ): Boolean {
+        val persistedReadUris = runCatching {
+            context.contentResolver.persistedUriPermissions
+                .filter { it.isReadPermission }
+                .map { it.uri.toString() }
+                .toSet()
+        }.getOrDefault(emptySet())
+        var droppedAny = false
+        for (key in DEVICE_LOCAL_URI_KEYS) {
+            val importedUri = settings[key] as? String ?: continue
+            if (importedUri.isBlank()) continue
+            if (!sameInstallation || !isAccessiblePersistedTreeUri(importedUri, persistedReadUris)) {
+                settings[key] = ""
+                droppedAny = true
+            }
+        }
+        return droppedAny
+    }
+
+    private fun sanitizeUnavailableTheme(
+        context: Context,
+        settings: MutableMap<String, Any>,
+        sameInstallation: Boolean
+    ) {
+        val importedTheme = settings["game_hub_esde_theme"] as? String ?: return
+        if (com.pocketlauncher.data.games.EsDeThemeLoader.isBuiltInTheme(importedTheme)) return
+        if (sameInstallation && com.pocketlauncher.data.games.EsDeThemeLoader.hasLocalTheme(context, importedTheme)) return
+        if (!com.pocketlauncher.data.games.EsDeThemeLoader.hasLocalTheme(context, importedTheme)) {
+            settings["game_hub_esde_theme"] = com.pocketlauncher.data.games.EsDeThemeLoader.BUILTIN_THEME_MONOCHROME
+            settings["game_hub_theme_bg_variant"] = ""
+            settings["game_hub_theme_bgs"] = false
+        }
+    }
+
     /** Values omitted from a partial backup keep the destination's existing value. */
     fun importJson(context: Context, rawJson: String): ImportResult? = runCatching {
         val root = JSONObject(rawJson)
@@ -129,6 +178,8 @@ object BackupManager {
         // An explicitly imported home must not be replaced by pending first-run defaults.
         if (grid.containsKey("grid_items_primary")) settings["default_home_pending"] = false
         val sameInstallation = root.optString("sourceInstallation").takeIf { it.isNotBlank() } == identity(context)
+        val droppedInaccessibleUris = sanitizeDeviceLocalUris(context, settings, sameInstallation)
+        sanitizeUnavailableTheme(context, settings, sameInstallation)
         val skipped = sanitize(context, settings, grid, dual, sameInstallation)
         try {
             check(writePrefs(settingsPrefs, oldSettings + settings))
@@ -136,7 +187,12 @@ object BackupManager {
             LauncherSettings.load(context)
             HomeGridRepository.loadItems(context, "primary")
             HomeGridRepository.loadItems(context, "secondary")
-            com.pocketlauncher.data.games.GameLibraryRepository.importBackupPayload(context, root.optJSONObject("pocketHub"))
+            com.pocketlauncher.data.games.GameLibraryRepository.importBackupPayload(
+                context = context,
+                payload = root.optJSONObject("pocketHub"),
+                clearStaleLibraryIfUnconfigured = droppedInaccessibleUris &&
+                    LauncherSettings.prefs.value.gameHubRomsTreeUri.isNullOrBlank()
+            )
         } catch (e: Exception) {
             writePrefs(settingsPrefs, oldSettings)
             writePrefs(gridPrefs, oldGrid)
