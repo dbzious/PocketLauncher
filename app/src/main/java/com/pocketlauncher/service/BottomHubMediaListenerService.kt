@@ -193,7 +193,6 @@ class BottomHubMediaListenerService : NotificationListenerService() {
         }
 
         fun refresh(context: Context) {
-            if (_mediaInfo.value != null) return
             activeInstance?.get()?.refreshFromManager() ?: run {
                 if (isNotificationAccessEnabled(context)) {
                     val mgr = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
@@ -202,6 +201,7 @@ class BottomHubMediaListenerService : NotificationListenerService() {
                     val chosen = controllers.firstOrNull {
                         it.playbackState?.state == PlaybackState.STATE_PLAYING
                     } ?: controllers.firstOrNull()
+                    activeControllerRef = chosen?.let { java.lang.ref.WeakReference(it) }
                     if (chosen != null) {
                         val meta = chosen.metadata
                         val pbState = chosen.playbackState
@@ -219,6 +219,8 @@ class BottomHubMediaListenerService : NotificationListenerService() {
                             positionUpdateElapsedMs = pbState?.lastPositionUpdateTime?.takeIf { it > 0L }
                                 ?: android.os.SystemClock.elapsedRealtime()
                         )
+                    } else {
+                        _mediaInfo.value = null
                     }
                 }
             }

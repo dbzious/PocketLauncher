@@ -666,7 +666,8 @@ object GameLibraryUtils {
         fileNames: List<String>,
         validExtensions: Set<String>,
         m3uReferencedNames: Set<String> = emptySet(),
-        cueReferencedNames: Set<String> = emptySet()
+        cueReferencedNames: Set<String> = emptySet(),
+        collapseMultiDisc: Boolean = true
     ): List<String> {
         val normalizedHidden = (m3uReferencedNames + cueReferencedNames)
             .mapTo(mutableSetOf()) { it.lowercase(Locale.ROOT) }
@@ -694,6 +695,7 @@ object GameLibraryUtils {
             if (fileExtension(name) == "m3u") return@filter true
             val desc = extractDiscDescriptor(name) ?: return@filter true
             if (desc.groupKey in m3uStems) return@filter false
+            if (!collapseMultiDisc) return@filter true
             val group = discGroups[desc.groupKey]
             if (group != null && group.size > 1) {
                 primaryDiscWinners[desc.groupKey] == name

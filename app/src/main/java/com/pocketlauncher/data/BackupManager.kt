@@ -15,8 +15,9 @@ object BackupManager {
     private const val GRID_PREFS_NAME = "pocket_launcher_grid_prefs"
 
     private val CREDENTIAL_SETTING_KEYS = setOf(
-        "game_hub_screenscraper_password",
+        "game_hub_ss_password",
         "game_hub_ra_api_key",
+        "game_hub_tgdb_api_key",
         "game_hub_sgdb_api_key"
     )
 
@@ -92,10 +93,37 @@ object BackupManager {
     }
 
     private val DEVICE_LOCAL_URI_KEYS = setOf(
-        "game_hub_roms_tree_uri",
-        "game_hub_media_tree_uri",
-        "game_hub_data_tree_uri"
+        "game_hub_roms_uri",
+        "game_hub_media_uri",
+        "game_hub_data_uri"
     )
+
+    internal fun isSpecialDockPackage(pkg: String): Boolean =
+        pkg == DockSpecialRef.POCKET_HUB_PKG ||
+            pkg == DockSpecialRef.SMART_FOLDER_PKG ||
+            pkg == DockSpecialRef.POCKET_PAIR_PKG
+
+    internal fun isValidShortcutEntry(
+        pkg: String,
+        activity: String,
+        hasPackage: (String) -> Boolean,
+        hasActivity: (String, String) -> Boolean
+    ): Boolean {
+        if (!hasPackage(pkg)) return false
+        // Pinned shortcuts (e.g. web apps / launcher shortcuts) are saved with an empty activityName.
+        if (activity.isBlank()) return true
+        return hasActivity(pkg, activity)
+    }
+
+    internal fun isValidDockEntry(
+        pkg: String,
+        activity: String,
+        hasPackage: (String) -> Boolean,
+        hasActivity: (String, String) -> Boolean
+    ): Boolean {
+        if (isSpecialDockPackage(pkg)) return true
+        return isValidShortcutEntry(pkg, activity, hasPackage, hasActivity)
+    }
 
     internal fun isAccessiblePersistedTreeUri(
         uriString: String?,
@@ -211,12 +239,22 @@ object BackupManager {
         fun packageExists(pkg: String): Boolean = pkg.isNotBlank() && installed.getOrPut(pkg) {
             runCatching { pm.getApplicationInfo(pkg, 0) }.isSuccess
         }
-        fun componentExists(obj: JSONObject): Boolean {
-            val pkg = obj.optString("packageName")
-            val activity = obj.optString("activityName")
-            if (!packageExists(pkg) || activity.isBlank()) return false
-            return runCatching { pm.getActivityInfo(ComponentName(pkg, activity), 0) }.isSuccess
-        }
+        fun activityExists(pkg: String, activity: String): Boolean =
+            runCatching { pm.getActivityInfo(ComponentName(pkg, activity), 0) }.isSuccess
+        fun componentExists(obj: JSONObject): Boolean =
+            isValidShortcutEntry(
+                pkg = obj.optString("packageName"),
+                activity = obj.optString("activityName"),
+                hasPackage = ::packageExists,
+                hasActivity = ::activityExists
+            )
+        fun dockEntryExists(obj: JSONObject): Boolean =
+            isValidDockEntry(
+                pkg = obj.optString("packageName"),
+                activity = obj.optString("activityName"),
+                hasPackage = ::packageExists,
+                hasActivity = ::activityExists
+            )
         for (prefix in listOf("primary", "secondary")) {
             val iconKey = "${prefix}_icon_pack"
             (settings[iconKey] as? String)?.let { if (it.isNotBlank() && !packageExists(it)) { settings[iconKey] = ""; skipped++ } }
@@ -314,7 +352,7 @@ object BackupManager {
             val valid = JSONArray()
             for (i in 0 until original.length()) {
                 val item = original.optJSONObject(i)
-                if (item != null && componentExists(item) && item.optInt("slot", -1) in 0..6) {
+                if (item != null && dockEntryExists(item) && item.optInt("slot", -1) in 0..6) {
                     if (item.optString("label").isBlank()) item.put("label", item.optString("packageName"))
                     valid.put(item)
                 } else skipped++

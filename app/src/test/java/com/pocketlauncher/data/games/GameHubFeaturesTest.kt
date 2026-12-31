@@ -1834,4 +1834,88 @@ class GameHubFeaturesTest {
         assertEquals(listOf("https://cdn.thegamesdb.net/images/large/graphical/3513-g.jpg"), tgdbImgs.marqueeFallbackUrls)
         assertEquals("https://cdn.thegamesdb.net/images/large/screenshot/3513-1.jpg", tgdbImgs.screenshotUrl)
     }
+
+    @Test
+    fun looseMultiDiscRoms_inSameFolder_areGroupedIntoSingleMultiDiscEntry() {
+        val files = listOf(
+            "Final Fantasy VII (USA) (Disc 2).chd",
+            "Final Fantasy VII (USA) (Disc 1).chd",
+            "Final Fantasy VII (USA) (Disc 3).chd",
+            "Metal Gear Solid (USA).chd"
+        )
+        val kept = GameLibraryUtils.filterDirectoryRomFileNames(
+            fileNames = files,
+            validExtensions = setOf("chd", "cue", "bin", "m3u"),
+            collapseMultiDisc = false
+        )
+        assertEquals(4, kept.size)
+
+        val entries = kept.map { name ->
+            GameEntry(
+                id = "psx_$name",
+                systemId = GameSystem.PSX.id,
+                title = name.substringBeforeLast('.'),
+                cleanTitle = GameLibraryUtils.cleanRomTitle(name),
+                romUri = "content://roms/psx/$name",
+                fileName = name
+            )
+        }
+        val grouped = GameLibraryUtils.groupMultiDiscEntries(entries)
+        assertEquals(2, grouped.size)
+
+        val ff7 = grouped.firstOrNull { it.cleanTitle.contains("Final Fantasy VII") }
+        assertNotNull(ff7)
+        assertTrue(ff7!!.isMultiDisc)
+        assertEquals(3, ff7.discs.size)
+        assertEquals(
+            listOf(
+                "Final Fantasy VII (USA) (Disc 1).chd",
+                "Final Fantasy VII (USA) (Disc 2).chd",
+                "Final Fantasy VII (USA) (Disc 3).chd"
+            ),
+            ff7.discs.map { it.fileName }
+        )
+        assertEquals("Final Fantasy VII (USA) (Disc 1).chd", ff7.fileName)
+    }
+
+    @Test
+    fun playtimeSessionTracker_clearsSessionEvenWhenShorterThanMinimum() {
+        PlaytimeSessionTracker.clear()
+        val startMs = 10_000L
+        PlaytimeSessionTracker.startSession(
+            context = null,
+            gameId = "psx_ff7",
+            launchedPackage = "com.duckstation",
+            nowMs = startMs
+        )
+        assertTrue(PlaytimeSessionTracker.hasActiveSession())
+
+        val result = PlaytimeSessionTracker.finishSession(
+            context = null,
+            minSessionSeconds = 5L,
+            maxSessionSeconds = 3600L,
+            nowMs = startMs + 2_000L
+        )
+        assertNull(result)
+        assertFalse(PlaytimeSessionTracker.hasActiveSession())
+    }
+
+    @Test
+    fun retroAchievements_snesZipUnknownSize_strips512ByteSmcHeader() {
+        val rawRom = ByteArray(1024) { (it % 251).toByte() }
+        val headeredRom = ByteArray(512 + rawRom.size) { idx ->
+            if (idx < 512) 0xAA.toByte() else rawRom[idx - 512]
+        }
+        val expectedHash = RetroAchievementsService.computeRaCompatibleMd5(
+            ByteArrayInputStream(rawRom),
+            GameSystem.SNES.id,
+            rawRom.size.toLong()
+        )
+        val unknownSizeHash = RetroAchievementsService.computeRaCompatibleMd5(
+            ByteArrayInputStream(headeredRom),
+            GameSystem.SNES.id,
+            -1L
+        )
+        assertEquals(expectedHash, unknownSizeHash)
+    }
 }
