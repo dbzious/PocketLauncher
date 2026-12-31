@@ -1,6 +1,5 @@
 package com.pocketlauncher.ui.games
 
-import com.pocketlauncher.ui.components.verticalFade
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -873,7 +872,6 @@ private fun EdgeToEdgeGamesList(
         verticalArrangement = Arrangement.spacedBy(0.dp),
         modifier = modifier
             .clip(RoundedCornerShape(topStart = panelCorner, topEnd = panelCorner))
-            .verticalFade(listState, topOnly = true)
     ) {
         itemsIndexed(games, key = { _, g -> g.id }) { idx, game ->
             val isFirst = idx == 0
