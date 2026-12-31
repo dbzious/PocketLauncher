@@ -557,6 +557,15 @@ object GameLibraryRepository {
 
     private var cacheLoaded = false
 
+    fun getLastDiscUri(context: Context, gameId: String): String? =
+        context.getSharedPreferences("pocket_hub_last_disc", Context.MODE_PRIVATE)
+            .getString(gameId, null)
+
+    fun setLastDiscUri(context: Context, gameId: String, romUri: String) {
+        context.getSharedPreferences("pocket_hub_last_disc", Context.MODE_PRIVATE)
+            .edit().putString(gameId, romUri).apply()
+    }
+
     fun loadCacheIfNeeded(context: Context) {
         if (cacheLoaded) return
         cacheLoaded = true
@@ -607,21 +616,33 @@ object GameLibraryRepository {
                             romHash = obj.optString("romHash").takeIf { it.isNotBlank() },
                             raGameId = if (obj.has("raGameId") && !obj.isNull("raGameId")) obj.optInt("raGameId").takeIf { it > 0 } else null,
                             customEmulatorPackage = obj.optString("customEmulatorPackage").takeIf { it.isNotBlank() },
+                            customRetroArchCore = obj.optString("customRetroArchCore").takeIf { it.isNotBlank() },
                             androidComponentName = obj.optString("androidComponentName").takeIf { it.isNotBlank() },
                             scrapedTitle = obj.optString("scrapedTitle").takeIf { it.isNotBlank() },
                             useFileNameAsTitle = if (obj.has("useFileNameAsTitle") && !obj.isNull("useFileNameAsTitle")) obj.optBoolean("useFileNameAsTitle") else null,
-                            manualBeaten = if (obj.has("manualBeaten") && !obj.isNull("manualBeaten")) obj.optBoolean("manualBeaten") else null
+                            manualBeaten = if (obj.has("manualBeaten") && !obj.isNull("manualBeaten")) obj.optBoolean("manualBeaten") else null,
+                            discs = obj.optJSONArray("discs")?.let { dArr ->
+                                buildList {
+                                    for (di in 0 until dArr.length()) {
+                                        val dObj = dArr.optJSONObject(di) ?: continue
+                                        val dUri = dObj.optString("romUri").takeIf { it.isNotBlank() } ?: continue
+                                        val dFile = dObj.optString("fileName").takeIf { it.isNotBlank() } ?: continue
+                                        val dLabel = dObj.optString("label").takeIf { it.isNotBlank() } ?: "Disc ${di + 1}"
+                                        add(GameDisc(label = dLabel, romUri = dUri, fileName = dFile))
+                                    }
+                                }
+                            } ?: emptyList()
                         )
                     )
                 }
             }
             val preferMetadata = LauncherSettings.prefs.value.gameHubPreferMetadataTitles
             val customCats = LauncherSettings.prefs.value.customCategories
-            val sanitizedList = list.filterNot { entry ->
+            val sanitizedList = GameLibraryUtils.groupMultiDiscEntries(list.filterNot { entry ->
                 entry.systemId == GameSystem.ANDROID.id &&
                     customCats[entry.fileName] != com.pocketlauncher.data.AppCategory.GAMES &&
                     (customCats[entry.fileName] != null || AppRepository.isKnownEmulator(entry.fileName, entry.title))
-            }.map { entry ->
+            }).map { entry ->
                 val resolved = entry.resolvedCleanTitle(preferMetadata)
                 if (resolved != entry.cleanTitle) entry.copy(cleanTitle = resolved) else entry
             }
@@ -630,6 +651,45 @@ object GameLibraryRepository {
             if (schemaVersion < MEDIA_SCHEMA_VERSION && sanitizedList.isNotEmpty()) {
                 refreshMediaForCachedGames(context.applicationContext)
             }
+            if (sanitizedList.any { it.fileName.endsWith(".m3u", ignoreCase = true) && !it.isMultiDisc }) {
+                hydrateCachedM3uDiscs(context.applicationContext)
+            }
+        }
+    }
+
+    private fun hydrateCachedM3uDiscs(appContext: Context) {
+        ioScope.launch {
+            val romsTreeStr = LauncherSettings.prefs.value.gameHubRomsTreeUri?.takeIf { it.isNotBlank() } ?: return@launch
+            val romsTreeUri = Uri.parse(romsTreeStr)
+            val candidates = _state.value.games.filter {
+                it.fileName.endsWith(".m3u", ignoreCase = true) && !it.isMultiDisc && !it.romUri.isNullOrBlank()
+            }
+            if (candidates.isEmpty()) return@launch
+            val childrenCache = mutableMapOf<String, List<SafDoc>>()
+            val resolvedById = mutableMapOf<String, List<GameDisc>>()
+            for (entry in candidates) {
+                val romUri = runCatching { Uri.parse(entry.romUri) }.getOrNull() ?: continue
+                val docId = runCatching { DocumentsContract.getDocumentId(romUri) }.getOrNull() ?: continue
+                val parentDocId = when {
+                    '/' in docId -> docId.substringBeforeLast('/')
+                    ':' in docId -> docId.substringBeforeLast(':') + ":"
+                    else -> ""
+                }
+                if (parentDocId.isBlank()) continue
+                val m3uText = readSmallSafText(appContext, romUri) ?: continue
+                val parentChildren = childrenCache.getOrPut(parentDocId) { queryChildren(appContext, romsTreeUri, parentDocId) }
+                val discs = resolveM3uDiscs(appContext, romsTreeUri, parentDocId, parentChildren, m3uText, childrenCache)
+                if (discs.size > 1) {
+                    resolvedById[entry.id] = discs
+                }
+            }
+            if (resolvedById.isEmpty()) return@launch
+            val updated = _state.value.games.map { g ->
+                val discs = resolvedById[g.id]
+                if (discs != null && g.discs.isEmpty()) g.copy(discs = discs) else g
+            }
+            _state.update { it.copy(games = updated) }
+            saveCache(appContext, updated, _state.value.lastScanMs)
         }
     }
 
@@ -720,10 +780,22 @@ object GameLibraryRepository {
                     put("romHash", g.romHash ?: "")
                     if (g.raGameId != null) put("raGameId", g.raGameId)
                     put("customEmulatorPackage", g.customEmulatorPackage ?: "")
+                    if (!g.customRetroArchCore.isNullOrBlank()) put("customRetroArchCore", g.customRetroArchCore)
                     put("androidComponentName", g.androidComponentName ?: "")
                     if (!g.scrapedTitle.isNullOrBlank()) put("scrapedTitle", g.scrapedTitle)
                     if (g.useFileNameAsTitle != null) put("useFileNameAsTitle", g.useFileNameAsTitle)
                     if (g.manualBeaten != null) put("manualBeaten", g.manualBeaten)
+                    if (g.discs.isNotEmpty()) {
+                        put("discs", JSONArray().apply {
+                            g.discs.forEach { d ->
+                                put(JSONObject().apply {
+                                    put("label", d.label)
+                                    put("romUri", d.romUri)
+                                    put("fileName", d.fileName)
+                                })
+                            }
+                        })
+                    }
                 })
             }
             val root = JSONObject().apply {
@@ -828,6 +900,7 @@ object GameLibraryRepository {
                             romHash = prev.romHash ?: entry.romHash,
                             raGameId = prev.raGameId ?: entry.raGameId,
                             customEmulatorPackage = prev.customEmulatorPackage,
+                            customRetroArchCore = prev.customRetroArchCore,
                             description = entry.description ?: prev.description,
                             developer = entry.developer ?: prev.developer,
                             publisher = entry.publisher ?: prev.publisher,
@@ -1050,9 +1123,15 @@ object GameLibraryRepository {
         scheduleSaveCache(context)
     }
 
-    fun setCustomEmulator(context: Context, gameId: String, packageName: String?) {
+    fun setCustomEmulator(
+        context: Context,
+        gameId: String,
+        packageName: String?,
+        coreFileName: String? = null
+    ) {
+        val cleanCore = if (packageName?.startsWith("com.retroarch") == true) coreFileName?.takeIf { it.isNotBlank() } else null
         val updated = _state.value.games.map {
-            if (it.id == gameId) it.copy(customEmulatorPackage = packageName) else it
+            if (it.id == gameId) it.copy(customEmulatorPackage = packageName, customRetroArchCore = cleanCore) else it
         }
         _state.value = _state.value.copy(games = updated)
         if (_selectedGame.value?.id == gameId) {
@@ -1249,6 +1328,7 @@ object GameLibraryRepository {
         _state.value.games.forEach { g ->
             val hasUserState = g.isFavorite || g.playTimeSeconds > 0L || g.playCount > 0 ||
                 g.lastPlayedMs > 0L || g.manualBeaten != null || !g.customEmulatorPackage.isNullOrBlank() ||
+                !g.customRetroArchCore.isNullOrBlank() ||
                 g.useFileNameAsTitle != null || !g.scrapedTitle.isNullOrBlank()
             if (!hasUserState) return@forEach
             statsArr.put(JSONObject().apply {
@@ -1260,6 +1340,7 @@ object GameLibraryRepository {
                 put("lastPlayedMs", g.lastPlayedMs)
                 g.manualBeaten?.let { put("manualBeaten", it) }
                 g.customEmulatorPackage?.let { put("customEmulatorPackage", it) }
+                g.customRetroArchCore?.let { put("customRetroArchCore", it) }
                 g.useFileNameAsTitle?.let { put("useFileNameAsTitle", it) }
                 g.scrapedTitle?.let { put("scrapedTitle", it) }
                 g.description?.let { put("description", it) }
@@ -1351,6 +1432,7 @@ object GameLibraryRepository {
                         lastPlayedMs = maxOf(g.lastPlayedMs, obj.optLong("lastPlayedMs", 0L)),
                         manualBeaten = if (obj.has("manualBeaten")) obj.optBoolean("manualBeaten") else g.manualBeaten,
                         customEmulatorPackage = obj.optString("customEmulatorPackage").takeIf { it.isNotBlank() } ?: g.customEmulatorPackage,
+                        customRetroArchCore = obj.optString("customRetroArchCore").takeIf { it.isNotBlank() } ?: g.customRetroArchCore,
                         useFileNameAsTitle = restoredUseFile,
                         scrapedTitle = restoredScraped,
                         description = obj.optString("description").takeIf { it.isNotBlank() } ?: g.description,
@@ -1473,6 +1555,7 @@ object GameLibraryRepository {
                 fromRomDirXml + fromEsDeXml + fromLocalJson
             }
 
+            val systemCollected = mutableListOf<GameEntry>()
             collectRomsInDir(
                 context = context,
                 romsTreeUri = romsTreeUri,
@@ -1480,8 +1563,10 @@ object GameLibraryRepository {
                 system = system,
                 mediaIndex = mediaIndex,
                 metadataMap = metadataMap,
-                out = collected
+                out = systemCollected
             )
+            val groupedForSystem = GameLibraryUtils.groupMultiDiscEntries(systemCollected)
+            collected.addAll(groupedForSystem)
 
             val addedForSystem = collected.size - beforeCount
             completedSystems.add(system.displayName to addedForSystem)
@@ -1501,6 +1586,47 @@ object GameLibraryRepository {
         }
     }.getOrNull()
 
+    private fun resolveM3uDiscs(
+        context: Context,
+        romsTreeUri: Uri,
+        parentDirDocId: String,
+        parentChildren: List<SafDoc>,
+        m3uText: String,
+        childrenCache: MutableMap<String, List<SafDoc>>
+    ): List<GameDisc> {
+        val relPaths = GameLibraryUtils.parseM3uReferencedPaths(m3uText)
+        if (relPaths.isEmpty()) return emptyList()
+        childrenCache.putIfAbsent(parentDirDocId, parentChildren)
+        val resolved = mutableListOf<GameDisc>()
+        relPaths.forEachIndexed { idx, relPath ->
+            val segments = relPath.split('/').filter { it.isNotBlank() && it != "." }
+            if (segments.isEmpty()) return@forEachIndexed
+            var curDocId = parentDirDocId
+            var curChildren = childrenCache.getOrPut(curDocId) { queryChildren(context, romsTreeUri, curDocId) }
+            var targetDoc: SafDoc? = null
+            for (i in segments.indices) {
+                val seg = segments[i]
+                if (i == segments.lastIndex) {
+                    targetDoc = curChildren.firstOrNull { !it.isDirectory && it.name.equals(seg, ignoreCase = true) }
+                } else {
+                    val subDir = curChildren.firstOrNull { it.isDirectory && it.name.equals(seg, ignoreCase = true) }
+                        ?: break
+                    curDocId = subDir.docId
+                    curChildren = childrenCache.getOrPut(curDocId) { queryChildren(context, romsTreeUri, curDocId) }
+                }
+            }
+            if (targetDoc != null) {
+                val info = GameLibraryUtils.extractDiscInfo(targetDoc.name)
+                resolved += GameDisc(
+                    label = info?.discLabel ?: "Disc ${idx + 1}",
+                    romUri = targetDoc.uri.toString(),
+                    fileName = targetDoc.name
+                )
+            }
+        }
+        return if (resolved.size > 1) resolved else emptyList()
+    }
+
     private fun collectRomsInDir(
         context: Context,
         romsTreeUri: Uri,
@@ -1515,10 +1641,18 @@ object GameLibraryRepository {
         val children = queryChildren(context, romsTreeUri, dirDocId)
         val files = children.filter { !it.isDirectory && !GameLibraryUtils.isHiddenOrBiosPath(it.name) }
         val m3uRefs = inheritedM3uRefs.toMutableSet()
+        val m3uDiscMap = mutableMapOf<String, List<GameDisc>>()
+        val m3uChildrenCache = mutableMapOf<String, List<SafDoc>>()
         val cueRefs = mutableSetOf<String>()
         for (file in files) {
             when (GameLibraryUtils.fileExtension(file.name)) {
-                "m3u" -> readSmallSafText(context, file.uri)?.let { m3uRefs += GameLibraryUtils.parseM3uReferencedFileNames(it) }
+                "m3u" -> readSmallSafText(context, file.uri)?.let { text ->
+                    m3uRefs += GameLibraryUtils.parseM3uReferencedFileNames(text)
+                    val resolved = resolveM3uDiscs(context, romsTreeUri, dirDocId, children, text, m3uChildrenCache)
+                    if (resolved.size > 1) {
+                        m3uDiscMap[file.name] = resolved
+                    }
+                }
                 "cue" -> readSmallSafText(context, file.uri)?.let { cueRefs += GameLibraryUtils.parseCueReferencedFileNames(it) }
             }
         }
@@ -1575,7 +1709,8 @@ object GameLibraryRepository {
                     lastPlayedMs = meta?.lastPlayedMs ?: 0L,
                     scrapedTitle = scrapedName,
                     useFileNameAsTitle = useFileTitle,
-                    manualBeaten = meta?.manualBeaten
+                    manualBeaten = meta?.manualBeaten,
+                    discs = m3uDiscMap[rom.name] ?: emptyList()
                 )
             )
         }

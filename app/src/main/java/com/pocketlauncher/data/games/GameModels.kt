@@ -3,6 +3,12 @@ package com.pocketlauncher.data.games
 import java.text.Normalizer
 import java.util.Locale
 
+data class GameDisc(
+    val label: String,
+    val romUri: String,
+    val fileName: String
+)
+
 data class GameEntry(
     val id: String,
     val title: String,
@@ -35,11 +41,15 @@ data class GameEntry(
     val romHash: String? = null,
     val raGameId: Int? = null,
     val customEmulatorPackage: String? = null,
+    val customRetroArchCore: String? = null,
     val androidComponentName: String? = null,
     val scrapedTitle: String? = null,
     val useFileNameAsTitle: Boolean? = null,
-    val manualBeaten: Boolean? = null
+    val manualBeaten: Boolean? = null,
+    val discs: List<GameDisc> = emptyList()
 ) {
+    val isMultiDisc: Boolean
+        get() = discs.size > 1
     fun isBeaten(raSummary: RetroAchievementsSummary?): Boolean =
         manualBeaten ?: (raSummary?.isBeatenOrCompleted == true)
 
@@ -325,6 +335,107 @@ object GameLibraryUtils {
         return current
     }
 
+    data class DiscTagInfo(
+        val groupBase: String,
+        val discSortKey: Int,
+        val discLabel: String
+    )
+
+    private val DISC_TAG_PAREN_REGEX = Regex(
+        """(?i)\s*[\(\[]\s*(?:disc|disk|cd|side)\s*0*([1-9][0-9]?|[a-d])(?:\s*(?:of|/)\s*\d+)?\s*[\)\]]"""
+    )
+    private val DISC_TAG_TRAILING_REGEX = Regex(
+        """(?i)(?:[\s_\-–—]+)(?:disc|disk|cd|side)\s*0*([1-9][0-9]?|[a-d])(?:\s*(?:of|/)\s*\d+)?\s*$"""
+    )
+
+    fun extractDiscInfo(fileName: String): DiscTagInfo? {
+        val base = romBaseName(fileName)
+        val match = DISC_TAG_PAREN_REGEX.find(base) ?: DISC_TAG_TRAILING_REGEX.find(base) ?: return null
+        val token = match.groupValues[1].uppercase(Locale.ROOT)
+        val sortKey = token.toIntOrNull() ?: (100 + (token.firstOrNull()?.code ?: 0))
+        val stripped = base.removeRange(match.range)
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim(' ', '-', '_', '–', '—')
+        if (stripped.isBlank()) return null
+        val label = if (token.toIntOrNull() != null) "Disc $token" else "Side $token"
+        return DiscTagInfo(groupBase = stripped, discSortKey = sortKey, discLabel = label)
+    }
+
+    /**
+     * Groups loose multi-disc ROMs (e.g. `Game (USA) (Disc 1).chd`, `Game (USA) (Disc 2).chd`)
+     * within the same system into a single [GameEntry] carrying all discs sorted naturally.
+     */
+    fun groupMultiDiscEntries(entries: List<GameEntry>): List<GameEntry> {
+        if (entries.size < 2) return entries
+        val grouped = linkedMapOf<String, MutableList<Pair<GameEntry, DiscTagInfo>>>()
+        val ungrouped = mutableListOf<GameEntry>()
+
+        for (entry in entries) {
+            if (entry.isMultiDisc || entry.androidComponentName != null) {
+                ungrouped += entry
+                continue
+            }
+            val info = extractDiscInfo(entry.fileName)
+            if (info == null || entry.romUri.isNullOrBlank()) {
+                ungrouped += entry
+            } else {
+                val key = "${entry.systemId}::${normalizeMediaKey(info.groupBase)}"
+                grouped.getOrPut(key) { mutableListOf() }.add(entry to info)
+            }
+        }
+
+        val result = ArrayList<GameEntry>(entries.size)
+        result.addAll(ungrouped)
+        for ((_, group) in grouped) {
+            if (group.size < 2) {
+                result.add(group[0].first)
+                continue
+            }
+            val sorted = group.sortedWith(compareBy<Pair<GameEntry, DiscTagInfo>>({ it.second.discSortKey }, { it.first.fileName.lowercase(Locale.ROOT) }))
+            val primary = sorted.first().first
+            val primaryInfo = sorted.first().second
+            val discs = sorted.mapNotNull { (e, info) ->
+                val uri = e.romUri?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                GameDisc(label = info.discLabel, romUri = uri, fileName = e.fileName)
+            }
+            val cleanGroupTitle = if (!primary.scrapedTitle.isNullOrBlank() && primary.useFileNameAsTitle != true) {
+                primary.cleanTitle
+            } else {
+                cleanRomTitle(primaryInfo.groupBase)
+            }
+            result.add(
+                primary.copy(
+                    title = primaryInfo.groupBase,
+                    cleanTitle = cleanGroupTitle,
+                    coverUri = sorted.firstNotNullOfOrNull { it.first.coverUri },
+                    backcoverUri = sorted.firstNotNullOfOrNull { it.first.backcoverUri },
+                    screenshotUri = sorted.firstNotNullOfOrNull { it.first.screenshotUri },
+                    marqueeUri = sorted.firstNotNullOfOrNull { it.first.marqueeUri },
+                    fanartUri = sorted.firstNotNullOfOrNull { it.first.fanartUri },
+                    titlescreenUri = sorted.firstNotNullOfOrNull { it.first.titlescreenUri },
+                    physicalMediaUri = sorted.firstNotNullOfOrNull { it.first.physicalMediaUri },
+                    box3dUri = sorted.firstNotNullOfOrNull { it.first.box3dUri },
+                    miximageUri = sorted.firstNotNullOfOrNull { it.first.miximageUri },
+                    videoUri = sorted.firstNotNullOfOrNull { it.first.videoUri },
+                    manualUri = sorted.firstNotNullOfOrNull { it.first.manualUri },
+                    description = sorted.firstNotNullOfOrNull { it.first.description },
+                    developer = sorted.firstNotNullOfOrNull { it.first.developer },
+                    publisher = sorted.firstNotNullOfOrNull { it.first.publisher },
+                    genre = sorted.firstNotNullOfOrNull { it.first.genre },
+                    releaseYear = sorted.firstNotNullOfOrNull { it.first.releaseYear },
+                    players = sorted.firstNotNullOfOrNull { it.first.players },
+                    rating = sorted.firstNotNullOfOrNull { it.first.rating },
+                    isFavorite = sorted.any { it.first.isFavorite },
+                    lastPlayedMs = sorted.maxOf { it.first.lastPlayedMs },
+                    playTimeSeconds = sorted.sumOf { it.first.playTimeSeconds },
+                    playCount = sorted.sumOf { it.first.playCount },
+                    discs = discs
+                )
+            )
+        }
+        return result
+    }
+
     fun resolveMediaUri(mediaMap: Map<String, String>, candidates: List<String>): String? {
         if (mediaMap.isEmpty()) return null
         for (key in candidates) {
@@ -489,12 +600,23 @@ object GameLibraryUtils {
     private val CUE_FILE_REGEX = Regex("""(?i)^\s*FILE\s+(?:"([^"]+)"|(\S+))""")
     private val DISC_TAG_REGEX = Regex("""(?i)[\s._-]*[\(\[]?\s*(?:disc|disk|cd|side)\s*(\d+|[a-d])\s*[\)\]]?""")
 
-    fun parseM3uReferencedFileNames(m3uContent: String): Set<String> {
-        val refs = mutableSetOf<String>()
+    fun parseM3uReferencedPaths(m3uContent: String): List<String> {
+        val paths = linkedSetOf<String>()
         m3uContent.lineSequence().forEach { rawLine ->
             val trimmed = rawLine.trim().removePrefix("\uFEFF")
             if (trimmed.isBlank() || trimmed.startsWith("#")) return@forEach
-            val baseName = trimmed.substringAfterLast('/').substringAfterLast('\\').trim()
+            var normalized = trimmed.replace('\\', '/')
+            while (normalized.startsWith("./")) normalized = normalized.removePrefix("./")
+            normalized = normalized.trimStart('/')
+            if (normalized.isNotBlank()) paths += normalized
+        }
+        return paths.toList()
+    }
+
+    fun parseM3uReferencedFileNames(m3uContent: String): Set<String> {
+        val refs = mutableSetOf<String>()
+        parseM3uReferencedPaths(m3uContent).forEach { relPath ->
+            val baseName = relPath.substringAfterLast('/').trim()
             if (baseName.isNotBlank()) refs += baseName.lowercase(Locale.ROOT)
         }
         return refs

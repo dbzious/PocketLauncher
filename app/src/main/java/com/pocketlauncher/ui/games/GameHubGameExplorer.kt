@@ -51,6 +51,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Casino
@@ -1112,6 +1113,7 @@ private fun GameInspectorPane(
                 target.systemId,
                 target.androidComponentName,
                 target.customEmulatorPackage,
+                target.customRetroArchCore,
                 prefs.gameHubSystemEmulators,
                 prefs.gameHubRetroArchCores,
                 installedForSystem
@@ -1462,6 +1464,12 @@ private fun GameInspectorPane(
                                     MetaChip("★ $stars")
                                 }
                             }
+                            if (target.isMultiDisc) {
+                                MetaChip(
+                                    label = target.discs.size.toString(),
+                                    leadingIcon = Icons.Rounded.Album
+                                )
+                            }
                             if (target.playTimeSeconds > 0L) {
                                 MetaChip(GameLibraryUtils.formatPlayTime(target.playTimeSeconds))
                             }
@@ -1579,37 +1587,58 @@ private fun GameInspectorPane(
                                     )
                                 }
                             }
-                            androidx.compose.material3.DropdownMenu(
-                                expanded = showScraperMenu,
-                                onDismissRequest = { showScraperMenu = false }
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.pocket_hub_scrape_with_title),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colors.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                                )
-                                availableProviders.forEach { providerCode ->
-                                    val labelRes = when (providerCode) {
-                                        "SCREENSCRAPER" -> R.string.pocket_hub_scraper_provider_ss
-                                        "STEAMGRIDDB" -> R.string.pocket_hub_scraper_provider_sgdb
-                                        else -> R.string.pocket_hub_scraper_provider_tgdb
-                                    }
-                                    val isDefault = prefs.gameHubScraperProvider.equals(providerCode, ignoreCase = true)
-                                    androidx.compose.material3.DropdownMenuItem(
-                                        text = {
+                            if (showScraperMenu) {
+                                val density = androidx.compose.ui.platform.LocalDensity.current
+                                val yOffsetPx = with(density) { 44.dp.roundToPx() }
+                                androidx.compose.ui.window.Popup(
+                                    alignment = Alignment.BottomEnd,
+                                    offset = androidx.compose.ui.unit.IntOffset(0, -yOffsetPx),
+                                    onDismissRequest = { showScraperMenu = false },
+                                    properties = androidx.compose.ui.window.PopupProperties(focusable = true)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = colors.surfaceContainerHigh,
+                                        tonalElevation = 4.dp,
+                                        shadowElevation = 6.dp,
+                                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                                        modifier = Modifier.width(190.dp)
+                                    ) {
+                                        Column(modifier = Modifier.padding(vertical = 6.dp)) {
                                             Text(
-                                                text = stringResource(labelRes),
-                                                fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (isDefault) colors.primary else colors.onSurface
+                                                text = stringResource(R.string.pocket_hub_scrape_with_title),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                                             )
-                                        },
-                                        onClick = {
-                                            showScraperMenu = false
-                                            onScrapeWithProvider(providerCode)
+                                            availableProviders.forEach { providerCode ->
+                                                val labelRes = when (providerCode) {
+                                                    "SCREENSCRAPER" -> R.string.pocket_hub_scraper_provider_ss
+                                                    "STEAMGRIDDB" -> R.string.pocket_hub_scraper_provider_sgdb
+                                                    else -> R.string.pocket_hub_scraper_provider_tgdb
+                                                }
+                                                val isDefault = prefs.gameHubScraperProvider.equals(providerCode, ignoreCase = true)
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            showScraperMenu = false
+                                                            onScrapeWithProvider(providerCode)
+                                                        }
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(labelRes),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = if (isDefault) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (isDefault) colors.primary else colors.onSurface
+                                                    )
+                                                }
+                                            }
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -1634,9 +1663,11 @@ private fun GameInspectorPane(
 private fun MetaChip(
     label: String,
     emphasized: Boolean = false,
-    iconBitmap: androidx.compose.ui.graphics.ImageBitmap? = null
+    iconBitmap: androidx.compose.ui.graphics.ImageBitmap? = null,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
     val colors = MaterialTheme.colorScheme
+    val contentColor = if (emphasized) colors.onPrimaryContainer else colors.onSurfaceVariant
     Surface(
         shape = CircleShape,
         color = if (emphasized) colors.primaryContainer else colors.surfaceContainerHigh
@@ -1645,7 +1676,7 @@ private fun MetaChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.padding(
-                start = if (iconBitmap != null) 5.dp else 8.dp,
+                start = if (iconBitmap != null || leadingIcon != null) 6.dp else 8.dp,
                 end = 8.dp,
                 top = 4.dp,
                 bottom = 4.dp
@@ -1660,12 +1691,19 @@ private fun MetaChip(
                         .size(15.dp)
                         .clip(CircleShape)
                 )
+            } else if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(13.dp)
+                )
             }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (emphasized) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

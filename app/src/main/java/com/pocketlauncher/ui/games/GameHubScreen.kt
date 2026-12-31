@@ -372,7 +372,8 @@ fun GameHubScreen(
     }
 
     val lastOppositeLaunchMsHolder = remember { longArrayOf(0L) }
-    val launchGame: (GameEntry, Boolean) -> Unit = { game, onOpposite ->
+    var discPickerTarget by remember { mutableStateOf<Pair<GameEntry, Boolean>?>(null) }
+    val launchEntryDirect: (GameEntry, Boolean) -> Unit = { game, onOpposite ->
         val nowMs = android.os.SystemClock.uptimeMillis()
         if (!onOpposite && nowMs - lastOppositeLaunchMsHolder[0] < 1500L) {
             // Ignore stray ACTION_UP / fallback primary launch right after Hold-A opposite-screen launch
@@ -425,6 +426,10 @@ fun GameHubScreen(
                 }
             }
         }
+    }
+    val launchGame: (GameEntry, Boolean) -> Unit = { game, onOpposite ->
+        if (game.isMultiDisc) discPickerTarget = game to onOpposite
+        else launchEntryDirect(game, onOpposite)
     }
 
     val modalGamepadStack = remember { HubModalGamepadStack() }
@@ -1964,6 +1969,19 @@ fun GameHubScreen(
             onPlay = { launchGame(optionsGame, false) },
             onPlayOpposite = { launchGame(optionsGame, true) },
             onDismiss = { optionsGameId = null }
+        )
+    }
+
+    discPickerTarget?.let { (multiGame, onOpp) ->
+        GameDiscPickerDialog(
+            game = multiGame,
+            lastPlayedDiscUri = remember(multiGame.id) { GameLibraryRepository.getLastDiscUri(context, multiGame.id) },
+            onSelectDisc = { disc ->
+                discPickerTarget = null
+                GameLibraryRepository.setLastDiscUri(context, multiGame.id, disc.romUri)
+                launchEntryDirect(multiGame.copy(romUri = disc.romUri, fileName = disc.fileName), onOpp)
+            },
+            onDismiss = { discPickerTarget = null }
         )
     }
 

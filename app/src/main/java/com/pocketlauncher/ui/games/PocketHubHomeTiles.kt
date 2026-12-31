@@ -1218,10 +1218,12 @@ fun HomeGameShortcutMenuDialog(
             title = stringResource(R.string.game_hub_detail_emulator_picker_title),
             system = system,
             selectedPackage = game.customEmulatorPackage,
-            includeRetroArchCores = false,
+            selectedCoreFileName = game.customRetroArchCore,
+            includeRetroArchCores = true,
+            allowConfigureCustomEmulator = false,
             defaultOptionLabel = stringResource(R.string.game_hub_detail_emulator_default),
-            onSelect = { pkg, _ ->
-                GameLibraryRepository.setCustomEmulator(context, game.id, pkg)
+            onSelect = { pkg, core ->
+                GameLibraryRepository.setCustomEmulator(context, game.id, pkg, core)
                 showEmulator = false
             },
             onDismiss = { showEmulator = false }
@@ -1577,10 +1579,12 @@ fun PocketHubHomeOverlays(
                         title = stringResource(R.string.game_hub_detail_emulator_picker_title),
                         system = sys,
                         selectedPackage = g.customEmulatorPackage,
-                        includeRetroArchCores = false,
+                        selectedCoreFileName = g.customRetroArchCore,
+                        includeRetroArchCores = true,
+                        allowConfigureCustomEmulator = false,
                         defaultOptionLabel = stringResource(R.string.game_hub_detail_emulator_default),
-                        onSelect = { pkg, _ ->
-                            GameLibraryRepository.setCustomEmulator(context, g.id, pkg)
+                        onSelect = { pkg, core ->
+                            GameLibraryRepository.setCustomEmulator(context, g.id, pkg, core)
                             onDismissGameEmulator()
                         },
                         onDismiss = onDismissGameEmulator

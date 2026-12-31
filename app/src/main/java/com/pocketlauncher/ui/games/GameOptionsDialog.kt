@@ -689,10 +689,12 @@ internal fun GameOptionsDialog(
             title = stringResource(R.string.game_hub_detail_emulator_picker_title),
             system = system,
             selectedPackage = game.customEmulatorPackage,
-            includeRetroArchCores = false,
+            selectedCoreFileName = game.customRetroArchCore,
+            includeRetroArchCores = true,
+            allowConfigureCustomEmulator = false,
             defaultOptionLabel = stringResource(R.string.game_hub_detail_emulator_default),
-            onSelect = { pkg, _ ->
-                GameLibraryRepository.setCustomEmulator(context, game.id, pkg)
+            onSelect = { pkg, core ->
+                GameLibraryRepository.setCustomEmulator(context, game.id, pkg, core)
                 showEmulatorPicker = false
             },
             onDismiss = { showEmulatorPicker = false }

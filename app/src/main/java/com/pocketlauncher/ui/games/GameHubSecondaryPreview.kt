@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -570,6 +571,7 @@ internal fun GameHubSecondaryPreview(
                 }
                 val currentEmulatorBadge = remember(
                     target.customEmulatorPackage,
+                    target.customRetroArchCore,
                     prefs.gameHubSystemEmulators,
                     prefs.gameHubRetroArchCores,
                     installedEmulators
@@ -804,6 +806,32 @@ internal fun GameHubSecondaryPreview(
                                             color = Color.White.copy(alpha = 0.92f),
                                             maxLines = 1
                                         )
+                                    }
+                                    if (target.isMultiDisc) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(1.dp)
+                                                .height(14.dp)
+                                                .background(Color.White.copy(alpha = 0.20f))
+                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Album,
+                                                contentDescription = null,
+                                                tint = Color.White.copy(alpha = 0.85f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = target.discs.size.toString(),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White.copy(alpha = 0.92f),
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                     if (target.androidComponentName == null && installedEmulators.isNotEmpty()) {
                                         Box(
@@ -1041,10 +1069,12 @@ internal fun GameHubSecondaryPreview(
                             title = stringResource(R.string.game_hub_detail_emulator_picker_title),
                             system = systemInfo,
                             selectedPackage = target.customEmulatorPackage,
-                            includeRetroArchCores = false,
+                            selectedCoreFileName = target.customRetroArchCore,
+                            includeRetroArchCores = true,
+                            allowConfigureCustomEmulator = false,
                             defaultOptionLabel = stringResource(R.string.game_hub_detail_emulator_default),
-                            onSelect = { pkg, _ ->
-                                GameLibraryRepository.setCustomEmulator(context, target.id, pkg)
+                            onSelect = { pkg, core ->
+                                GameLibraryRepository.setCustomEmulator(context, target.id, pkg, core)
                                 showEmulatorPicker = false
                             },
                             onDismiss = { showEmulatorPicker = false }

@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Schedule
@@ -854,6 +855,7 @@ internal fun PocketHubSingleScreenGameHero(
             val heroEmulatorBadge = remember(
                 game.id,
                 game.customEmulatorPackage,
+                game.customRetroArchCore,
                 prefs.gameHubSystemEmulators,
                 prefs.gameHubRetroArchCores,
                 heroInstalledEmulators
@@ -896,6 +898,12 @@ internal fun PocketHubSingleScreenGameHero(
                             text = String.format(java.util.Locale.US, "%.1f", norm * 5f)
                         )
                     }
+                }
+                if (game.isMultiDisc) {
+                    HeroStatChip(
+                        icon = Icons.Rounded.Album,
+                        text = game.discs.size.toString()
+                    )
                 }
                 if (game.playTimeSeconds > 0L) {
                     HeroStatChip(
