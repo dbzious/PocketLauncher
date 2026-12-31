@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -397,6 +399,27 @@ internal object GameHubNavigation {
         return mutable
     }
 
+    /**
+     * Merges a reordered list of currently-visible collection keys into [existingOrder]
+     * so hidden or temporarily disabled collections retain their exact saved slots.
+     */
+    fun mergeVisibleReorder(existingOrder: List<String>, visibleReordered: List<String>): List<String> {
+        if (visibleReordered.isEmpty()) return emptyList()
+        if (existingOrder.isEmpty()) return visibleReordered
+        val visibleSet = visibleReordered.toHashSet()
+        val iter = visibleReordered.iterator()
+        val merged = ArrayList<String>(maxOf(existingOrder.size, visibleReordered.size))
+        for (key in existingOrder) {
+            if (key in visibleSet) {
+                if (iter.hasNext()) merged.add(iter.next())
+            } else {
+                merged.add(key)
+            }
+        }
+        while (iter.hasNext()) merged.add(iter.next())
+        return merged
+    }
+
     fun jumpToEdgeIndex(total: Int, toEnd: Boolean): Int {
         if (total <= 0) return 0
         return if (toEnd) total - 1 else 0
@@ -447,13 +470,16 @@ internal object GameHubNavigation {
 internal data class ControllerPickerOption<T>(
     val value: T,
     val label: String,
-    val selected: Boolean = false
+    val selected: Boolean = false,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    val subtitle: String? = null
 )
 
 @Composable
 internal fun <T> ControllerPickerDialog(
     title: String,
     subtitle: String? = null,
+    headerIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     options: List<ControllerPickerOption<T>>,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit
@@ -504,7 +530,7 @@ internal fun <T> ControllerPickerDialog(
     CompactDialog(
         onDismissRequest = onDismiss,
         inlineOverlay = true,
-        maxWidth = 320.dp,
+        maxWidth = 380.dp,
         modifier = Modifier
             .focusRequester(focusRequester)
             .onPreviewKeyEvent { keyEvent ->
@@ -534,62 +560,133 @@ internal fun <T> ControllerPickerDialog(
             }
             .focusable(),
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.onSurface
-                )
-                if (!subtitle.isNullOrBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (headerIcon != null) {
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.primaryContainer,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.Icon(
+                                imageVector = headerIcon,
+                                contentDescription = null,
+                                tint = colors.onPrimaryContainer,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
                 }
             }
         },
         content = {
             LazyColumn(
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 330.dp)
                     .verticalFade(listState)
             ) {
                 itemsIndexed(options) { idx, opt ->
                     val isFocused = idx == focusedIdx
-                    val shape = RoundedCornerShape(12.dp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    val shape = RoundedCornerShape(16.dp)
+                    val containerColor = when {
+                        isFocused -> colors.secondaryContainer
+                        opt.selected -> colors.primaryContainer.copy(alpha = 0.55f)
+                        else -> colors.surfaceContainerHigh.copy(alpha = 0.65f)
+                    }
+                    androidx.compose.material3.Surface(
+                        shape = shape,
+                        color = containerColor,
+                        border = when {
+                            isFocused -> androidx.compose.foundation.BorderStroke(2.dp, colors.primary)
+                            opt.selected -> androidx.compose.foundation.BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f))
+                            else -> androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f))
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(shape)
-                            .background(if (isFocused) colors.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
                             .clickable { onSelect(opt.value) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
-                        RadioButton(
-                            selected = opt.selected,
-                            onClick = { onSelect(opt.value) }
-                        )
-                        Text(
-                            text = opt.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (opt.selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isFocused) colors.onSecondaryContainer else colors.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            if (opt.icon != null) {
+                                androidx.compose.material3.Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (opt.selected || isFocused) colors.primary.copy(alpha = 0.16f) else colors.surfaceContainerHighest,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                                        androidx.compose.material3.Icon(
+                                            imageVector = opt.icon,
+                                            contentDescription = null,
+                                            tint = if (opt.selected || isFocused) colors.primary else colors.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = opt.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (opt.selected || isFocused) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isFocused) colors.onSecondaryContainer else colors.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!opt.subtitle.isNullOrBlank()) {
+                                    Text(
+                                        text = opt.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isFocused) colors.onSecondaryContainer.copy(alpha = 0.78f) else colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (opt.selected) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
         },
         footer = {
-            CompactDialogButton(onClick = onDismiss) {
+            androidx.compose.material3.FilledTonalButton(
+                onClick = onDismiss,
+                shape = androidx.compose.foundation.shape.CircleShape
+            ) {
                 Text(stringResource(R.string.action_close))
             }
         }
@@ -604,9 +701,10 @@ internal fun <T> ControllerPickerDialog(
 internal fun HubFormDialog(
     title: String,
     subtitle: String? = null,
+    headerIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     confirmLabel: String = stringResource(R.string.action_save),
     confirmEnabled: Boolean = true,
-    maxWidth: Dp = 340.dp,
+    maxWidth: Dp = 400.dp,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
@@ -645,50 +743,65 @@ internal fun HubFormDialog(
         inlineOverlay = true,
         maxWidth = maxWidth,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onSurface
-                )
-                if (!subtitle.isNullOrBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (headerIcon != null) {
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colors.primaryContainer,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.Icon(
+                                imageVector = headerIcon,
+                                contentDescription = null,
+                                tint = colors.onPrimaryContainer,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface
                     )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
                 }
             }
         },
         content = content,
         footer = {
-            CompactDialogButton(
+            androidx.compose.material3.OutlinedButton(
                 onClick = onDismiss,
-                colors = if (focusedFooter == 0) {
-                    ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.secondaryContainer,
-                        contentColor = colors.onSecondaryContainer
-                    )
+                shape = androidx.compose.foundation.shape.CircleShape,
+                border = if (focusedFooter == 0) {
+                    androidx.compose.foundation.BorderStroke(2.dp, colors.primary)
                 } else {
-                    ButtonDefaults.textButtonColors()
+                    androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)
                 }
             ) {
                 Text(stringResource(android.R.string.cancel))
             }
-            CompactDialogButton(
+            androidx.compose.material3.Button(
                 enabled = confirmEnabled,
                 onClick = onConfirm,
-                colors = if (focusedFooter == 1) {
-                    ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer
-                    )
-                } else {
-                    ButtonDefaults.textButtonColors()
-                }
+                shape = androidx.compose.foundation.shape.CircleShape,
+                border = if (focusedFooter == 1) {
+                    androidx.compose.foundation.BorderStroke(2.dp, colors.onSurface)
+                } else null
             ) {
-                Text(confirmLabel)
+                Text(confirmLabel, fontWeight = FontWeight.SemiBold)
             }
         }
     )

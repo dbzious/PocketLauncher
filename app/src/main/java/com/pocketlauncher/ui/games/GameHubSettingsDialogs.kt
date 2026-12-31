@@ -23,17 +23,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -133,15 +142,16 @@ internal fun GameHubSettingsDialogsHost(
         val cur = currentBgSource()
         val options = remember(cur) {
             listOf(
-                ControllerPickerOption("SOLID", context.getString(R.string.pocket_hub_bg_source_solid), cur == "SOLID"),
-                ControllerPickerOption("AMOLED", context.getString(R.string.pocket_hub_bg_source_amoled), cur == "AMOLED"),
-                ControllerPickerOption("THEME", context.getString(R.string.pocket_hub_bg_source_theme), cur == "THEME"),
-                ControllerPickerOption("GAME_ART", context.getString(R.string.pocket_hub_bg_source_game_art), cur == "GAME_ART"),
-                ControllerPickerOption("LAUNCHER", context.getString(R.string.pocket_hub_bg_source_launcher), cur == "LAUNCHER")
+                ControllerPickerOption("SOLID", context.getString(R.string.pocket_hub_bg_source_solid), cur == "SOLID", icon = Icons.Rounded.Palette),
+                ControllerPickerOption("AMOLED", context.getString(R.string.pocket_hub_bg_source_amoled), cur == "AMOLED", icon = Icons.Rounded.DarkMode),
+                ControllerPickerOption("THEME", context.getString(R.string.pocket_hub_bg_source_theme), cur == "THEME", icon = Icons.Rounded.AutoAwesome),
+                ControllerPickerOption("GAME_ART", context.getString(R.string.pocket_hub_bg_source_game_art), cur == "GAME_ART", icon = Icons.Rounded.Image),
+                ControllerPickerOption("LAUNCHER", context.getString(R.string.pocket_hub_bg_source_launcher), cur == "LAUNCHER", icon = Icons.Rounded.Wallpaper)
             )
         }
         ControllerPickerDialog(
             title = stringResource(R.string.pocket_hub_bg_source_title),
+            headerIcon = Icons.Rounded.Wallpaper,
             options = options,
             onSelect = { source ->
                 applyBgSource(source)
@@ -157,11 +167,12 @@ internal fun GameHubSettingsDialogsHost(
             variants.mapIndexed { i, v ->
                 val sel = if (prefs.gameHubThemeBgVariant.isNullOrBlank()) i == 0
                 else v.id.equals(prefs.gameHubThemeBgVariant, ignoreCase = true)
-                ControllerPickerOption(value = v.id, label = v.displayName, selected = sel)
+                ControllerPickerOption(value = v.id, label = v.displayName, selected = sel, icon = Icons.Rounded.Image)
             }
         }
         ControllerPickerDialog(
             title = stringResource(R.string.pocket_hub_theme_bg_variant),
+            headerIcon = Icons.Rounded.AutoAwesome,
             options = options,
             onSelect = { id ->
                 LauncherSettings.setGameHubThemeBgVariant(context, id)
@@ -215,6 +226,7 @@ internal fun GameHubSettingsDialogsHost(
         var keyInput by remember { mutableStateOf(prefs.gameHubTgdbApiKey ?: "") }
         HubFormDialog(
             title = stringResource(R.string.pocket_hub_tgdb_key_title),
+            headerIcon = Icons.Rounded.Key,
             onDismiss = onDismissTgdbKeyDialog,
             onConfirm = {
                 LauncherSettings.setGameHubTgdbApiKey(context, keyInput)
@@ -242,6 +254,7 @@ internal fun GameHubSettingsDialogsHost(
         var keyInput by remember { mutableStateOf(prefs.gameHubSteamGridDbApiKey ?: "") }
         HubFormDialog(
             title = stringResource(R.string.pocket_hub_sgdb_api_key_title),
+            headerIcon = Icons.Rounded.Key,
             onDismiss = onDismissSgdbKeyDialog,
             onConfirm = {
                 LauncherSettings.setGameHubSteamGridDbApiKey(context, keyInput)
@@ -294,6 +307,7 @@ internal fun GameHubSettingsDialogsHost(
         var pass by remember { mutableStateOf(prefs.gameHubScreenScraperPassword ?: "") }
         HubFormDialog(
             title = stringResource(R.string.settings_game_hub_scraper_section),
+            headerIcon = Icons.Rounded.CloudDownload,
             onDismiss = onDismissSsCredsDialog,
             onConfirm = {
                 LauncherSettings.setGameHubScreenScraperCredentials(context, user, pass)
@@ -328,6 +342,7 @@ internal fun GameHubSettingsDialogsHost(
         var key by remember { mutableStateOf(prefs.gameHubRaApiKey ?: "") }
         HubFormDialog(
             title = stringResource(R.string.game_hub_ra_title),
+            headerIcon = Icons.Rounded.EmojiEvents,
             onDismiss = onDismissRaCredsDialog,
             onConfirm = {
                 LauncherSettings.setGameHubRetroAchievementsCredentials(context, user, key)
@@ -535,31 +550,70 @@ private fun ScrapeSystemsPickerDialog(
     CompactDialog(
         onDismissRequest = onDismiss,
         inlineOverlay = true,
-        maxWidth = 330.dp,
+        maxWidth = 420.dp,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(
-                        if (onlyMissing) R.string.game_hub_scrape_missing
-                        else R.string.pocket_hub_scrape_select_systems
-                    ),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.pocket_hub_scrape_selected_count, selectedIds.size, detectedSystems.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.primaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDownload,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(
+                            if (onlyMissing) R.string.game_hub_scrape_missing
+                            else R.string.pocket_hub_scrape_select_systems
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.pocket_hub_scrape_selected_count, selectedIds.size, detectedSystems.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = colors.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { toggleAll() }
+                ) {
+                    Text(
+                        text = stringResource(if (allSelected) R.string.pocket_hub_select_none else R.string.pocket_hub_select_all),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
         },
         content = {
             LazyColumn(
                 state = pickerListState,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 280.dp)
+                    .heightIn(max = 290.dp)
                     .verticalFade(pickerListState)
                     .focusRequester(focusReq)
                     .onPreviewKeyEvent { keyEvent ->
@@ -602,50 +656,71 @@ private fun ScrapeSystemsPickerDialog(
                 itemsIndexed(detectedSystems, key = { _, s -> s.id }) { idx, sys ->
                     val checked = sys.id in selectedIds
                     val focused = idx == focusedSysIdx
-                    val rowShape = RoundedCornerShape(12.dp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    val rowShape = RoundedCornerShape(14.dp)
+                    Surface(
+                        shape = rowShape,
+                        color = when {
+                            focused -> colors.secondaryContainer
+                            checked -> colors.primaryContainer.copy(alpha = 0.40f)
+                            else -> colors.surfaceContainerHigh.copy(alpha = 0.55f)
+                        },
+                        border = when {
+                            focused -> BorderStroke(2.dp, colors.primary)
+                            checked -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.4f))
+                            else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.3f))
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(rowShape)
-                            .background(if (focused) colors.secondaryContainer else Color.Transparent)
                             .clickable {
                                 focusedSysIdx = idx
                                 selectedIds = if (checked) selectedIds - sys.id else selectedIds + sys.id
                             }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Checkbox(
-                            checked = checked,
-                            onCheckedChange = {
-                                focusedSysIdx = idx
-                                selectedIds = if (it) selectedIds + sys.id else selectedIds - sys.id
-                            }
-                        )
-                        Text(
-                            text = sys.displayName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (focused) colors.onSecondaryContainer else colors.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                        ) {
+                            GameSystemBadgeMini(system = sys, size = 30.dp, highlighted = checked || focused)
+                            Text(
+                                text = sys.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (checked || focused) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (focused) colors.onSecondaryContainer else colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    focusedSysIdx = idx
+                                    selectedIds = if (it) selectedIds + sys.id else selectedIds - sys.id
+                                }
+                            )
+                        }
                     }
                 }
             }
         },
         footer = {
-            CompactDialogButton(onClick = { toggleAll() }) {
-                Text(stringResource(if (allSelected) R.string.pocket_hub_select_none else R.string.pocket_hub_select_all))
-            }
-            CompactDialogButton(onClick = onDismiss) {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = CircleShape
+            ) {
                 Text(stringResource(android.R.string.cancel))
             }
-            CompactDialogButton(
+            Button(
                 enabled = selectedIds.isNotEmpty(),
-                onClick = { launchSelectedScrape() }
+                onClick = { launchSelectedScrape() },
+                shape = CircleShape
             ) {
-                Text(stringResource(R.string.pocket_hub_start_scrape, selectedIds.size))
+                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.pocket_hub_start_scrape, selectedIds.size), fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -985,97 +1060,151 @@ internal fun ScrapeMediaOptionsDialog(
         }
     }
 
+    val enabledCount = items.count { it.checked }
     CompactDialog(
         onDismissRequest = onDismiss,
         inlineOverlay = true,
-        maxWidth = 330.dp,
+        maxWidth = 420.dp,
         title = {
-            Text(
-                text = stringResource(R.string.pocket_hub_scrape_media_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.primaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.pocket_hub_scrape_media_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primaryContainer
+                ) {
+                    Text(
+                        text = "$enabledCount/${items.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
         },
         content = {
             LazyColumn(
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 330.dp)
                     .verticalFade(listState)
             ) {
                 itemsIndexed(items) { idx, item ->
                     val isFocused = idx == focusedIdx
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    val cardShape = RoundedCornerShape(16.dp)
+                    Surface(
+                        shape = cardShape,
+                        color = when {
+                            isFocused -> colors.secondaryContainer
+                            item.checked -> colors.surfaceContainerHigh
+                            else -> colors.surfaceContainerLow
+                        },
+                        border = when {
+                            isFocused -> BorderStroke(2.dp, colors.primary)
+                            item.checked -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
+                            else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.3f))
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isFocused) colors.secondaryContainer else Color.Transparent)
+                            .clip(cardShape)
                             .clickable {
                                 focusedIdx = idx
                                 item.onToggle(!item.checked)
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(item.titleRes),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isFocused) colors.onSecondaryContainer else colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
-                            val useMarquee = isFocused && animationsEnabled
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (useMarquee) {
-                                            Modifier.basicMarquee(
-                                                iterations = Int.MAX_VALUE,
-                                                initialDelayMillis = 700,
-                                                repeatDelayMillis = 1200,
-                                                velocity = 32.dp
-                                            )
-                                        } else Modifier
-                                    )
-                            ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = stringResource(item.subtitleRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isFocused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                                    text = stringResource(item.titleRes),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isFocused) colors.onSecondaryContainer else colors.onSurface,
                                     maxLines = 1,
-                                    softWrap = false,
-                                    overflow = if (useMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
-                                    modifier = if (useMarquee) {
-                                        Modifier.graphicsLayer {
-                                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                                        }
-                                    } else {
-                                        Modifier.fillMaxWidth()
-                                    }
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
+                                val useMarquee = isFocused && animationsEnabled
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (useMarquee) {
+                                                Modifier.basicMarquee(
+                                                    iterations = Int.MAX_VALUE,
+                                                    initialDelayMillis = 700,
+                                                    repeatDelayMillis = 1200,
+                                                    velocity = 32.dp
+                                                )
+                                            } else Modifier
+                                        )
+                                ) {
+                                    Text(
+                                        text = stringResource(item.subtitleRes),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isFocused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = if (useMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+                                        modifier = if (useMarquee) {
+                                            Modifier.graphicsLayer {
+                                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                            }
+                                        } else {
+                                            Modifier.fillMaxWidth()
+                                        }
+                                    )
+                                }
                             }
+                            Switch(
+                                checked = item.checked,
+                                onCheckedChange = {
+                                    focusedIdx = idx
+                                    item.onToggle(it)
+                                }
+                            )
                         }
-                        Switch(
-                            checked = item.checked,
-                            onCheckedChange = {
-                                focusedIdx = idx
-                                item.onToggle(it)
-                            }
-                        )
                     }
                 }
             }
         },
         footer = {
-            CompactDialogButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
+            FilledTonalButton(
+                onClick = onDismiss,
+                shape = CircleShape
+            ) {
+                Text(stringResource(R.string.action_close), fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -1136,13 +1265,33 @@ internal fun ConfirmDeleteVideosDialog(
     CompactDialog(
         onDismissRequest = onDismiss,
         inlineOverlay = true,
-        maxWidth = 330.dp,
+        maxWidth = 380.dp,
         title = {
-            Text(
-                text = stringResource(R.string.pocket_hub_delete_videos_confirm_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.errorContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = colors.onErrorContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.pocket_hub_delete_videos_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface
+                )
+            }
         },
         content = {
             Text(
@@ -1152,11 +1301,14 @@ internal fun ConfirmDeleteVideosDialog(
             )
         },
         footer = {
-            CompactDialogButton(
+            OutlinedButton(
                 onClick = { if (!isDeleting) onDismiss() },
-                modifier = if (!confirmFocused) {
-                    Modifier.border(2.dp, colors.primary, RoundedCornerShape(999.dp))
-                } else Modifier
+                shape = CircleShape,
+                border = if (!confirmFocused) {
+                    BorderStroke(2.dp, colors.primary)
+                } else {
+                    BorderStroke(1.dp, colors.outlineVariant)
+                }
             ) {
                 Text(stringResource(android.R.string.cancel))
             }
@@ -1164,13 +1316,14 @@ internal fun ConfirmDeleteVideosDialog(
             Button(
                 onClick = { executeDelete() },
                 enabled = !isDeleting,
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.error,
                     contentColor = colors.onError
                 ),
                 border = if (confirmFocused) BorderStroke(2.dp, colors.onSurface) else null
             ) {
-                Text(stringResource(R.string.pocket_hub_delete_videos_confirm_btn))
+                Text(stringResource(R.string.pocket_hub_delete_videos_confirm_btn), fontWeight = FontWeight.SemiBold)
             }
         }
     )
