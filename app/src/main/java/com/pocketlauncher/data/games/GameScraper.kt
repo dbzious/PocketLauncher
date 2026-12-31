@@ -88,7 +88,8 @@ object GameScraper {
             val staged = try {
                 val perGameTimeoutMs = if (prefs.gameHubScrapeVideos) 150_000L else 90_000L
                 withTimeoutOrNull(perGameTimeoutMs) {
-                    stageMediaForReview(appContext, choices.game, choices.system, candidate.data)
+                    val hydrated = hydrateCandidateData(candidate, prefs)
+                    stageMediaForReview(appContext, choices.game, choices.system, hydrated)
                 }
             } finally {
                 _progress.value = null
@@ -102,30 +103,39 @@ object GameScraper {
         }
     }
 
-    private val SEARCH_SPECIAL_CHARS_REGEX = Regex("""[!?:;'’"`´,.\\/_\-&+~()\[\]{}]+""")
-
-    internal fun buildSearchQueryVariants(rawTitle: String, romBaseName: String = ""): List<String> {
-        val out = mutableListOf<String>()
-        val seen = mutableSetOf<String>()
-        fun addUnique(candidate: String) {
-            val cleaned = candidate.trim().replace(MULTI_SPACE_REGEX, " ")
-            if (cleaned.length >= 2 && seen.add(cleaned.lowercase(Locale.ROOT))) {
-                out += cleaned
+    private suspend fun hydrateCandidateData(
+        candidate: ScrapeMatchCandidate,
+        prefs: com.pocketlauncher.data.LauncherPrefs
+    ): ScrapedGameData {
+        if (candidate.id.startsWith("tgdb_")) {
+            val gameId = candidate.id.removePrefix("tgdb_")
+            val tgdbKey = prefs.gameHubTgdbApiKey?.takeIf { it.isNotBlank() }
+                ?: com.pocketlauncher.BuildConfig.TGDB_PUBLIC_API_KEY.takeIf { it.isNotBlank() }
+            if (!tgdbKey.isNullOrBlank() && gameId.isNotBlank()) {
+                val imagesUrl = "https://api.thegamesdb.net/v1/Games/Images" +
+                    "?apikey=${encode(tgdbKey)}" +
+                    "&games_id=$gameId" +
+                    "&filter[type]=boxart,fanart,screenshot,clearlogo,banner"
+                val (_, imgBody) = httpGetTextWithStatus(imagesUrl)
+                val extra = imgBody?.let { parseTheGamesDbImagesResponse(it, gameId) }
+                if (extra != null) return mergeScrapedData(candidate.data, extra) ?: candidate.data
+            }
+        } else if (candidate.id.startsWith("sgdb_")) {
+            val gameId = candidate.id.removePrefix("sgdb_").toIntOrNull()
+            val sgdbKey = prefs.gameHubSteamGridDbApiKey?.takeIf { it.isNotBlank() }
+            if (gameId != null && !sgdbKey.isNullOrBlank()) {
+                val art = SteamGridDbClient.fetchArtworkForGame(
+                    SteamGridDbClient.SgdbSearchHit(gameId, candidate.title, candidate.releaseYear),
+                    sgdbKey
+                )
+                if (art != null) return mergeScrapedData(candidate.data, art) ?: candidate.data
             }
         }
-        fun stripSpecial(s: String): String =
-            s.replace(SEARCH_SPECIAL_CHARS_REGEX, " ").replace(MULTI_SPACE_REGEX, " ").trim()
-
-        val clean = rawTitle.trim()
-        addUnique(clean)
-        addUnique(stripSpecial(clean))
-        val base = romBaseName.trim()
-        if (base.isNotEmpty() && !base.equals(clean, ignoreCase = true)) {
-            addUnique(base)
-            addUnique(stripSpecial(base))
-        }
-        return out
+        return candidate.data
     }
+
+    internal fun buildSearchQueryVariants(rawTitle: String, romBaseName: String = ""): List<String> =
+        GameScraperSearchHelpers.buildSearchQueryVariants(rawTitle, romBaseName)
 
     private val scraperScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -804,19 +814,47 @@ object GameScraper {
                 game = game,
                 platformId = system.tgdbPlatformId,
                 apiKey = tgdbKey,
-                customQuery = effectiveQuery
+                customQuery = effectiveQuery,
+                onAmbiguousCandidates = onAmbiguousCandidates?.let { cb ->
+                    { q, list ->
+                        pausedForChoices = true
+                        cb(q, list)
+                    }
+                }
             )
         }
+        if (pausedForChoices) return null
 
         // 3. Try SteamGridDB when selected explicitly, or in AUTO mode (also unlocks Android, Switch & PC art)
         val sgdbKey = prefs.gameHubSteamGridDbApiKey?.takeIf { it.isNotBlank() }
         val sgdbData = if (!sgdbKey.isNullOrBlank() && (provider == "STEAMGRIDDB" || (provider == "AUTO" && (scraped == null || system == GameSystem.ANDROID || scraped.coverUrl.isNullOrBlank())))) {
             val sgdbQuery = effectiveQuery ?: game.cleanTitle.ifBlank { baseName }
-            SteamGridDbClient.fetchBestMatch(
-                query = sgdbQuery,
-                apiKey = sgdbKey
-            )
+            if (onAmbiguousCandidates != null && scraped == null) {
+                var resolved: ScrapedGameData? = null
+                for (q in buildSearchQueryVariants(sgdbQuery)) {
+                    if (cancelRequested) break
+                    val hits = SteamGridDbClient.searchGames(q, sgdbKey, limit = 10)
+                    if (hits.isEmpty()) continue
+                    val ranked = GameScraperSearchHelpers.rankSteamGridDbHits(hits, q)
+                    if (isUnmistakableCandidate(ranked)) {
+                        val bestId = ranked[0].second.id.removePrefix("sgdb_").toIntOrNull()
+                        val bestHit = hits.firstOrNull { it.id == bestId } ?: hits.first()
+                        resolved = SteamGridDbClient.fetchArtworkForGame(bestHit, sgdbKey)
+                    } else {
+                        pausedForChoices = true
+                        onAmbiguousCandidates(q, ranked.map { it.second })
+                    }
+                    break
+                }
+                resolved
+            } else {
+                SteamGridDbClient.fetchBestMatch(
+                    query = sgdbQuery,
+                    apiKey = sgdbKey
+                )
+            }
         } else null
+        if (pausedForChoices) return null
         scraped = mergeScrapedData(scraped, sgdbData)
 
         // 4. Libretro Thumbnails when explicitly selected, or last-resort fallback in AUTO mode
@@ -1255,7 +1293,8 @@ object GameScraper {
         game: GameEntry,
         platformId: Int,
         apiKey: String,
-        customQuery: String? = null
+        customQuery: String? = null,
+        onAmbiguousCandidates: ((String, List<ScrapeMatchCandidate>) -> Unit)? = null
     ): ScrapedGameData? {
         val queries = if (!customQuery.isNullOrBlank()) {
             buildSearchQueryVariants(customQuery)
@@ -1276,10 +1315,24 @@ object GameScraper {
                 runCatching { android.util.Log.w("GameScraper", "TheGamesDB ByGameName HTTP $code for $queryName") }
                 continue
             }
-            val parsed = parseTheGamesDbResponseWithId(body, queryName)
-            if (parsed != null) {
-                matchedPair = parsed
-                break
+            if (onAmbiguousCandidates != null) {
+                val ranked = GameScraperSearchHelpers.parseTheGamesDbSearchCandidates(body, queryName, ::extractTgdbImages)
+                if (ranked.isNotEmpty()) {
+                    if (isUnmistakableCandidate(ranked)) {
+                        val top = ranked[0].second
+                        matchedPair = top.id.removePrefix("tgdb_") to top.data
+                        break
+                    } else {
+                        onAmbiguousCandidates(queryName, ranked.map { it.second })
+                        return null
+                    }
+                }
+            } else {
+                val parsed = parseTheGamesDbResponseWithId(body, queryName)
+                if (parsed != null) {
+                    matchedPair = parsed
+                    break
+                }
             }
         }
         val (gameId, baseData) = matchedPair ?: return null
@@ -1360,53 +1413,12 @@ object GameScraper {
     internal fun parseTheGamesDbImagesResponse(
         jsonText: String,
         gameId: String
-    ): ScrapedGameData? = runCatching {
-        val root = JSONObject(jsonText)
-        val data = root.optJSONObject("data") ?: return null
-        val baseUrlObj = data.optJSONObject("base_url")
-        val imagesArr = data.optJSONObject("images")?.optJSONArray(gameId) ?: return null
-        extractTgdbImages(baseUrlObj, imagesArr)
-    }.getOrNull()
+    ): ScrapedGameData? = GameScraperSearchHelpers.parseTheGamesDbImagesResponse(jsonText, gameId)
 
     private fun extractTgdbImages(
         baseUrlObj: JSONObject?,
         imagesForGame: JSONArray?
-    ): ScrapedGameData {
-        val largeBase = baseUrlObj?.optString("large")?.takeIf { it.isNotBlank() }
-            ?: baseUrlObj?.optString("medium")?.takeIf { it.isNotBlank() }
-            ?: baseUrlObj?.optString("original")?.takeIf { it.isNotBlank() }
-        val originalBase = baseUrlObj?.optString("original")?.takeIf { it.isNotBlank() } ?: largeBase
-        if (largeBase.isNullOrBlank() || imagesForGame == null) return ScrapedGameData()
-
-        var coverUrl: String? = null
-        var screenshotUrl: String? = null
-        var fanartUrl: String? = null
-        var clearLogoUrl: String? = null
-        var bannerUrl: String? = null
-
-        for (i in 0 until imagesForGame.length()) {
-            val img = imagesForGame.optJSONObject(i) ?: continue
-            val type = img.optString("type").lowercase(Locale.ROOT)
-            val side = img.optString("side").lowercase(Locale.ROOT)
-            val file = img.optString("filename").trim().takeIf { it.isNotBlank() } ?: continue
-            when {
-                type == "boxart" && (side == "front" || coverUrl == null) -> coverUrl = "$largeBase$file"
-                type == "screenshot" && screenshotUrl == null -> screenshotUrl = "$largeBase$file"
-                type == "fanart" && fanartUrl == null -> fanartUrl = "$largeBase$file"
-                type == "clearlogo" && clearLogoUrl == null -> clearLogoUrl = "${originalBase ?: largeBase}$file"
-                type == "banner" && bannerUrl == null -> bannerUrl = "$largeBase$file"
-            }
-        }
-        val resolvedMarquee = clearLogoUrl ?: bannerUrl
-        val marqueeFallbacks = listOfNotNull(bannerUrl).filter { it != resolvedMarquee }
-        return ScrapedGameData(
-            coverUrl = coverUrl,
-            screenshotUrl = screenshotUrl,
-            fanartUrl = fanartUrl,
-            marqueeUrl = resolvedMarquee,
-            marqueeFallbackUrls = marqueeFallbacks
-        )
-    }
+    ): ScrapedGameData = GameScraperSearchHelpers.extractTgdbImages(baseUrlObj, imagesForGame)
 
     internal fun parseScreenScraperResponse(
         jsonText: String,
@@ -1419,11 +1431,7 @@ object GameScraper {
     }.getOrNull()
 
     internal fun isUnmistakableCandidate(ranked: List<Pair<Int, ScrapeMatchCandidate>>): Boolean =
-        when {
-            ranked.isEmpty() -> false
-            ranked.size == 1 -> ranked[0].first >= 450
-            else -> ranked[0].first >= 1000 && ranked[1].first < 1000
-        }
+        GameScraperSearchHelpers.isUnmistakableCandidate(ranked)
 
     internal fun parseScreenScraperSearchCandidates(
         jsonText: String,
@@ -1433,8 +1441,6 @@ object GameScraper {
     ): List<Pair<Int, ScrapeMatchCandidate>> = runCatching {
         val jeux = JSONObject(jsonText).optJSONObject("response")?.optJSONArray("jeux") ?: return emptyList()
         if (jeux.length() == 0) return emptyList()
-        val targetKey = normalizeMatchKey(targetTitle)
-        val targetTokens = targetTitle.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 2 }.toSet()
         val ranked = mutableListOf<Pair<Int, ScrapeMatchCandidate>>()
         for (i in 0 until minOf(jeux.length(), 12)) {
             val j = jeux.optJSONObject(i) ?: continue
@@ -1446,16 +1452,7 @@ object GameScraper {
                     }
                 }
             }
-            val score = candidateTitles.maxOfOrNull { t ->
-                val k = normalizeMatchKey(t)
-                val overlap = if (targetTokens.isEmpty()) 0 else targetTokens.count { it in t.lowercase(Locale.ROOT) }
-                when {
-                    k == targetKey -> 1000
-                    k.startsWith(targetKey) || targetKey.startsWith(k) -> 500 - kotlin.math.abs(k.length - targetKey.length)
-                    overlap > 0 -> 200 + overlap * 40 - kotlin.math.abs(k.length - targetKey.length)
-                    else -> -kotlin.math.abs(k.length - targetKey.length)
-                }
-            } ?: Int.MIN_VALUE
+            val score = GameScraperSearchHelpers.scoreCandidateTitles(candidateTitles, targetTitle)
             val parsed = parseScreenScraperJeu(j, preferredLang, preferredRegion)
             val title = parsed.title?.takeIf { it.isNotBlank() } ?: candidateTitles.firstOrNull() ?: continue
             val ssId = j.optString("id").ifBlank { "$i" }

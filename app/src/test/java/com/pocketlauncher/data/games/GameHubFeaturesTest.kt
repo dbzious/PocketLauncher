@@ -97,6 +97,26 @@ class GameHubFeaturesTest {
         val exact = GameScraper.parseScreenScraperSearchCandidates(multiJson, "Dragon Ball: Sparking! ZERO")
         assertTrue(GameScraper.isUnmistakableCandidate(exact))
         assertEquals("Dragon Ball: Sparking! ZERO", exact.first().second.title)
+
+        val sgdbAmbiguous = GameScraperSearchHelpers.rankSteamGridDbHits(
+            listOf(
+                SteamGridDbClient.SgdbSearchHit(10, "Dragon Ball FighterZ", "2018"),
+                SteamGridDbClient.SgdbSearchHit(20, "DRAGON BALL: Sparking! ZERO", "2024")
+            ),
+            "dragon ball"
+        )
+        assertEquals(2, sgdbAmbiguous.size)
+        assertFalse(GameScraperSearchHelpers.isUnmistakableCandidate(sgdbAmbiguous))
+
+        val tgdbJson = """
+            {"data":{"games":[
+              {"id":101,"game_title":"Dragon Ball FighterZ","release_date":"2018-09-28"},
+              {"id":102,"game_title":"Dragon Ball: Sparking! ZERO","release_date":"2024-10-11"}
+            ]}}
+        """.trimIndent()
+        val tgdbAmbiguous = GameScraperSearchHelpers.parseTheGamesDbSearchCandidates(tgdbJson, "dragon ball") { _, _ -> ScrapedGameData() }
+        assertEquals(2, tgdbAmbiguous.size)
+        assertFalse(GameScraperSearchHelpers.isUnmistakableCandidate(tgdbAmbiguous))
         assertEquals(
             "downloaded_media/snes/covers/Super_Metroid.png",
             GameHubStorage.resolveMediaRelativePath("snes", GameHubStorage.MEDIA_COVERS, "Super:Metroid", ".PNG")
