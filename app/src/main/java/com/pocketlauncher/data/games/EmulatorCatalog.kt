@@ -34,6 +34,12 @@ data class EmulatorBadgeInfo(
     val packageName: String?
 )
 
+data class DetectedEmulatorIntent(
+    val activityName: String?,
+    val action: String,
+    val supportsDirectRomView: Boolean
+)
+
 object EmulatorCatalog {
     val definitions = listOf(
         EmulatorDefinition(
@@ -151,10 +157,40 @@ object EmulatorCatalog {
             supportedSystems = setOf("scummvm")
         ),
         EmulatorDefinition(
+            id = "droiddeck",
+            displayName = "DroidDeck",
+            packageNames = listOf("com.droiddeck.launcher"),
+            supportedSystems = setOf("steam", "windows", "pc")
+        ),
+        EmulatorDefinition(
+            id = "gamenative",
+            displayName = "GameNative",
+            packageNames = listOf("app.gamenative", "com.gamenative.app"),
+            supportedSystems = setOf("steam", "windows", "pc")
+        ),
+        EmulatorDefinition(
+            id = "gamehub",
+            displayName = "GameHub",
+            packageNames = listOf("com.xiaoji.egggame", "com.xiaoji.egggame.lite"),
+            supportedSystems = setOf("steam", "windows", "pc")
+        ),
+        EmulatorDefinition(
             id = "winlator",
-            displayName = "Winlator / GameHub",
-            packageNames = listOf("com.winlator", "com.winlator.cmod", "com.xiaoji.egggame"),
+            displayName = "Winlator",
+            packageNames = listOf("com.winlator", "com.winlator.cmod"),
             supportedSystems = setOf("windows", "windows3x", "windows9x", "pc", "dos")
+        ),
+        EmulatorDefinition(
+            id = "hakux",
+            displayName = "HakuX",
+            packageNames = listOf("com.rfandango.haku_x"),
+            supportedSystems = setOf("xbox")
+        ),
+        EmulatorDefinition(
+            id = "xendroid",
+            displayName = "Xendroid",
+            packageNames = listOf("xendroid.compose"),
+            supportedSystems = setOf("xbox360")
         ),
         EmulatorDefinition(
             id = "retroarch",
@@ -420,7 +456,7 @@ object EmulatorCatalog {
             val coreFile = resolveEffectiveRetroArchCore(
                 emulatorPkg = effectivePkg,
                 systemId = game.systemId,
-                configuredCoreFileName = prefs.gameHubRetroArchCores[game.systemId]
+                configuredCoreFileName = game.customRetroArchCore ?: prefs.gameHubRetroArchCores[game.systemId]
             )
             val coreLabel = resolveRetroArchCoreLabel(game.systemId, coreFile)
                 ?: resolveInstalledAppLabel(context, effectivePkg)
@@ -474,6 +510,65 @@ object EmulatorCatalog {
         return configs.firstOrNull { it.packageName == packageName && systemId in it.supportedSystemIds }
             ?: configs.firstOrNull { it.packageName == packageName && it.supportedSystemIds.isEmpty() }
             ?: configs.firstOrNull { it.packageName == packageName }
+    }
+
+    internal fun selectBestViewActivity(candidateActivities: List<String>, launcherActivity: String?): String? {
+        if (candidateActivities.isEmpty()) return null
+        val preferredKeywords = listOf("emulat", "game", "rom", "boot", "player", "runner")
+        return candidateActivities.firstOrNull { name ->
+            val lower = name.lowercase()
+            name != launcherActivity && preferredKeywords.any { lower.contains(it) }
+        } ?: candidateActivities.firstOrNull { it != launcherActivity }
+            ?: candidateActivities.first()
+    }
+
+    fun inspectEmulatorIntents(context: Context, packageName: String): DetectedEmulatorIntent {
+        val pm = context.packageManager
+        val launcherActivity = runCatching {
+            pm.getLaunchIntentForPackage(packageName)?.component?.className
+        }.getOrNull()
+
+        val probeIntents = listOf(
+            Intent(Intent.ACTION_VIEW).apply {
+                setPackage(packageName)
+                setDataAndType(Uri.parse("content://com.pocketlauncher.probe/game.iso"), "application/octet-stream")
+            },
+            Intent(Intent.ACTION_VIEW).apply {
+                setPackage(packageName)
+                setData(Uri.parse("content://com.pocketlauncher.probe/game.iso"))
+            },
+            Intent(Intent.ACTION_VIEW).apply {
+                setPackage(packageName)
+            }
+        )
+
+        val candidates = linkedSetOf<String>()
+        for (probe in probeIntents) {
+            val resolved = runCatching {
+                pm.queryIntentActivities(probe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            }.getOrDefault(emptyList())
+            for (ri in resolved) {
+                val ai = ri.activityInfo ?: continue
+                if (ai.packageName == packageName && ai.exported && !ai.name.isNullOrBlank()) {
+                    candidates += ai.name
+                }
+            }
+        }
+
+        val bestView = selectBestViewActivity(candidates.toList(), launcherActivity)
+        return if (bestView != null) {
+            DetectedEmulatorIntent(
+                activityName = bestView,
+                action = "ACTION_VIEW",
+                supportsDirectRomView = true
+            )
+        } else {
+            DetectedEmulatorIntent(
+                activityName = launcherActivity,
+                action = "ACTION_VIEW",
+                supportsDirectRomView = false
+            )
+        }
     }
 
     private fun resolveSafFilePath(uri: Uri): String? {
@@ -563,6 +658,13 @@ object EmulatorCatalog {
                 }
             }
             emulatorPkg == "com.github.stenzek.duckstation" -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    component = ComponentName(emulatorPkg, "com.github.stenzek.duckstation.MainActivity")
+                    setDataAndType(uri, "application/octet-stream")
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("bootPath", pathOrUri)
+                }
                 addComponentIntent("com.github.stenzek.duckstation.MainActivity") {
                     putExtra("bootPath", pathOrUri)
                 }
@@ -609,6 +711,48 @@ object EmulatorCatalog {
                     clipData = ClipData.newRawUri(null, uri)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     putExtra("info.cemu.cemu.LaunchPath", pathOrUri)
+                }
+            }
+            emulatorPkg == "com.droiddeck.launcher" -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    component = ComponentName(emulatorPkg, "com.droiddeck.launcher.FrontEndActivity")
+                    setDataAndType(uri, "application/octet-stream")
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                candidates += Intent("com.droiddeck.launcher.LAUNCH_GAME").apply {
+                    component = ComponentName(emulatorPkg, "com.droiddeck.launcher.FrontEndActivity")
+                    setData(uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("path", pathOrUri)
+                    putExtra("rom", pathOrUri)
+                }
+            }
+            emulatorPkg == "com.rfandango.haku_x" -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    component = ComponentName(emulatorPkg, "com.rfandango.haku_x.LauncherActivity")
+                    setDataAndType(uri, "application/octet-stream")
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+            emulatorPkg == "xendroid.compose" -> {
+                candidates += Intent(Intent.ACTION_VIEW).apply {
+                    component = ComponentName(emulatorPkg, "xendroid.compose.EmulatorHostActivity")
+                    setData(uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("rom", pathOrUri)
+                    putExtra("path", pathOrUri)
+                }
+                candidates += Intent("xendroid.intent.action.xendroid").apply {
+                    component = ComponentName(emulatorPkg, "xendroid.compose.EmulatorHostActivity")
+                    setData(uri)
+                    clipData = ClipData.newRawUri(null, uri)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    putExtra("rom", pathOrUri)
+                    putExtra("path", pathOrUri)
                 }
             }
             emulatorPkg.startsWith("org.ppsspp") -> {
@@ -706,7 +850,7 @@ object EmulatorCatalog {
         val effectiveCore = resolveEffectiveRetroArchCore(
             emulatorPkg = emulatorPkg,
             systemId = game.systemId,
-            configuredCoreFileName = retroArchCoreFileName
+            configuredCoreFileName = game.customRetroArchCore ?: retroArchCoreFileName
         )
 
         val candidates = buildCandidateIntents(

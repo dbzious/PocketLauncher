@@ -49,6 +49,10 @@ object AppRepository {
 
     private val emulatorExactPackages = setOf(
         "com.xiaoji.egggame",           // GameHub / GameSir GameFusion
+        "com.xiaoji.egggame.lite",      // GameHub Lite
+        "com.droiddeck.launcher",       // DroidDeck (PC / Steam)
+        "app.gamenative",               // GameNative (PC / Steam)
+        "com.gamenative.app",           // GameNative (alt package)
         "com.virtualapplications.play", // Play! (PS2)
         "com.fastemulator.gba",
         "com.fastemulator.gbafree",
@@ -87,7 +91,9 @@ object AppRepository {
         "com.linkboy.emulator",
         "com.swordfish.lemuroid",
         "com.aenu.aps3e",
-        "net.rpcsx"
+        "net.rpcsx",
+        "com.rfandango.haku_x",         // HakuX (Xbox)
+        "xendroid.compose"              // Xendroid (Xbox 360)
     )
 
     private val emulatorPackagePrefixes = listOf(

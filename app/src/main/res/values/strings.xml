@@ -253,6 +253,9 @@
     <string name="settings_wallpaper_dim">Wallpaper dim</string>
     <string name="settings_backup_title">Backup &amp; restore</string>
     <string name="settings_backup_export">Export backup</string>
+    <string name="settings_backup_export_dialog_title">Export backup</string>
+    <string name="settings_backup_include_credentials">Include passwords &amp; API keys</string>
+    <string name="settings_backup_credentials_warning">Passwords and API keys (ScreenScraper, RetroAchievements, SteamGridDB) are stored in plain text inside the JSON file. Do not share the file publicly.</string>
     <string name="settings_backup_import">Import backup</string>
     <string name="settings_backup_exported">Backup exported</string>
     <string name="settings_backup_imported">Backup restored</string>
@@ -849,6 +852,8 @@
     <string name="pocket_hub_show_all_games_sub">Show All Games in the systems list</string>
     <string name="pocket_hub_show_favorites_sub">Show Favorites in the systems list</string>
     <string name="pocket_hub_show_recents_sub">Show Recent games in the systems list</string>
+    <string name="pocket_hub_disc_picker_subtitle">Choose a disc to launch (%1$d discs)</string>
+    <string name="pocket_hub_disc_last_played">Last played</string>
     <string name="pocket_hub_group_emulators">System emulators</string>
     <string name="pocket_hub_group_scraper_account">Account &amp; region</string>
     <string name="pocket_hub_group_scraper_actions">Scraping</string>
@@ -1038,6 +1043,13 @@
     <string name="pocket_hub_custom_emu_pass_path">Pass file path instead of content URI</string>
     <string name="pocket_hub_custom_emu_delete">Delete</string>
     <string name="pocket_hub_custom_emu_badge">Custom</string>
+    <string name="pocket_hub_custom_emu_change_app">Change</string>
+    <string name="pocket_hub_custom_emu_detected_emu_tag">Emulator</string>
+    <string name="pocket_hub_custom_emu_auto_direct">Direct ROM launch detected automatically</string>
+    <string name="pocket_hub_custom_emu_auto_standard">Configured automatically in standard mode. If games do not boot directly, adjust Advanced options.</string>
+    <string name="pocket_hub_custom_emu_advanced">Advanced options</string>
+    <string name="pocket_hub_custom_emu_presets">Quick presets</string>
+    <string name="pocket_hub_custom_emu_preset_uri">Standard URI</string>
 
     <!-- SteamGridDB, Manual Scrape Match Picker & Retry Failed -->
     <string name="pocket_hub_scraper_provider_sgdb">SteamGridDB</string>

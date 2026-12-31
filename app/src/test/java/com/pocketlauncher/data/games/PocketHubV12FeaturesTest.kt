@@ -544,4 +544,136 @@ class PocketHubV12FeaturesTest {
         // Resetting order clears custom order
         assertEquals(emptyList<String>(), com.pocketlauncher.ui.games.GameHubNavigation.mergeVisibleReorder(initialOrder, emptyList()))
     }
+
+    @Test
+    fun groupMultiDiscEntriesCombinesDiscsAndIgnoresSequels() {
+        val d2 = GameEntry(
+            id = "rom:psx:2",
+            title = "Final Fantasy VII (USA) (Disc 2)",
+            cleanTitle = "Final Fantasy VII (Disc 2)",
+            systemId = GameSystem.PSX.id,
+            romUri = "content://roms/ff7_d2.chd",
+            fileName = "Final Fantasy VII (USA) (Disc 2).chd",
+            playTimeSeconds = 1200L,
+            playCount = 2
+        )
+        val d1 = GameEntry(
+            id = "rom:psx:1",
+            title = "Final Fantasy VII (USA) (Disc 1)",
+            cleanTitle = "Final Fantasy VII (Disc 1)",
+            systemId = GameSystem.PSX.id,
+            romUri = "content://roms/ff7_d1.chd",
+            fileName = "Final Fantasy VII (USA) (Disc 1).chd",
+            coverUri = "content://media/ff7_cover.png",
+            isFavorite = true,
+            playTimeSeconds = 3600L,
+            playCount = 5
+        )
+        val d3 = GameEntry(
+            id = "rom:psx:3",
+            title = "Final Fantasy VII (USA) (Disc 3)",
+            cleanTitle = "Final Fantasy VII (Disc 3)",
+            systemId = GameSystem.PSX.id,
+            romUri = "content://roms/ff7_d3.chd",
+            fileName = "Final Fantasy VII (USA) (Disc 3).chd"
+        )
+        val sequel1 = GameEntry(
+            id = "rom:psx:4",
+            title = "Crash Bandicoot 2",
+            cleanTitle = "Crash Bandicoot 2",
+            systemId = GameSystem.PSX.id,
+            romUri = "content://roms/crash2.chd",
+            fileName = "Crash Bandicoot 2 (USA).chd"
+        )
+        val sequel2 = GameEntry(
+            id = "rom:psx:5",
+            title = "Crash Bandicoot 3",
+            cleanTitle = "Crash Bandicoot 3",
+            systemId = GameSystem.PSX.id,
+            romUri = "content://roms/crash3.chd",
+            fileName = "Crash Bandicoot 3 (USA).chd"
+        )
+
+        val grouped = GameLibraryUtils.groupMultiDiscEntries(listOf(d2, sequel1, d3, sequel2, d1))
+        assertEquals(3, grouped.size)
+        val ff7 = grouped.first { it.id == "rom:psx:1" }
+        assertTrue(ff7.isMultiDisc)
+        assertEquals("Final Fantasy VII", ff7.cleanTitle)
+        assertEquals(listOf("Disc 1", "Disc 2", "Disc 3"), ff7.discs.map { it.label })
+        assertEquals(4800L, ff7.playTimeSeconds)
+        assertEquals(7, ff7.playCount)
+        assertTrue(ff7.isFavorite)
+        assertEquals("content://media/ff7_cover.png", ff7.coverUri)
+        assertFalse(grouped.first { it.id == "rom:psx:4" }.isMultiDisc)
+        assertFalse(grouped.first { it.id == "rom:psx:5" }.isMultiDisc)
+    }
+
+    @Test
+    fun parseM3uReferencedPathsPreservesHiddenAndNestedRelativeSubfolders() {
+        val m3u = """
+            #EXTM3U
+            .hidden/Final Fantasy VII (Disc 1).chd
+            ./.hidden/Final Fantasy VII (Disc 2).chd
+            discs\Final Fantasy VII (Disc 3).chd
+
+            # comment
+            .hidden/Final Fantasy VII (Disc 1).chd
+        """.trimIndent()
+
+        val paths = GameLibraryUtils.parseM3uReferencedPaths(m3u)
+        assertEquals(
+            listOf(
+                ".hidden/Final Fantasy VII (Disc 1).chd",
+                ".hidden/Final Fantasy VII (Disc 2).chd",
+                "discs/Final Fantasy VII (Disc 3).chd"
+            ),
+            paths
+        )
+        assertEquals(
+            setOf(
+                "final fantasy vii (disc 1).chd",
+                "final fantasy vii (disc 2).chd",
+                "final fantasy vii (disc 3).chd"
+            ),
+            GameLibraryUtils.parseM3uReferencedFileNames(m3u)
+        )
+    }
+
+    @Test
+    fun allRomSystemsHaveNonEmptyValidExtensionsIncludingXboxAndXbox360() {
+        val emptyRomSystems = GameSystem.entries.filter {
+            it != GameSystem.ANDROID && it.validExtensions.isEmpty()
+        }
+        assertTrue("Unexpected ROM systems with empty validExtensions: $emptyRomSystems", emptyRomSystems.isEmpty())
+        assertTrue("iso" in GameSystem.XBOX.validExtensions)
+        assertTrue("xiso" in GameSystem.XBOX.validExtensions)
+        assertTrue("iso" in GameSystem.XBOX360.validExtensions)
+        assertTrue("xex" in GameSystem.XBOX360.validExtensions)
+        assertTrue("iso" in GameSystem.TRIFORCE.validExtensions)
+    }
+
+    @Test
+    fun selectBestViewActivityPrefersDedicatedEmulatorHostOverMainActivity() {
+        val picked = com.pocketlauncher.data.games.EmulatorCatalog.selectBestViewActivity(
+            candidateActivities = listOf("xendroid.compose.MainActivity", "xendroid.compose.EmulatorHostActivity"),
+            launcherActivity = "xendroid.compose.MainActivity"
+        )
+        assertEquals("xendroid.compose.EmulatorHostActivity", picked)
+
+        val single = com.pocketlauncher.data.games.EmulatorCatalog.selectBestViewActivity(
+            candidateActivities = listOf("com.rfandango.haku_x.LauncherActivity"),
+            launcherActivity = "com.rfandango.haku_x.LauncherActivity"
+        )
+        assertEquals("com.rfandango.haku_x.LauncherActivity", single)
+    }
+
+    @Test
+    fun backupExportExcludesCredentialsUnlessExplicitlyEnabled() {
+        assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_screenscraper_password", includeCredentials = false))
+        assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_ra_api_key", includeCredentials = false))
+        assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_sgdb_api_key", includeCredentials = false))
+        assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_screenscraper_password", includeCredentials = true))
+        assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_ra_api_key", includeCredentials = true))
+        assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_sgdb_api_key", includeCredentials = true))
+    }
 }
