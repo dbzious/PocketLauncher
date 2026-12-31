@@ -795,9 +795,14 @@ fun LauncherScreen(
     val reserveGamepadHints = prefs.deviceType != com.pocketlauncher.data.DeviceType.PHONE &&
         screenSettings.contextualGamepadHintsEnabled && !isPreviewMode
     val tappableBottomInset = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
-    val legendBottomInset = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), if (reserveGamepadHints) 40.dp + tappableBottomInset else 0.dp)
-    val hubBottomInset = if (showGamepadHints) 40.dp + tappableBottomInset else tappableBottomInset
-    val homeLegendBottomInset = maxOf(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), if (reserveGamepadHints) 32.dp + tappableBottomInset else 0.dp)
+    val baseBottomInset = if (prefs.deviceType == com.pocketlauncher.data.DeviceType.PHONE) {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    } else {
+        tappableBottomInset
+    }
+    val legendBottomInset = if (reserveGamepadHints) 40.dp + tappableBottomInset else baseBottomInset
+    val hubBottomInset = if (showGamepadHints) 40.dp + tappableBottomInset else baseBottomInset
+    val homeLegendBottomInset = if (reserveGamepadHints) 32.dp + tappableBottomInset else baseBottomInset
     val dialogHints = listOf(
         com.pocketlauncher.input.GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
         com.pocketlauncher.input.GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
@@ -1676,7 +1681,7 @@ private fun UniversalSearchHost(
     ) {
         com.pocketlauncher.ui.search.UniversalSearchOverlay(
             visibleGames = searchVisibleGames,
-            includeGames = prefs.gameHubEnabled,
+            includeGames = prefs.gameHubEnabled && searchVisibleGames.isNotEmpty(),
             apps = apps,
             favoriteAppComponents = prefs.favoriteComponents,
             recentAppComponents = prefs.recentComponents,
@@ -1912,22 +1917,47 @@ private fun LauncherWindowBlurEffect(
         }
     }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val applyWindowBlur: (Int) -> Unit = { radius ->
+        val activity = context as? Activity
+        if (activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val win = activity.window
+            if (radius > 0) {
+                win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                win.attributes = win.attributes.apply { blurBehindRadius = radius }
+                win.setBackgroundBlurRadius(radius)
+            } else {
+                win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                win.attributes = win.attributes.apply { blurBehindRadius = 0 }
+                win.setBackgroundBlurRadius(0)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         val activity = context as? Activity ?: return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val win = activity.window
-            win.setBackgroundDrawable(ColorDrawable(AndroidColor.argb(6, 0, 0, 0)))
+            activity.window.setBackgroundDrawable(ColorDrawable(AndroidColor.argb(6, 0, 0, 0)))
             snapshotFlow { blurAnim.value.roundToInt().coerceAtLeast(0) }.collect { radius ->
-                if (radius > 0) {
-                    win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    win.attributes = win.attributes.apply { blurBehindRadius = radius }
-                    win.setBackgroundBlurRadius(radius)
-                } else {
-                    win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    win.attributes = win.attributes.apply { blurBehindRadius = 0 }
-                    win.setBackgroundBlurRadius(0)
-                }
+                applyWindowBlur(radius)
             }
         }
+    }
+
+    // Re-sync window blur whenever target settles to 0 or the activity resumes from a system
+    // picker (e.g. backup import) or welcome tour dialog so WindowManager never leaves stale blur.
+    LaunchedEffect(targetBlurRadius, forceWallpaperBlur, drawerOverlayOpen) {
+        if (targetBlurRadius <= 0.01f && blurAnim.value <= 0.5f) {
+            applyWindowBlur(0)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                applyWindowBlur(blurAnim.value.roundToInt().coerceAtLeast(0))
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 }

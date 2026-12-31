@@ -87,6 +87,15 @@ internal fun TourFrame(
                 }
             }
         }
+        androidx.compose.runtime.DisposableEffect(dialogWindow) {
+            onDispose {
+                dialogWindow?.let { window ->
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    window.attributes = window.attributes.apply { blurBehindRadius = 0 }
+                    window.setBackgroundBlurRadius(0)
+                }
+            }
+        }
         Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
             val availableHeight = maxHeight

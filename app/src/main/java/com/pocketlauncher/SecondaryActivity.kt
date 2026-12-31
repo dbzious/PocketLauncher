@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -87,7 +88,11 @@ class SecondaryActivity : ComponentActivity() {
             }
         }
         latestInstance = java.lang.ref.WeakReference(this)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.isStatusBarContrastEnforced = false
         window.isNavigationBarContrastEnforced = false
         excludeTaskFromRecents()
@@ -543,6 +548,7 @@ class SecondaryActivity : ComponentActivity() {
                 }
             }
         }
+        ensureFullBleedDecorContentRoot(window)
     }
 
     private fun startAddWidgetFlow(

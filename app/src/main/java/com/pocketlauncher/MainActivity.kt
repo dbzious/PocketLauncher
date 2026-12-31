@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -192,7 +193,11 @@ open class MainActivity : ComponentActivity() {
             startActivity(homeIntent)
             return
         }
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.isStatusBarContrastEnforced = false
         window.isNavigationBarContrastEnforced = false
         excludeTaskFromRecents()
@@ -873,6 +878,7 @@ open class MainActivity : ComponentActivity() {
                 }
             }
         }
+        ensureFullBleedDecorContentRoot(window)
     }
 
     private fun initializeDefaultHome() {
@@ -1115,4 +1121,33 @@ open class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_PANEL = "pocket_open_panel"
         private const val EXTRA_RESTORE_FOCUS = "pocket_restore_focus"
     }
+}
+
+/**
+ * Ensures the activity's `android:id/content` container spans the entire window edge-to-edge.
+ * Android's `screen_simple.xml` inflates a root `LinearLayout` with `android:fitsSystemWindows="true"`,
+ * which on Android 15+ devices with translucent wallpaper Home themes (e.g. Odin 3) can still apply
+ * top/bottom system bar padding to `mContentRoot`, clipping full-bleed Compose backdrops (wallpaper dim,
+ * PocketHub hero) and leaving dead strips at the top and bottom of the screen.
+ */
+internal fun ensureFullBleedDecorContentRoot(window: android.view.Window) {
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    val decor = window.decorView as? android.view.ViewGroup ?: return
+    val contentView = decor.findViewById<android.view.View>(android.R.id.content)
+    val contentRoot = (contentView?.parent as? android.view.View) ?: decor.getChildAt(0)
+    listOfNotNull(contentRoot, contentView).distinct().forEach { view ->
+        view.fitsSystemWindows = false
+        if (view.paddingLeft != 0 || view.paddingTop != 0 || view.paddingRight != 0 || view.paddingBottom != 0) {
+            view.setPadding(0, 0, 0, 0)
+        }
+    }
+    if (contentRoot != null) {
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(contentRoot) { v, insets ->
+            if (v.paddingLeft != 0 || v.paddingTop != 0 || v.paddingRight != 0 || v.paddingBottom != 0) {
+                v.setPadding(0, 0, 0, 0)
+            }
+            insets
+        }
+    }
+    androidx.core.view.ViewCompat.requestApplyInsets(decor)
 }
