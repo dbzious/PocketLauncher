@@ -245,12 +245,14 @@ internal fun HubSegmentedCard(
     options: List<String>,
     selectedIdx: Int,
     focused: Boolean,
+    enabled: Boolean = true,
     disabledIndices: Set<Int> = emptySet(),
     columnsPerRow: Int? = null,
     onSelect: (Int) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(14.dp)
+    val effectiveDisabled = if (enabled) disabledIndices else options.indices.toSet()
 
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -258,24 +260,24 @@ internal fun HubSegmentedCard(
             .fillMaxWidth()
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .clip(shape)
-            .background(if (focused) colors.secondaryContainer else Color.Transparent)
-            .then(if (focused) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+            .background(if (focused) colors.secondaryContainer.copy(alpha = if (enabled) 1f else 0.45f) else Color.Transparent)
+            .then(if (focused) Modifier.border(2.dp, colors.primary.copy(alpha = if (enabled) 1f else 0.45f), shape) else Modifier)
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (focused) colors.onSecondaryContainer else colors.onSurface,
+            color = (if (focused) colors.onSecondaryContainer else colors.onSurface).copy(alpha = if (enabled) 1f else 0.42f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         com.pocketlauncher.ui.components.ExpressiveSegmentedControl(
             options = options.mapIndexed { idx, label -> idx to label },
             selected = selectedIdx,
-            disabledOptions = disabledIndices,
+            disabledOptions = effectiveDisabled,
             columnsPerRow = columnsPerRow,
-            onSelect = onSelect
+            onSelect = { i -> if (enabled) onSelect(i) }
         )
     }
 }

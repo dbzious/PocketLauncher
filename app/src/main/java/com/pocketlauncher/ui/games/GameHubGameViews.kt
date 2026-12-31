@@ -155,20 +155,20 @@ internal fun GameHubGamesGridView(
         initialFirstVisibleItemScrollOffset = savedScrollByCollection[collectionKey]?.second ?: 0
     )
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 240f) }
-    val artCorner = when (prefs.gameHubCornerRadius) {
+    val artCorner = when (prefs.gameHubGamesCornerRadius) {
         "SOFT" -> 8.dp
         "EXPRESSIVE" -> 16.dp
         else -> 12.dp
     }
-    val gridSpacing = when (prefs.gameHubDensity) {
+    val gridSpacing = when (prefs.gameHubGamesDensity) {
         "COMPACT" -> 10.dp
         "LARGE" -> 14.dp
         else -> 12.dp
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val columns = remember(maxWidth, prefs.gameHubDensity) {
-            gameGridColumnsFor(maxWidth.value, prefs.gameHubDensity)
+        val columns = remember(maxWidth, prefs.gameHubGamesDensity) {
+            gameGridColumnsFor(maxWidth.value, prefs.gameHubGamesDensity)
         }
         LaunchedEffect(columns) { onGridColumnsChange(columns) }
 
@@ -270,7 +270,7 @@ internal fun GameHubGamesGridView(
                     showPlaytime = prefs.gameHubShowPlaytimeInList,
                     isRecent = game.id in recentGameIds,
                     isCompleted = game.isBeaten(raSummary),
-                    compact = prefs.gameHubDensity == "COMPACT",
+                    compact = prefs.gameHubGamesDensity == "COMPACT",
                     artCorner = artCorner,
                     hasBackdrop = hasBackdrop,
                     onClick = {
@@ -581,7 +581,7 @@ internal fun GameHubGamesCarouselView(
         initialFirstVisibleItemIndex = focusedIndex.coerceAtLeast(0)
     )
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 240f) }
-    val artCorner = when (prefs.gameHubCornerRadius) {
+    val artCorner = when (prefs.gameHubGamesCornerRadius) {
         "SOFT" -> 10.dp
         "EXPRESSIVE" -> 20.dp
         else -> 15.dp
@@ -592,7 +592,7 @@ internal fun GameHubGamesCarouselView(
     BoxWithConstraints(
         modifier = modifier.fillMaxSize()
     ) {
-        val densityScale = when (prefs.gameHubDensity) {
+        val densityScale = when (prefs.gameHubGamesDensity) {
             "COMPACT" -> 0.88f
             "LARGE" -> 1.08f
             else -> 1.0f

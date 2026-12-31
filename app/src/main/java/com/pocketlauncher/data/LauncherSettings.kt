@@ -6,6 +6,8 @@ import com.pocketlauncher.input.GamepadButton
 import com.pocketlauncher.input.GamepadCommand
 import com.pocketlauncher.input.defaultGamepadLongBindings
 import com.pocketlauncher.input.defaultGamepadShortBindings
+import com.pocketlauncher.input.legacyGamepadLongBindings
+import com.pocketlauncher.input.legacyGamepadShortBindings
 import com.pocketlauncher.ui.settings.snapPercentage
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +42,7 @@ object LauncherSettings {
     private const val KEY_GAMEPAD_HINTS = "contextual_gamepad_hints"
     private const val KEY_GAMEPAD_SHORT_BINDINGS = "gamepad_short_bindings"
     private const val KEY_GAMEPAD_LONG_BINDINGS = "gamepad_long_bindings"
+    private const val KEY_GAMEPAD_BINDINGS_V2_MIGRATED = "gamepad_bindings_v2_migrated"
     private const val KEY_SCREEN_SWAP_ENABLED = "screen_swap_enabled"
     private const val KEY_BOTTOM_SCREEN_TOOLS_ENABLED = "bottom_screen_tools_enabled"
     private const val KEY_HIDE_DOCK_IN_BOTTOM_HUB = "hide_dock_in_bottom_hub"
@@ -66,6 +69,9 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_SLIDESHOW_ENABLED = "game_hub_slideshow_enabled"
     private const val KEY_GAME_HUB_SHOW_ANDROID_GAMES = "game_hub_show_android_games"
     private const val KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS = "game_hub_show_empty_systems"
+    private const val KEY_GAME_HUB_SHOW_ALL_GAMES = "game_hub_show_all_games"
+    private const val KEY_GAME_HUB_SHOW_FAVORITES = "game_hub_show_favorites"
+    private const val KEY_GAME_HUB_SHOW_RECENTS = "game_hub_show_recents"
     private const val KEY_GAME_HUB_SHOW_ACTIVITY_LOG = "game_hub_show_activity_log"
     private const val KEY_GAME_HUB_SHOW_SURPRISE_ME = "game_hub_show_surprise_me"
     private const val KEY_GAME_HUB_SCRAPER_REGION = "game_hub_scraper_region"
@@ -75,6 +81,8 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_THEME_BGS = "game_hub_theme_bgs"
     private const val KEY_GAME_HUB_BG_STYLE = "game_hub_bg_style"
     private const val KEY_GAME_HUB_BACKDROP_DIM = "game_hub_backdrop_dim"
+    private const val KEY_GAME_HUB_SYSTEM_CARD_BLUR = "game_hub_system_card_blur"
+    private const val KEY_GAME_HUB_SYSTEM_CARD_DIM = "game_hub_system_card_dim"
     private const val KEY_GAME_HUB_COMPANION_DIM = "game_hub_companion_dim"
     private const val KEY_GAME_HUB_COMPANION_BLUR_DP = "game_hub_companion_blur_dp"
     private const val KEY_GAME_HUB_COMPANION_BLUR_PCT = "game_hub_companion_blur_pct"
@@ -85,10 +93,12 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_PREFERRED_HOST_SCREEN = "game_hub_preferred_host_screen"
     private const val KEY_GAME_HUB_DISPLAY_MODE = "game_hub_display_mode"
     private const val KEY_GAME_HUB_DENSITY = "game_hub_density"
+    private const val KEY_GAME_HUB_GAMES_DENSITY = "game_hub_games_density"
     private const val KEY_GAME_HUB_COVER_FIT = "game_hub_cover_fit"
     private const val KEY_GAME_HUB_SHOW_PHYSICAL = "game_hub_show_physical"
     private const val KEY_GAME_HUB_SLIDESHOW_SEC = "game_hub_slideshow_sec"
     private const val KEY_GAME_HUB_CORNER_RADIUS = "game_hub_corner_radius"
+    private const val KEY_GAME_HUB_GAMES_CORNER_RADIUS = "game_hub_games_corner_radius"
     private const val KEY_GAME_HUB_BACKDROP_BLUR = "game_hub_backdrop_blur"
     private const val KEY_GAME_HUB_BACKDROP_BLUR_PCT = "game_hub_backdrop_blur_pct"
 
@@ -225,6 +235,19 @@ object LauncherSettings {
         val dynamicColors = sp.getBoolean(KEY_DYNAMIC_COLORS, true)
         val autoUpdates = sp.getBoolean(KEY_AUTO_UPDATES, true)
         val gamepadNav = sp.getBoolean(KEY_GAMEPAD_NAV, true)
+        if (!sp.getBoolean(KEY_GAMEPAD_BINDINGS_V2_MIGRATED, false)) {
+            if (sp.all.isNotEmpty()) {
+                val preservedShort = legacyGamepadShortBindings() + parseBindingsMap(sp.getString(KEY_GAMEPAD_SHORT_BINDINGS, null))
+                val preservedLong = legacyGamepadLongBindings() + parseBindingsMap(sp.getString(KEY_GAMEPAD_LONG_BINDINGS, null))
+                sp.edit()
+                    .putString(KEY_GAMEPAD_SHORT_BINDINGS, encodeStringMap(preservedShort.map { (k, v) -> k.name to v.name }.toMap()))
+                    .putString(KEY_GAMEPAD_LONG_BINDINGS, encodeStringMap(preservedLong.map { (k, v) -> k.name to v.name }.toMap()))
+                    .putBoolean(KEY_GAMEPAD_BINDINGS_V2_MIGRATED, true)
+                    .apply()
+            } else {
+                sp.edit().putBoolean(KEY_GAMEPAD_BINDINGS_V2_MIGRATED, true).apply()
+            }
+        }
         val shortBindings = defaultGamepadShortBindings() + parseBindingsMap(sp.getString(KEY_GAMEPAD_SHORT_BINDINGS, null))
         val longBindings = defaultGamepadLongBindings() + parseBindingsMap(sp.getString(KEY_GAMEPAD_LONG_BINDINGS, null))
         val swapFirst = if (sp.contains(KEY_SWAP_COMBO_FIRST)) {
@@ -325,6 +348,9 @@ object LauncherSettings {
             gameHubSlideshowEnabled = sp.getBoolean(KEY_GAME_HUB_SLIDESHOW_ENABLED, true),
             gameHubShowAndroidGames = sp.getBoolean(KEY_GAME_HUB_SHOW_ANDROID_GAMES, true),
             gameHubShowEmptySystems = sp.getBoolean(KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS, false),
+            gameHubShowAllGames = sp.getBoolean(KEY_GAME_HUB_SHOW_ALL_GAMES, true),
+            gameHubShowFavorites = sp.getBoolean(KEY_GAME_HUB_SHOW_FAVORITES, true),
+            gameHubShowRecents = sp.getBoolean(KEY_GAME_HUB_SHOW_RECENTS, true),
             gameHubShowActivityLog = sp.getBoolean(KEY_GAME_HUB_SHOW_ACTIVITY_LOG, true),
             gameHubShowSurpriseMe = sp.getBoolean(KEY_GAME_HUB_SHOW_SURPRISE_ME, true),
             gameHubScraperRegion = sp.getString(KEY_GAME_HUB_SCRAPER_REGION, "eu") ?: "eu",
@@ -334,6 +360,8 @@ object LauncherSettings {
             gameHubThemeUseBackgrounds = sp.getBoolean(KEY_GAME_HUB_THEME_BGS, false),
             gameHubBackgroundStyle = sp.getString(KEY_GAME_HUB_BG_STYLE, "TONAL") ?: "TONAL",
             gameHubBackdropDim = snapPercentage(sp.getFloat(KEY_GAME_HUB_BACKDROP_DIM, 0.80f)),
+            gameHubSystemCardBlur = snapPercentage(sp.getFloat(KEY_GAME_HUB_SYSTEM_CARD_BLUR, 0.25f)),
+            gameHubSystemCardDim = snapPercentage(sp.getFloat(KEY_GAME_HUB_SYSTEM_CARD_DIM, 0.55f)),
             gameHubCompanionDim = snapPercentage(sp.getFloat(KEY_GAME_HUB_COMPANION_DIM, 0.25f)),
             gameHubCompanionBlur = loadBlurFraction(sp, KEY_GAME_HUB_COMPANION_BLUR_PCT, KEY_GAME_HUB_COMPANION_BLUR_DP),
             gameHubHeroDim = snapPercentage(sp.getFloat(KEY_GAME_HUB_HERO_DIM, 0.45f)),
@@ -345,11 +373,15 @@ object LauncherSettings {
             gameHubDisplayMode = sp.getString(KEY_GAME_HUB_DISPLAY_MODE, "BOTH")
                 ?.takeIf { it == "BOTTOM" || it == "BOTH" || it == "TOP" } ?: "BOTH",
             gameHubDensity = sp.getString(KEY_GAME_HUB_DENSITY, "LARGE") ?: "LARGE",
+            gameHubGamesDensity = sp.getString(KEY_GAME_HUB_GAMES_DENSITY, null)
+                ?: (sp.getString(KEY_GAME_HUB_DENSITY, "LARGE") ?: "LARGE"),
             gameHubCoverFit = sp.getString(KEY_GAME_HUB_COVER_FIT, "CROP") ?: "CROP",
             gameHubArtStyle = sp.getString(KEY_GAME_HUB_ART_STYLE, "AUTO") ?: "AUTO",
-            gameHubShowPhysicalArt = sp.getBoolean(KEY_GAME_HUB_SHOW_PHYSICAL, true),
+            gameHubShowPhysicalArt = true,
             gameHubSlideshowIntervalSec = sp.getInt(KEY_GAME_HUB_SLIDESHOW_SEC, 12).coerceIn(3, 12),
             gameHubCornerRadius = sp.getString(KEY_GAME_HUB_CORNER_RADIUS, "SOFT") ?: "SOFT",
+            gameHubGamesCornerRadius = sp.getString(KEY_GAME_HUB_GAMES_CORNER_RADIUS, null)
+                ?: (sp.getString(KEY_GAME_HUB_CORNER_RADIUS, "SOFT") ?: "SOFT"),
             gameHubBackdropBlur = loadBlurFraction(sp, KEY_GAME_HUB_BACKDROP_BLUR_PCT, KEY_GAME_HUB_BACKDROP_BLUR),
             gameHubShowSystemBadges = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_BADGES, true),
             gameHubShowSystemNames = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_NAMES, false),
@@ -1146,6 +1178,33 @@ object LauncherSettings {
             .putBoolean(KEY_GAME_HUB_SHOW_EMPTY_SYSTEMS, enabled).apply()
     }
 
+    fun setGameHubShowAllGames(context: Context, enabled: Boolean) {
+        val nextHidden = if (enabled) _prefs.value.gameHubHiddenSystems - "all" else _prefs.value.gameHubHiddenSystems
+        _prefs.value = _prefs.value.copy(gameHubShowAllGames = enabled, gameHubHiddenSystems = nextHidden)
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_ALL_GAMES, enabled)
+        if (enabled) editor.putString(KEY_GAME_HUB_HIDDEN_SYSTEMS, encodeStringList(nextHidden.toList()))
+        editor.apply()
+    }
+
+    fun setGameHubShowFavorites(context: Context, enabled: Boolean) {
+        val nextHidden = if (enabled) _prefs.value.gameHubHiddenSystems - "favorites" else _prefs.value.gameHubHiddenSystems
+        _prefs.value = _prefs.value.copy(gameHubShowFavorites = enabled, gameHubHiddenSystems = nextHidden)
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_FAVORITES, enabled)
+        if (enabled) editor.putString(KEY_GAME_HUB_HIDDEN_SYSTEMS, encodeStringList(nextHidden.toList()))
+        editor.apply()
+    }
+
+    fun setGameHubShowRecents(context: Context, enabled: Boolean) {
+        val nextHidden = if (enabled) _prefs.value.gameHubHiddenSystems - "recents" else _prefs.value.gameHubHiddenSystems
+        _prefs.value = _prefs.value.copy(gameHubShowRecents = enabled, gameHubHiddenSystems = nextHidden)
+        val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_GAME_HUB_SHOW_RECENTS, enabled)
+        if (enabled) editor.putString(KEY_GAME_HUB_HIDDEN_SYSTEMS, encodeStringList(nextHidden.toList()))
+        editor.apply()
+    }
+
     fun setGameHubShowActivityLog(context: Context, enabled: Boolean) {
         _prefs.value = _prefs.value.copy(gameHubShowActivityLog = enabled)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
@@ -1202,6 +1261,20 @@ object LauncherSettings {
             .putFloat(KEY_GAME_HUB_BACKDROP_DIM, clamped).apply()
     }
 
+    fun setGameHubSystemCardBlur(context: Context, blurFraction: Float) {
+        val clamped = snapPercentage(blurFraction)
+        _prefs.value = _prefs.value.copy(gameHubSystemCardBlur = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_GAME_HUB_SYSTEM_CARD_BLUR, clamped).apply()
+    }
+
+    fun setGameHubSystemCardDim(context: Context, dim: Float) {
+        val clamped = snapPercentage(dim)
+        _prefs.value = _prefs.value.copy(gameHubSystemCardDim = clamped)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putFloat(KEY_GAME_HUB_SYSTEM_CARD_DIM, clamped).apply()
+    }
+
     fun setGameHubCompanionDim(context: Context, dim: Float) {
         val clamped = snapPercentage(dim)
         _prefs.value = _prefs.value.copy(gameHubCompanionDim = clamped)
@@ -1256,6 +1329,12 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubDensity = density)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_GAME_HUB_DENSITY, density).apply()
+    }
+
+    fun setGameHubGamesDensity(context: Context, density: String) {
+        _prefs.value = _prefs.value.copy(gameHubGamesDensity = density)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_GAMES_DENSITY, density).apply()
     }
 
     fun setGameHubCoverFit(context: Context, fit: String) {
@@ -1321,6 +1400,12 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubCornerRadius = style)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_GAME_HUB_CORNER_RADIUS, style).apply()
+    }
+
+    fun setGameHubGamesCornerRadius(context: Context, style: String) {
+        _prefs.value = _prefs.value.copy(gameHubGamesCornerRadius = style)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_GAMES_CORNER_RADIUS, style).apply()
     }
 
     fun setGameHubBackdropBlur(context: Context, blurFraction: Float) {
@@ -1449,10 +1534,17 @@ object LauncherSettings {
     }
 
     fun setGameHubCustomSystemOrder(context: Context, order: List<String>) {
-        val clean = order.distinct()
-        _prefs.value = _prefs.value.copy(gameHubCustomSystemOrder = clean)
+        val merged = if (order.isEmpty()) {
+            emptyList()
+        } else {
+            com.pocketlauncher.ui.games.GameHubNavigation.mergeVisibleReorder(
+                _prefs.value.gameHubCustomSystemOrder,
+                order.distinct()
+            )
+        }
+        _prefs.value = _prefs.value.copy(gameHubCustomSystemOrder = merged)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER, encodeStringList(clean)).apply()
+            .putString(KEY_GAME_HUB_CUSTOM_SYSTEM_ORDER, encodeStringList(merged)).apply()
     }
 
     fun setGameHubSystemHidden(context: Context, collectionKey: String, hidden: Boolean) {

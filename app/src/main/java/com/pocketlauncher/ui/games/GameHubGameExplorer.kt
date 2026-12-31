@@ -426,7 +426,7 @@ internal fun GameHubGameExplorer(
             // Compact 3DS-style grid size stepper when in Grid mode
             if (gamesViewMode == GameHubViewMode.GRID) {
                 val densityLevels = listOf("COMPACT", "COMFORTABLE", "LARGE")
-                val currentDensityIdx = densityLevels.indexOf(prefs.gameHubDensity).let { if (it >= 0) it else 1 }
+                val currentDensityIdx = densityLevels.indexOf(prefs.gameHubGamesDensity).let { if (it >= 0) it else 1 }
                 Surface(
                     shape = RoundedCornerShape(13.dp),
                     color = colors.surfaceContainerHigh.copy(alpha = if (hasBackdrop) 0.84f else 1f)
@@ -443,7 +443,7 @@ internal fun GameHubGameExplorer(
                             contentDescription = stringResource(R.string.pocket_hub_density_compact),
                             onClick = {
                                 val next = densityLevels[(currentDensityIdx - 1).coerceAtLeast(0)]
-                                LauncherSettings.setGameHubDensity(context, next)
+                                LauncherSettings.setGameHubGamesDensity(context, next)
                             }
                         )
                         GridSizeIconButton(
@@ -453,7 +453,7 @@ internal fun GameHubGameExplorer(
                             contentDescription = stringResource(R.string.pocket_hub_density_large),
                             onClick = {
                                 val next = densityLevels[(currentDensityIdx + 1).coerceAtMost(densityLevels.lastIndex)]
-                                LauncherSettings.setGameHubDensity(context, next)
+                                LauncherSettings.setGameHubGamesDensity(context, next)
                             }
                         )
                     }

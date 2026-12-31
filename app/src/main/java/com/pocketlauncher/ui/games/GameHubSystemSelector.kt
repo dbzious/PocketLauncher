@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import com.pocketlauncher.data.LauncherSettings
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -530,52 +532,64 @@ internal fun GameHubSystemSelector(
         bodyContent = {
 
         if (allGames.isEmpty() && collections.none { it is GameHubCollection.System }) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
+                val compactEmpty = maxHeight < 290.dp
                 Surface(
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = colors.surfaceContainerLow,
                     border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 24.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (compactEmpty) 6.dp else 10.dp),
+                        modifier = Modifier
+                            .verticalScroll(rememberScrollState())
+                            .padding(
+                                horizontal = if (compactEmpty) 20.dp else 28.dp,
+                                vertical = if (compactEmpty) 12.dp else 20.dp
+                            )
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = colors.primaryContainer,
-                            modifier = Modifier.size(56.dp)
+                            modifier = Modifier.size(if (compactEmpty) 38.dp else 50.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.FolderOpen,
                                     contentDescription = null,
                                     tint = colors.onPrimaryContainer,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(if (compactEmpty) 20.dp else 26.dp)
                                 )
                             }
                         }
                         Text(
                             text = stringResource(R.string.game_hub_empty_library_title),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = if (compactEmpty) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onSurface,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = stringResource(R.string.game_hub_empty_library_body),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = if (compactEmpty) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
-                        Button(onClick = onOpenSettings) {
-                            Text(stringResource(R.string.game_hub_open_settings))
+                        Button(
+                            onClick = onOpenSettings,
+                            contentPadding = PaddingValues(
+                                horizontal = 20.dp,
+                                vertical = if (compactEmpty) 6.dp else 10.dp
+                            )
+                        ) {
+                            Text(stringResource(R.string.game_hub_open_settings), maxLines = 1)
                         }
                     }
                 }
@@ -616,8 +630,8 @@ internal fun GameHubSystemSelector(
                                     previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[col.key] else null,
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
-                                    backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlur = prefs.gameHubBackdropBlur,
+                                    backdropDim = prefs.gameHubSystemCardDim,
+                                    backdropBlur = prefs.gameHubSystemCardBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -827,8 +841,8 @@ internal fun GameHubSystemSelector(
                                     previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[col.key] else null,
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
-                                    backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlur = prefs.gameHubBackdropBlur,
+                                    backdropDim = prefs.gameHubSystemCardDim,
+                                    backdropBlur = prefs.gameHubSystemCardBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -1088,8 +1102,8 @@ internal fun GameHubSystemSelector(
                                     previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[col.key] else null,
                                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                                     themeBgUri = null,
-                                    backdropDim = prefs.gameHubBackdropDim,
-                                    backdropBlur = prefs.gameHubBackdropBlur,
+                                    backdropDim = prefs.gameHubSystemCardDim,
+                                    backdropBlur = prefs.gameHubSystemCardBlur,
                                     cornerStyle = prefs.gameHubCornerRadius,
                                     showSystemName = prefs.gameHubShowSystemNames,
                                     isFocused = isFocused,
@@ -1144,8 +1158,8 @@ internal fun GameHubSystemSelector(
                     previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[draggedCol.key] else null,
                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                     themeBgUri = null,
-                    backdropDim = prefs.gameHubBackdropDim,
-                    backdropBlur = prefs.gameHubBackdropBlur,
+                    backdropDim = prefs.gameHubSystemCardDim,
+                    backdropBlur = prefs.gameHubSystemCardBlur,
                     cornerStyle = prefs.gameHubCornerRadius,
                     showSystemName = prefs.gameHubShowSystemNames,
                     isFocused = false,
@@ -1159,8 +1173,8 @@ internal fun GameHubSystemSelector(
                     previewGame = if (prefs.gameHubSystemCardGameArt) previewGameByCollection[draggedCol.key] else null,
                     themeLogoUri = if (useThemeLogos && themeKey != null) themeAssets.systemLogos[themeKey] else null,
                     themeBgUri = null,
-                    backdropDim = prefs.gameHubBackdropDim,
-                    backdropBlur = prefs.gameHubBackdropBlur,
+                    backdropDim = prefs.gameHubSystemCardDim,
+                    backdropBlur = prefs.gameHubSystemCardBlur,
                     cornerStyle = prefs.gameHubCornerRadius,
                     showSystemName = prefs.gameHubShowSystemNames,
                     isFocused = false,

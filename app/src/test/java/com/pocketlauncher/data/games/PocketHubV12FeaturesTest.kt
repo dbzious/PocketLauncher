@@ -513,4 +513,35 @@ class PocketHubV12FeaturesTest {
         assertEquals('★', com.pocketlauncher.ui.games.GameHubNavigation.alphabeticalJumpBucket(games[1], favoritesFirst = true))
         assertEquals('A', com.pocketlauncher.ui.games.GameHubNavigation.alphabeticalJumpBucket(games[3], favoritesFirst = true))
     }
+
+    @Test
+    fun systemCardBlurAndDimPrefsAreIndependentFromBackdropWithSafeDefaults() {
+        val defaults = com.pocketlauncher.data.LauncherPrefs()
+        assertEquals(0.25f, defaults.gameHubSystemCardBlur, 0.0001f)
+        assertEquals(0.55f, defaults.gameHubSystemCardDim, 0.0001f)
+        assertEquals(0f, defaults.gameHubBackdropBlur, 0.0001f)
+        assertEquals(0.80f, defaults.gameHubBackdropDim, 0.0001f)
+
+        // Changing backdrop blur/dim must not affect system card blur/dim
+        val modified = defaults.copy(gameHubBackdropBlur = 0.05f, gameHubBackdropDim = 0.15f)
+        assertEquals(0.25f, modified.gameHubSystemCardBlur, 0.0001f)
+        assertEquals(0.55f, modified.gameHubSystemCardDim, 0.0001f)
+
+        // Percentage clamping stays within [0f, 1f]
+        assertEquals(0f, com.pocketlauncher.ui.settings.snapPercentage(-0.5f), 0.0001f)
+        assertEquals(1f, com.pocketlauncher.ui.settings.snapPercentage(1.5f), 0.0001f)
+        assertEquals(0.25f, com.pocketlauncher.ui.settings.snapPercentage(0.25f), 0.0001f)
+    }
+
+    @Test
+    fun mergeVisibleReorderPreservesDisabledBuiltinCollectionPositions() {
+        val initialOrder = listOf("all", "gba", "favorites", "nds", "recents")
+        // Favorites disabled, user drags nds before gba
+        val visibleReordered = listOf("all", "nds", "gba", "recents")
+        val merged = com.pocketlauncher.ui.games.GameHubNavigation.mergeVisibleReorder(initialOrder, visibleReordered)
+        assertEquals(listOf("all", "nds", "favorites", "gba", "recents"), merged)
+
+        // Resetting order clears custom order
+        assertEquals(emptyList<String>(), com.pocketlauncher.ui.games.GameHubNavigation.mergeVisibleReorder(initialOrder, emptyList()))
+    }
 }

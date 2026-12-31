@@ -845,6 +845,10 @@
     <string name="pocket_hub_group_folders">Folders</string>
     <string name="pocket_hub_group_maintenance">Maintenance</string>
     <string name="pocket_hub_group_collections">Custom collections</string>
+    <string name="pocket_hub_group_builtin_collections">Built-in collections</string>
+    <string name="pocket_hub_show_all_games_sub">Show All Games in the systems list</string>
+    <string name="pocket_hub_show_favorites_sub">Show Favorites in the systems list</string>
+    <string name="pocket_hub_show_recents_sub">Show Recent games in the systems list</string>
     <string name="pocket_hub_group_emulators">System emulators</string>
     <string name="pocket_hub_group_scraper_account">Account &amp; region</string>
     <string name="pocket_hub_group_scraper_actions">Scraping</string>
@@ -864,6 +868,15 @@
     <string name="pocket_hub_show_playtime_list">Show play time in game list</string>
     <string name="pocket_hub_show_playtime_list_sub">Display accumulated play time next to each game title</string>
     <string name="pocket_hub_blur_title">Background blur</string>
+    <string name="pocket_hub_system_card_blur_title">System cards blur</string>
+    <string name="pocket_hub_system_card_dim_title">System cards dim</string>
+    <string name="pocket_hub_hero_blur_title">Hero blur</string>
+    <string name="pocket_hub_hero_dim_title">Hero dim</string>
+    <string name="pocket_hub_group_theme_color">Theme &amp; layout</string>
+    <string name="pocket_hub_group_background">Background</string>
+    <string name="pocket_hub_group_system_cards">System cards</string>
+    <string name="pocket_hub_group_games_art">Games &amp; artwork</string>
+    <string name="pocket_hub_group_list_details">List details</string>
     <string name="pocket_hub_bg_source_title">Background</string>
     <string name="pocket_hub_bg_source_solid">Solid</string>
     <string name="pocket_hub_bg_source_amoled">AMOLED</string>

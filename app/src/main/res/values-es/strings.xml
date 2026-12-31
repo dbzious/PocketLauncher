@@ -845,6 +845,10 @@
     <string name="pocket_hub_group_folders">Carpetas</string>
     <string name="pocket_hub_group_maintenance">Mantenimiento</string>
     <string name="pocket_hub_group_collections">Colecciones personalizadas</string>
+    <string name="pocket_hub_group_builtin_collections">Colecciones integradas</string>
+    <string name="pocket_hub_show_all_games_sub">Mostrar Todos los juegos en la lista de sistemas</string>
+    <string name="pocket_hub_show_favorites_sub">Mostrar Favoritos en la lista de sistemas</string>
+    <string name="pocket_hub_show_recents_sub">Mostrar Recientes en la lista de sistemas</string>
     <string name="pocket_hub_group_emulators">Emuladores por sistema</string>
     <string name="pocket_hub_group_scraper_account">Cuenta y región</string>
     <string name="pocket_hub_group_scraper_actions">Scrapeo</string>
@@ -864,6 +868,15 @@
     <string name="pocket_hub_show_playtime_list">Mostrar tiempo jugado en lista</string>
     <string name="pocket_hub_show_playtime_list_sub">Muestra el tiempo acumulado junto al título de cada juego</string>
     <string name="pocket_hub_blur_title">Desenfoque de fondo</string>
+    <string name="pocket_hub_system_card_blur_title">Desenfoque de tarjetas de sistema</string>
+    <string name="pocket_hub_system_card_dim_title">Oscurecimiento de tarjetas de sistema</string>
+    <string name="pocket_hub_hero_blur_title">Desenfoque del Hero</string>
+    <string name="pocket_hub_hero_dim_title">Oscurecimiento del Hero</string>
+    <string name="pocket_hub_group_theme_color">Tema y diseño</string>
+    <string name="pocket_hub_group_background">Fondo</string>
+    <string name="pocket_hub_group_system_cards">Tarjetas de sistema</string>
+    <string name="pocket_hub_group_games_art">Juegos y carátulas</string>
+    <string name="pocket_hub_group_list_details">Detalles en la lista</string>
     <string name="pocket_hub_bg_source_title">Fondo</string>
     <string name="pocket_hub_bg_source_solid">Sólido</string>
     <string name="pocket_hub_bg_source_amoled">AMOLED</string>

@@ -103,7 +103,7 @@ enum class GamepadCommand(
 fun defaultGamepadShortBindings(): Map<GamepadButton, GamepadCommand> = mapOf(
     GamepadButton.A to GamepadCommand.ACTIVATE_PRIMARY,
     GamepadButton.B to GamepadCommand.BACK,
-    GamepadButton.X to GamepadCommand.TOGGLE_SETTINGS,
+    GamepadButton.X to GamepadCommand.UNIVERSAL_SEARCH,
     GamepadButton.Y to GamepadCommand.TOGGLE_DRAWER,
     GamepadButton.L1 to GamepadCommand.PREV_PAGE,
     GamepadButton.R1 to GamepadCommand.NEXT_PAGE,
@@ -118,8 +118,15 @@ fun defaultGamepadShortBindings(): Map<GamepadButton, GamepadCommand> = mapOf(
 fun defaultGamepadLongBindings(): Map<GamepadButton, GamepadCommand> = mapOf(
     GamepadButton.A to GamepadCommand.ACTIVATE_OPPOSITE,
     GamepadButton.X to GamepadCommand.OPPOSITE_SETTINGS,
-    GamepadButton.Y to GamepadCommand.OPPOSITE_DRAWER
+    GamepadButton.Y to GamepadCommand.OPPOSITE_DRAWER,
+    GamepadButton.START to GamepadCommand.TOGGLE_SETTINGS
 )
+
+internal fun legacyGamepadShortBindings(): Map<GamepadButton, GamepadCommand> =
+    defaultGamepadShortBindings() + (GamepadButton.X to GamepadCommand.TOGGLE_SETTINGS)
+
+internal fun legacyGamepadLongBindings(): Map<GamepadButton, GamepadCommand> =
+    defaultGamepadLongBindings() + (GamepadButton.START to GamepadCommand.NONE)
 
 class GamepadDispatcher {
     var handler: ((GamepadAction) -> Boolean)? = null

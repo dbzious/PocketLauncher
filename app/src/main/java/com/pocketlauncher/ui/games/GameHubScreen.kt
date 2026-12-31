@@ -218,14 +218,17 @@ fun GameHubScreen(
         smartCollections,
         prefs.gameHubShowEmptySystems,
         prefs.gameHubShowAndroidGames,
+        prefs.gameHubShowAllGames,
+        prefs.gameHubShowFavorites,
+        prefs.gameHubShowRecents,
         prefs.gameHubHiddenSystems,
         prefs.gameHubCustomSystemOrder
     ) {
         val counts = visibleGames.groupingBy { it.systemId }.eachCount()
         val defaultOrdered = buildList {
-            add(GameHubCollection.All)
-            add(GameHubCollection.Favorites)
-            add(GameHubCollection.Recents)
+            if (prefs.gameHubShowAllGames) add(GameHubCollection.All)
+            if (prefs.gameHubShowFavorites) add(GameHubCollection.Favorites)
+            if (prefs.gameHubShowRecents) add(GameHubCollection.Recents)
             customCollections.forEach { add(GameHubCollection.Custom(it)) }
             smartCollections.forEach { add(GameHubCollection.Smart(it)) }
             GameSystem.entries
@@ -464,10 +467,13 @@ fun GameHubScreen(
 
     fun adjustGridDensity(delta: Int) {
         val levels = listOf("COMPACT", "COMFORTABLE", "LARGE")
-        val cur = levels.indexOf(prefs.gameHubDensity).let { if (it >= 0) it else 1 }
+        val isGames = currentStep == GameHubStep.GAMES
+        val curValue = if (isGames) prefs.gameHubGamesDensity else prefs.gameHubDensity
+        val cur = levels.indexOf(curValue).let { if (it >= 0) it else 1 }
         val next = (cur + delta).coerceIn(0, levels.lastIndex)
         if (next != cur) {
-            LauncherSettings.setGameHubDensity(context, levels[next])
+            if (isGames) LauncherSettings.setGameHubGamesDensity(context, levels[next])
+            else LauncherSettings.setGameHubDensity(context, levels[next])
             if (prefs.hapticEnabled) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             }

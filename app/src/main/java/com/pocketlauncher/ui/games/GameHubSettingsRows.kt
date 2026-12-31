@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
@@ -58,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -83,6 +88,8 @@ internal data class HubSettingsGroup(
 )
 
 internal sealed class HubSettingRow(val key: String) {
+    data class GroupHeader(val titleRes: Int) : HubSettingRow("group_header_$titleRes")
+
     // General
     data object FavoritesFirst : HubSettingRow("fav_first")
     data object PreferMetadataTitles : HubSettingRow("prefer_meta_titles")
@@ -107,11 +114,12 @@ internal sealed class HubSettingRow(val key: String) {
     data object ViewMode : HubSettingRow("view_mode")
     data object GamesViewMode : HubSettingRow("games_view_mode")
     data object Density : HubSettingRow("density")
+    data object GamesDensity : HubSettingRow("games_density")
     data object CornerRadius : HubSettingRow("corner_radius")
+    data object GamesCornerRadius : HubSettingRow("games_corner_radius")
     data object CoverFit : HubSettingRow("cover_fit")
     data object ArtStyle : HubSettingRow("art_style")
     data object SystemCardGameArt : HubSettingRow("sys_card_game_art")
-    data object ShowPhysicalArt : HubSettingRow("physical_art")
     data object ShowMarquee : HubSettingRow("show_marquee")
     data object ShowSingleScreenHero : HubSettingRow("show_single_screen_hero")
     data object HeroDim : HubSettingRow("hero_dim")
@@ -125,6 +133,8 @@ internal sealed class HubSettingRow(val key: String) {
     data object AutoSyncCompanion : HubSettingRow("auto_sync_companion")
     data object BackdropDim : HubSettingRow("backdrop_dim")
     data object BackdropBlur : HubSettingRow("backdrop_blur")
+    data object SystemCardBlur : HubSettingRow("system_card_blur")
+    data object SystemCardDim : HubSettingRow("system_card_dim")
 
     // Library & Folders
     data object RomsFolder : HubSettingRow("roms")
@@ -135,6 +145,9 @@ internal sealed class HubSettingRow(val key: String) {
     data object UnhideAllSystems : HubSettingRow("unhide_all_systems")
 
     // Collections
+    data object ShowAllGames : HubSettingRow("show_all_games")
+    data object ShowFavorites : HubSettingRow("show_favorites")
+    data object ShowRecents : HubSettingRow("show_recents")
     data object CreateCollection : HubSettingRow("create_col")
     data object CreateSmartCollection : HubSettingRow("create_smart_col")
     data class CustomCol(val col: GameCollection) : HubSettingRow("col_${col.id}")
@@ -170,6 +183,8 @@ internal sealed class HubSettingRow(val key: String) {
 @Composable
 internal fun SettingsRowsList(
     groups: List<HubSettingsGroup>,
+    collapsible: Boolean = false,
+    expandedGroups: Set<Int> = emptySet(),
     bottomContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
     scrollState: ScrollState,
     safeFocus: Int,
@@ -185,6 +200,7 @@ internal fun SettingsRowsList(
     themeImportProgress: com.pocketlauncher.data.games.ThemeImportProgress? = null,
     defaultDataPath: String,
     onFocusRow: (Int) -> Unit,
+    onToggleGroup: (Int) -> Unit = {},
     onActivate: (HubSettingRow, Boolean) -> Unit,
     onSelectViewMode: (GameHubViewMode) -> Unit,
     onSelectRegion: (String) -> Unit,
@@ -202,16 +218,18 @@ internal fun SettingsRowsList(
         return
     }
 
-    val groupStartOffsets = remember(groups) {
+    val groupStartOffsets = remember(groups, collapsible, expandedGroups) {
         var acc = 0
         groups.map { g ->
             val start = acc
-            acc += g.rows.size
+            if (collapsible) acc += 1
+            if (!collapsible || g.titleRes in expandedGroups) acc += g.rows.size
             start
         }
     }
 
     val marginPx = with(LocalDensity.current) { 36.dp.toPx() }
+    val animationsEnabled = com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -223,7 +241,10 @@ internal fun SettingsRowsList(
     ) {
         groups.forEachIndexed { gIdx, group ->
             val baseOffset = groupStartOffsets.getOrElse(gIdx) { 0 }
-            val groupCardShape = RoundedCornerShape(26.dp)
+            val isExpanded = !collapsible || group.titleRes in expandedGroups
+            val headerIdx = baseOffset
+            val rowsBaseOffset = if (collapsible) baseOffset + 1 else baseOffset
+            val groupCardShape = RoundedCornerShape(16.dp)
             Surface(
                 shape = groupCardShape,
                 color = colors.surfaceContainerLow,
@@ -234,19 +255,106 @@ internal fun SettingsRowsList(
                         .fillMaxWidth()
                         .then(com.pocketlauncher.ui.components.etchedGlass())
                         .let {
-                            if (com.pocketlauncher.ui.theme.LocalAnimationsEnabled.current) {
+                            if (animationsEnabled) {
                                 it.animateContentSize(animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec())
                             } else it
                         }
                         .padding(vertical = 8.dp)
                 ) {
-                    Text(
-                        text = stringResource(group.titleRes),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
+                    if (collapsible) {
+                        val headerFocused = showFocus && headerIdx == safeFocus
+                        val headerBringIntoView = remember(group.titleRes) { BringIntoViewRequester() }
+                        var headerH by remember(group.titleRes) { mutableIntStateOf(0) }
+                        var headerW by remember(group.titleRes) { mutableIntStateOf(0) }
+                        LaunchedEffect(headerFocused) {
+                            if (headerFocused) {
+                                headerBringIntoView.bringIntoView(
+                                    Rect(
+                                        left = 0f,
+                                        top = -marginPx,
+                                        right = headerW.toFloat().coerceAtLeast(1f),
+                                        bottom = headerH.toFloat().coerceAtLeast(1f) + marginPx
+                                    )
+                                )
+                            }
+                        }
+                        val chevronRotation by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (isExpanded) 180f else 0f,
+                            animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.fastEffectsSpec() else androidx.compose.animation.core.snap(),
+                            label = "hubGroupChevron_${group.titleRes}"
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bringIntoViewRequester(headerBringIntoView)
+                                .onSizeChanged { headerW = it.width; headerH = it.height }
+                                .padding(horizontal = 8.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (headerFocused) colors.primaryContainer.copy(alpha = 0.55f)
+                                    else Color.Transparent
+                                )
+                                .then(
+                                    if (headerFocused) Modifier.border(
+                                        1.5.dp,
+                                        colors.primary,
+                                        RoundedCornerShape(12.dp)
+                                    ) else Modifier
+                                )
+                                .clickable {
+                                    onFocusRow(headerIdx)
+                                    onToggleGroup(group.titleRes)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(group.titleRes),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (headerFocused) colors.onPrimaryContainer else colors.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!isExpanded) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (headerFocused) colors.primary.copy(alpha = 0.22f) else colors.surfaceContainerHigh
+                                ) {
+                                    Text(
+                                        text = group.rows.size.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (headerFocused) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = if (headerFocused) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation }
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(group.titleRes),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    if (isExpanded) {
+                    if (collapsible && group.rows.isNotEmpty()) {
+                        HorizontalDivider(
+                            color = colors.outlineVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                        )
+                    }
                     group.rows.forEachIndexed { localIdx, row ->
                         if (localIdx > 0) {
                             HorizontalDivider(
@@ -254,7 +362,7 @@ internal fun SettingsRowsList(
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
-                        val idx = baseOffset + localIdx
+                        val idx = rowsBaseOffset + localIdx
                         val focused = showFocus && idx == safeFocus
                         val secFocused = focused && secondaryActionSelected
                         val bringIntoViewRequester = remember(row) { BringIntoViewRequester() }
@@ -404,6 +512,19 @@ internal fun SettingsRowsList(
                                         onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubDensity(context, vals[i]) }
                                     )
                                 }
+                                HubSettingRow.GamesDensity -> {
+                                    val vals = listOf("COMPACT", "COMFORTABLE", "LARGE")
+                                    val dIdx = vals.indexOf(prefs.gameHubGamesDensity).let { if (it >= 0) it else 1 }
+                                    val gamesCardsEnabled = !prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)
+                                    HubSegmentedCard(
+                                        title = stringResource(R.string.pocket_hub_density_title),
+                                        options = listOf(stringResource(R.string.pocket_hub_density_compact), stringResource(R.string.pocket_hub_density_comfortable), stringResource(R.string.pocket_hub_density_large)),
+                                        selectedIdx = dIdx,
+                                        focused = focused,
+                                        enabled = gamesCardsEnabled,
+                                        onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubGamesDensity(context, vals[i]) }
+                                    )
+                                }
                                 HubSettingRow.CornerRadius -> {
                                     val vals = listOf("SOFT", "ROUNDED", "EXPRESSIVE")
                                     val cIdx = vals.indexOf(prefs.gameHubCornerRadius).let { if (it >= 0) it else 1 }
@@ -413,6 +534,19 @@ internal fun SettingsRowsList(
                                         selectedIdx = cIdx,
                                         focused = focused,
                                         onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubCornerRadius(context, vals[i]) }
+                                    )
+                                }
+                                HubSettingRow.GamesCornerRadius -> {
+                                    val vals = listOf("SOFT", "ROUNDED", "EXPRESSIVE")
+                                    val cIdx = vals.indexOf(prefs.gameHubGamesCornerRadius).let { if (it >= 0) it else 1 }
+                                    val gamesCardsEnabled = !prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)
+                                    HubSegmentedCard(
+                                        title = stringResource(R.string.pocket_hub_corners_title),
+                                        options = listOf(stringResource(R.string.pocket_hub_corners_soft), stringResource(R.string.pocket_hub_corners_rounded), stringResource(R.string.pocket_hub_corners_expressive)),
+                                        selectedIdx = cIdx,
+                                        focused = focused,
+                                        enabled = gamesCardsEnabled,
+                                        onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubGamesCornerRadius(context, vals[i]) }
                                     )
                                 }
                                 HubSettingRow.CoverFit -> {
@@ -443,8 +577,8 @@ internal fun SettingsRowsList(
                                         onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubArtStyle(context, styles[i]) }
                                     )
                                 }
+                                is HubSettingRow.GroupHeader -> Unit
                                 HubSettingRow.SystemCardGameArt -> HubSwitchCard(stringResource(R.string.pocket_hub_sys_card_game_art), stringResource(R.string.pocket_hub_sys_card_game_art_sub), prefs.gameHubSystemCardGameArt, focused) { onFocusRow(idx); onTogglePref(row, it) }
-                                HubSettingRow.ShowPhysicalArt -> HubSwitchCard(stringResource(R.string.pocket_hub_show_physical_art), stringResource(R.string.pocket_hub_show_physical_art_sub), prefs.gameHubShowPhysicalArt, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowMarquee -> HubSwitchCard(stringResource(R.string.pocket_hub_show_marquee), stringResource(R.string.pocket_hub_show_marquee_sub), prefs.gameHubShowMarquee, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowSingleScreenHero -> HubSwitchCard(stringResource(R.string.pocket_hub_show_hero_section), stringResource(R.string.pocket_hub_show_hero_section_sub), prefs.gameHubShowSingleScreenHero, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowSystemBadges -> HubSwitchCard(stringResource(R.string.pocket_hub_show_sys_badges), stringResource(R.string.pocket_hub_show_sys_badges_sub), prefs.gameHubShowSystemBadges, focused) { onFocusRow(idx); onTogglePref(row, it) }
@@ -485,9 +619,31 @@ internal fun SettingsRowsList(
                                         }
                                     )
                                 }
+                                HubSettingRow.SystemCardBlur -> {
+                                    HubSliderCard(
+                                        title = stringResource(R.string.pocket_hub_system_card_blur_title),
+                                        value = prefs.gameHubSystemCardBlur,
+                                        focused = focused,
+                                        onValueChange = { v ->
+                                            onFocusRow(idx)
+                                            LauncherSettings.setGameHubSystemCardBlur(context, v)
+                                        }
+                                    )
+                                }
+                                HubSettingRow.SystemCardDim -> {
+                                    HubSliderCard(
+                                        title = stringResource(R.string.pocket_hub_system_card_dim_title),
+                                        value = prefs.gameHubSystemCardDim,
+                                        focused = focused,
+                                        onValueChange = { v ->
+                                            onFocusRow(idx)
+                                            LauncherSettings.setGameHubSystemCardDim(context, v)
+                                        }
+                                    )
+                                }
                                 HubSettingRow.HeroDim -> {
                                     HubSliderCard(
-                                        title = stringResource(R.string.pocket_hub_companion_dim_title),
+                                        title = stringResource(R.string.pocket_hub_hero_dim_title),
                                         value = prefs.gameHubHeroDim,
                                         focused = focused,
                                         onValueChange = { v ->
@@ -498,7 +654,7 @@ internal fun SettingsRowsList(
                                 }
                                 HubSettingRow.HeroBlur -> {
                                     HubSliderCard(
-                                        title = stringResource(R.string.pocket_hub_companion_blur_title),
+                                        title = stringResource(R.string.pocket_hub_hero_blur_title),
                                         value = prefs.gameHubHeroBlur,
                                         focused = focused,
                                         onValueChange = { v ->
@@ -591,6 +747,9 @@ internal fun SettingsRowsList(
                                     )
                                 }
                                 HubSettingRow.ShowAndroid -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_android), stringResource(R.string.game_hub_settings_show_android_sub), prefs.gameHubShowAndroidGames, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.ShowAllGames -> HubSwitchCard(stringResource(R.string.game_hub_collection_all), stringResource(R.string.pocket_hub_show_all_games_sub), prefs.gameHubShowAllGames, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.ShowFavorites -> HubSwitchCard(stringResource(R.string.game_hub_collection_favorites), stringResource(R.string.pocket_hub_show_favorites_sub), prefs.gameHubShowFavorites, focused) { onFocusRow(idx); onTogglePref(row, it) }
+                                HubSettingRow.ShowRecents -> HubSwitchCard(stringResource(R.string.game_hub_collection_recents), stringResource(R.string.pocket_hub_show_recents_sub), prefs.gameHubShowRecents, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowEmpty -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_empty_systems), stringResource(R.string.game_hub_settings_show_empty_systems_sub), prefs.gameHubShowEmptySystems, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowActivityLog -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_activity_log), stringResource(R.string.game_hub_settings_show_activity_log_sub), prefs.gameHubShowActivityLog, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.ShowSurpriseMe -> HubSwitchCard(stringResource(R.string.game_hub_settings_show_surprise_me), stringResource(R.string.game_hub_settings_show_surprise_me_sub), prefs.gameHubShowSurpriseMe, focused) { onFocusRow(idx); onTogglePref(row, it) }
@@ -975,6 +1134,7 @@ internal fun SettingsRowsList(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

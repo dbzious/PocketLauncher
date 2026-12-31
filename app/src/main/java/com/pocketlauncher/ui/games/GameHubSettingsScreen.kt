@@ -343,10 +343,11 @@ internal fun GameHubSettingsScreen(
             PocketHubSettingsSection.APPEARANCE -> buildList {
                 add(
                     HubSettingsGroup(
-                        titleRes = R.string.pocket_hub_group_theme,
+                        titleRes = R.string.pocket_hub_group_theme_color,
                         rows = buildList {
                             add(HubSettingRow.EsDeTheme)
                             add(HubSettingRow.ImportEsDeThemeZip)
+                            add(HubSettingRow.ThemeColor)
                             add(HubSettingRow.BackgroundSource)
                             if (!prefs.gameHubEsDeThemeName.isNullOrBlank()) {
                                 if (prefs.gameHubThemeUseBackgrounds && activeThemeAssets.backgroundVariants.isNotEmpty()) {
@@ -360,9 +361,15 @@ internal fun GameHubSettingsScreen(
                 )
                 add(
                     HubSettingsGroup(
-                        titleRes = R.string.pocket_hub_group_color_surface,
+                        titleRes = R.string.pocket_hub_group_system_cards,
                         rows = listOf(
-                            HubSettingRow.ThemeColor
+                            HubSettingRow.ViewMode,
+                            HubSettingRow.Density,
+                            HubSettingRow.CornerRadius,
+                            HubSettingRow.SystemCardGameArt,
+                            HubSettingRow.ShowSystemNames,
+                            HubSettingRow.SystemCardBlur,
+                            HubSettingRow.SystemCardDim
                         )
                     )
                 )
@@ -373,8 +380,8 @@ internal fun GameHubSettingsScreen(
                             rows = buildList {
                                 add(HubSettingRow.ShowSingleScreenHero)
                                 if (prefs.gameHubShowSingleScreenHero) {
-                                    add(HubSettingRow.HeroDim)
                                     add(HubSettingRow.HeroBlur)
+                                    add(HubSettingRow.HeroDim)
                                 }
                             }
                         )
@@ -382,28 +389,24 @@ internal fun GameHubSettingsScreen(
                 }
                 add(
                     HubSettingsGroup(
-                        titleRes = R.string.pocket_hub_group_layout_shape,
+                        titleRes = R.string.pocket_hub_group_games_art,
                         rows = listOf(
-                            HubSettingRow.ViewMode,
                             HubSettingRow.GamesViewMode,
-                            HubSettingRow.Density,
-                            HubSettingRow.CornerRadius
+                            HubSettingRow.GamesDensity,
+                            HubSettingRow.GamesCornerRadius,
+                            HubSettingRow.ArtStyle,
+                            HubSettingRow.CoverFit
                         )
                     )
                 )
                 add(
                     HubSettingsGroup(
-                        titleRes = R.string.pocket_hub_group_artwork_bg,
-                        rows = buildList {
-                            add(HubSettingRow.SystemCardGameArt)
-                            add(HubSettingRow.ShowSystemNames)
-                            add(HubSettingRow.ShowSystemBadges)
-                            add(HubSettingRow.ShowPlaytimeInList)
-                            add(HubSettingRow.UsageStatsPlaytime)
-                            add(HubSettingRow.CoverFit)
-                            add(HubSettingRow.ArtStyle)
-                            add(HubSettingRow.ShowPhysicalArt)
-                        }
+                        titleRes = R.string.pocket_hub_group_list_details,
+                        rows = listOf(
+                            HubSettingRow.ShowSystemBadges,
+                            HubSettingRow.ShowPlaytimeInList,
+                            HubSettingRow.UsageStatsPlaytime
+                        )
                     )
                 )
             }
@@ -426,6 +429,14 @@ internal fun GameHubSettingsScreen(
                 )
             )
             PocketHubSettingsSection.COLLECTIONS -> listOf(
+                HubSettingsGroup(
+                    titleRes = R.string.pocket_hub_group_builtin_collections,
+                    rows = listOf(
+                        HubSettingRow.ShowAllGames,
+                        HubSettingRow.ShowFavorites,
+                        HubSettingRow.ShowRecents
+                    )
+                ),
                 HubSettingsGroup(
                     titleRes = R.string.pocket_hub_group_collections,
                     rows = buildList {
@@ -496,7 +507,26 @@ internal fun GameHubSettingsScreen(
         }
     }
 
-    val rows: List<HubSettingRow> = remember(groups) { groups.flatMap { it.rows } }
+    val collapsibleGroups = groups.size > 1
+    var expandedGroups by remember(activeSection) {
+        mutableStateOf<Set<Int>>(
+            if (activeSection == PocketHubSettingsSection.APPEARANCE) emptySet()
+            else groups.mapTo(mutableSetOf()) { it.titleRes }
+        )
+    }
+    fun toggleGroup(titleRes: Int) {
+        expandedGroups = if (titleRes in expandedGroups) expandedGroups - titleRes else expandedGroups + titleRes
+    }
+    val rows: List<HubSettingRow> = remember(groups, collapsibleGroups, expandedGroups) {
+        buildList {
+            groups.forEach { group ->
+                if (collapsibleGroups) add(HubSettingRow.GroupHeader(group.titleRes))
+                if (!collapsibleGroups || group.titleRes in expandedGroups) {
+                    addAll(group.rows)
+                }
+            }
+        }
+    }
 
     val safeFocus = if (rows.isEmpty()) 0 else focusedRowIndex.coerceIn(0, rows.lastIndex)
     if (safeFocus != focusedRowIndex) {
@@ -637,6 +667,12 @@ internal fun GameHubSettingsScreen(
     fun adjustDim(increase: Boolean) =
         stepSliderPref(prefs.gameHubBackdropDim, increase) { LauncherSettings.setGameHubBackdropDim(context, it) }
 
+    fun adjustSystemCardBlur(increase: Boolean) =
+        stepSliderPref(prefs.gameHubSystemCardBlur, increase) { LauncherSettings.setGameHubSystemCardBlur(context, it) }
+
+    fun adjustSystemCardDim(increase: Boolean) =
+        stepSliderPref(prefs.gameHubSystemCardDim, increase) { LauncherSettings.setGameHubSystemCardDim(context, it) }
+
     fun adjustCompanionDim(increase: Boolean) =
         stepSliderPref(prefs.gameHubCompanionDim, increase) { LauncherSettings.setGameHubCompanionDim(context, it) }
 
@@ -685,11 +721,17 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.ViewMode -> cycleViewMode(1)
             HubSettingRow.GamesViewMode -> cycleGamesViewMode(1)
             HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, 1))
+            HubSettingRow.GamesDensity -> if (!prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)) {
+                LauncherSettings.setGameHubGamesDensity(context, cycleList(densities, prefs.gameHubGamesDensity, 1))
+            }
             HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, 1))
+            HubSettingRow.GamesCornerRadius -> if (!prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)) {
+                LauncherSettings.setGameHubGamesCornerRadius(context, cycleList(cornerStyles, prefs.gameHubGamesCornerRadius, 1))
+            }
+            is HubSettingRow.GroupHeader -> toggleGroup(row.titleRes)
             HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, 1))
             HubSettingRow.ArtStyle -> LauncherSettings.setGameHubArtStyle(context, cycleList(listOf("AUTO", "COVERS", "3DBOXES", "MIXIMAGES"), prefs.gameHubArtStyle, 1))
             HubSettingRow.SystemCardGameArt -> LauncherSettings.setGameHubSystemCardGameArt(context, !prefs.gameHubSystemCardGameArt)
-            HubSettingRow.ShowPhysicalArt -> LauncherSettings.setGameHubShowPhysicalArt(context, !prefs.gameHubShowPhysicalArt)
             HubSettingRow.ShowMarquee -> LauncherSettings.setGameHubShowMarquee(context, !prefs.gameHubShowMarquee)
             HubSettingRow.ShowSingleScreenHero -> LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
             HubSettingRow.VideoSound -> LauncherSettings.setGameHubVideoSoundEnabled(context, !prefs.gameHubVideoSoundEnabled)
@@ -713,6 +755,8 @@ internal fun GameHubSettingsScreen(
             }
             HubSettingRow.BackdropBlur -> adjustBlur(true)
             HubSettingRow.BackdropDim -> adjustDim(true)
+            HubSettingRow.SystemCardBlur -> adjustSystemCardBlur(true)
+            HubSettingRow.SystemCardDim -> adjustSystemCardDim(true)
             HubSettingRow.HeroDim -> adjustHeroDim(true)
             HubSettingRow.HeroBlur -> adjustHeroBlur(true)
             HubSettingRow.CompanionDim -> adjustCompanionDim(true)
@@ -723,6 +767,9 @@ internal fun GameHubSettingsScreen(
             HubSettingRow.SlideshowSpeed -> cycleSlideshowSpeed(1)
             HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, !prefs.gameHubShowAndroidGames)
             HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, !prefs.gameHubShowEmptySystems)
+            HubSettingRow.ShowAllGames -> LauncherSettings.setGameHubShowAllGames(context, !prefs.gameHubShowAllGames)
+            HubSettingRow.ShowFavorites -> LauncherSettings.setGameHubShowFavorites(context, !prefs.gameHubShowFavorites)
+            HubSettingRow.ShowRecents -> LauncherSettings.setGameHubShowRecents(context, !prefs.gameHubShowRecents)
             HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, !prefs.gameHubShowActivityLog)
             HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, !prefs.gameHubShowSurpriseMe)
             HubSettingRow.LaunchTour -> onLaunchTour()
@@ -887,11 +934,19 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.ViewMode -> cycleViewMode(1)
                         HubSettingRow.GamesViewMode -> cycleGamesViewMode(1)
                         HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, 1))
+                        HubSettingRow.GamesDensity -> if (!prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)) {
+                            LauncherSettings.setGameHubGamesDensity(context, cycleList(densities, prefs.gameHubGamesDensity, 1))
+                        }
                         HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, 1))
+                        HubSettingRow.GamesCornerRadius -> if (!prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)) {
+                            LauncherSettings.setGameHubGamesCornerRadius(context, cycleList(cornerStyles, prefs.gameHubGamesCornerRadius, 1))
+                        }
                         HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, 1))
                         HubSettingRow.ArtStyle -> LauncherSettings.setGameHubArtStyle(context, cycleList(listOf("AUTO", "COVERS", "3DBOXES", "MIXIMAGES"), prefs.gameHubArtStyle, 1))
                         HubSettingRow.BackdropBlur -> adjustBlur(true)
                         HubSettingRow.BackdropDim -> adjustDim(true)
+                        HubSettingRow.SystemCardBlur -> adjustSystemCardBlur(true)
+                        HubSettingRow.SystemCardDim -> adjustSystemCardDim(true)
                         HubSettingRow.HeroDim -> adjustHeroDim(true)
                         HubSettingRow.HeroBlur -> adjustHeroBlur(true)
                         HubSettingRow.CompanionDim -> adjustCompanionDim(true)
@@ -899,7 +954,10 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.SlideshowSpeed -> cycleSlideshowSpeed(1)
                         HubSettingRow.ScraperProvider -> LauncherSettings.setGameHubScraperProvider(context, cycleList(scraperProviders, prefs.gameHubScraperProvider, 1))
                         HubSettingRow.ScraperRegion -> cycleRegion(1)
-                        HubSettingRow.ShowPhysicalArt -> LauncherSettings.setGameHubShowPhysicalArt(context, !prefs.gameHubShowPhysicalArt)
+                        is HubSettingRow.GroupHeader -> {
+                            val header = rows.getOrNull(safeFocus) as HubSettingRow.GroupHeader
+                            if (header.titleRes !in expandedGroups) toggleGroup(header.titleRes)
+                        }
                         HubSettingRow.SystemCardGameArt -> LauncherSettings.setGameHubSystemCardGameArt(context, !prefs.gameHubSystemCardGameArt)
                         HubSettingRow.ShowMarquee -> LauncherSettings.setGameHubShowMarquee(context, !prefs.gameHubShowMarquee)
                         HubSettingRow.ShowSingleScreenHero -> LauncherSettings.setGameHubShowSingleScreenHero(context, !prefs.gameHubShowSingleScreenHero)
@@ -919,6 +977,9 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.Slideshow -> LauncherSettings.setGameHubSlideshowEnabled(context, !prefs.gameHubSlideshowEnabled)
                         HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, !prefs.gameHubShowAndroidGames)
                         HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, !prefs.gameHubShowEmptySystems)
+                        HubSettingRow.ShowAllGames -> LauncherSettings.setGameHubShowAllGames(context, !prefs.gameHubShowAllGames)
+                        HubSettingRow.ShowFavorites -> LauncherSettings.setGameHubShowFavorites(context, !prefs.gameHubShowFavorites)
+                        HubSettingRow.ShowRecents -> LauncherSettings.setGameHubShowRecents(context, !prefs.gameHubShowRecents)
                         HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, !prefs.gameHubShowActivityLog)
                         HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, !prefs.gameHubShowSurpriseMe)
                         HubSettingRow.RaHardcore -> LauncherSettings.setGameHubRaPreferHardcore(context, !prefs.gameHubRaPreferHardcore)
@@ -947,11 +1008,19 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.ViewMode -> cycleViewMode(-1)
                         HubSettingRow.GamesViewMode -> cycleGamesViewMode(-1)
                         HubSettingRow.Density -> LauncherSettings.setGameHubDensity(context, cycleList(densities, prefs.gameHubDensity, -1))
+                        HubSettingRow.GamesDensity -> if (!prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)) {
+                            LauncherSettings.setGameHubGamesDensity(context, cycleList(densities, prefs.gameHubGamesDensity, -1))
+                        }
                         HubSettingRow.CornerRadius -> LauncherSettings.setGameHubCornerRadius(context, cycleList(cornerStyles, prefs.gameHubCornerRadius, -1))
+                        HubSettingRow.GamesCornerRadius -> if (!prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)) {
+                            LauncherSettings.setGameHubGamesCornerRadius(context, cycleList(cornerStyles, prefs.gameHubGamesCornerRadius, -1))
+                        }
                         HubSettingRow.CoverFit -> LauncherSettings.setGameHubCoverFit(context, cycleList(coverFits, prefs.gameHubCoverFit, -1))
                         HubSettingRow.ArtStyle -> LauncherSettings.setGameHubArtStyle(context, cycleList(listOf("AUTO", "COVERS", "3DBOXES", "MIXIMAGES"), prefs.gameHubArtStyle, -1))
                         HubSettingRow.BackdropBlur -> adjustBlur(false)
                         HubSettingRow.BackdropDim -> adjustDim(false)
+                        HubSettingRow.SystemCardBlur -> adjustSystemCardBlur(false)
+                        HubSettingRow.SystemCardDim -> adjustSystemCardDim(false)
                         HubSettingRow.HeroDim -> adjustHeroDim(false)
                         HubSettingRow.HeroBlur -> adjustHeroBlur(false)
                         HubSettingRow.CompanionDim -> adjustCompanionDim(false)
@@ -960,6 +1029,11 @@ internal fun GameHubSettingsScreen(
                         HubSettingRow.ScraperProvider -> LauncherSettings.setGameHubScraperProvider(context, cycleList(scraperProviders, prefs.gameHubScraperProvider, -1))
                         HubSettingRow.DisplayMode -> LauncherSettings.setGameHubDisplayMode(context, cycleList(listOf("BOTTOM", "BOTH", "TOP"), prefs.gameHubDisplayMode, -1))
                         HubSettingRow.ScraperRegion -> cycleRegion(-1)
+                        is HubSettingRow.GroupHeader -> {
+                            val header = rows.getOrNull(safeFocus) as HubSettingRow.GroupHeader
+                            if (header.titleRes in expandedGroups) toggleGroup(header.titleRes)
+                            else focusInDrawer = true
+                        }
                         HubSettingRow.RomsFolder,
                         HubSettingRow.DataFolder,
                         HubSettingRow.EsDeFolder,
@@ -1115,7 +1189,6 @@ internal fun GameHubSettingsScreen(
             val togglePref: (HubSettingRow, Boolean) -> Unit = { row, value ->
                 when (row) {
                     HubSettingRow.SystemCardGameArt -> LauncherSettings.setGameHubSystemCardGameArt(context, value)
-                    HubSettingRow.ShowPhysicalArt -> LauncherSettings.setGameHubShowPhysicalArt(context, value)
                     HubSettingRow.ShowMarquee -> LauncherSettings.setGameHubShowMarquee(context, value)
                     HubSettingRow.ShowSingleScreenHero -> LauncherSettings.setGameHubShowSingleScreenHero(context, value)
                     HubSettingRow.VideoSound -> LauncherSettings.setGameHubVideoSoundEnabled(context, value)
@@ -1129,6 +1202,9 @@ internal fun GameHubSettingsScreen(
                     HubSettingRow.Slideshow -> LauncherSettings.setGameHubSlideshowEnabled(context, value)
                     HubSettingRow.ShowAndroid -> LauncherSettings.setGameHubShowAndroidGames(context, value)
                     HubSettingRow.ShowEmpty -> LauncherSettings.setGameHubShowEmptySystems(context, value)
+                    HubSettingRow.ShowAllGames -> LauncherSettings.setGameHubShowAllGames(context, value)
+                    HubSettingRow.ShowFavorites -> LauncherSettings.setGameHubShowFavorites(context, value)
+                    HubSettingRow.ShowRecents -> LauncherSettings.setGameHubShowRecents(context, value)
                     HubSettingRow.ShowActivityLog -> LauncherSettings.setGameHubShowActivityLog(context, value)
                     HubSettingRow.ShowSurpriseMe -> LauncherSettings.setGameHubShowSurpriseMe(context, value)
                     HubSettingRow.RaHardcore -> LauncherSettings.setGameHubRaPreferHardcore(context, value)
@@ -1146,7 +1222,7 @@ internal fun GameHubSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // Left Drawer rail (SettingsScreen style)
-                        val drawerRailShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                        val drawerRailShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
                         Surface(
                             shape = drawerRailShape,
                             color = colors.surfaceContainerLow,
@@ -1213,6 +1289,8 @@ internal fun GameHubSettingsScreen(
                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             SettingsRowsList(
                                 groups = groups,
+                                collapsible = collapsibleGroups,
+                                expandedGroups = expandedGroups,
                                 bottomContentPadding = gamepadHintBottomInset,
                                 scrollState = contentScrollState,
                                 safeFocus = safeFocus,
@@ -1231,6 +1309,7 @@ internal fun GameHubSettingsScreen(
                                     focusInDrawer = false
                                     focusedRowIndex = idx
                                 },
+                                onToggleGroup = ::toggleGroup,
                                 onActivate = ::activateRow,
                                 onSelectViewMode = { mode -> LauncherSettings.setGameHubSystemViewMode(context, mode.name) },
                                 onSelectRegion = { code -> LauncherSettings.setGameHubScraperRegion(context, code) },
