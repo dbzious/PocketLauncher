@@ -1049,6 +1049,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isPrimaryInForeground = true
         returningFromStop = false
         ensureSecondaryWhenDefault()
         excludeTaskFromRecents()
@@ -1062,11 +1063,13 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        isPrimaryInForeground = false
         super.onPause()
         AppRepository.cancelPendingLaunchRetry(display?.displayId)
     }
 
     override fun onStop() {
+        isPrimaryInForeground = false
         isActivityStarted = false
         returningFromStop = false
         com.pocketlauncher.data.games.GameLibraryRepository.setScreenResumed(SCREEN_KEY, false)
@@ -1096,6 +1099,13 @@ open class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        @Volatile
+        var isPrimaryInForeground: Boolean = false
+            private set
+
+        fun resolveSpotlightTargetScreen(isDualScreen: Boolean, currentScreenKey: String): String =
+            if (isDualScreen && isPrimaryInForeground) "primary" else currentScreenKey
+
         private const val SCREEN_KEY = "primary"
         private const val WIDGET_HOST_ID = 1024
         private const val REQUEST_CONFIGURE_WIDGET = 9001

@@ -1042,7 +1042,7 @@ private fun HomeDesktopStage(
                                                     homeAux.focusedCell = null
                                                     local.focusedDockSlot = null
                                                     homeAux.focusHintVisible = false
-                                                    val searchTarget = if (params.isDualScreenActive) "primary" else homeScreenKey
+                                                    val searchTarget = com.pocketlauncher.MainActivity.resolveSpotlightTargetScreen(params.isDualScreenActive, homeScreenKey)
                                                     com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = searchTarget)
                                                 }
                                                 SwipeDownAction.NONE -> Unit

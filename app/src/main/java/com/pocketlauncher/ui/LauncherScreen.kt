@@ -611,7 +611,7 @@ fun LauncherScreen(
             }
             action == GamepadAction.UNIVERSAL_SEARCH -> {
                 val currentlyOpen = com.pocketlauncher.data.games.GameLibraryRepository.searchOverlayOpen.value
-                val targetScreen = if (isDualScreenActive) "primary" else homeScreenKey
+                val targetScreen = com.pocketlauncher.MainActivity.resolveSpotlightTargetScreen(isDualScreenActive, homeScreenKey)
                 com.pocketlauncher.data.games.GameLibraryRepository.setSearchOverlayOpen(
                     open = !currentlyOpen,
                     targetScreenKey = if (!currentlyOpen) targetScreen else null
