@@ -26,7 +26,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -196,6 +201,7 @@ fun LauncherScreen(
     var externalAppDragRootPos by remember { mutableStateOf<Offset?>(null) }
     var externalAppDropTarget by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var categoriesPromptFocusIdx by remember { mutableStateOf(1) }
     var openDrawerSettingsFromDrawer by remember { mutableStateOf(false) }
     val showGameHub = pagerLayout.isPocketHubPage(horizontalPagerState.currentPage)
     val dualForHubSwap = isHubDualScreen
@@ -354,8 +360,9 @@ fun LauncherScreen(
     } else storedScreenSettings
     val materialBgColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
     val materialTintColor = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
+    val systemPaletteSig = IconPackManager.systemPaletteSignature(context)
 
-    LaunchedEffect(screenSettings.iconPackPackage, apps, materialBgColor, materialTintColor) {
+    LaunchedEffect(screenSettings.iconPackPackage, apps, materialBgColor, materialTintColor, systemPaletteSig) {
         IconPackManager.ensurePackLoaded(
             context = context,
             iconPackPackage = screenSettings.iconPackPackage,
@@ -711,7 +718,30 @@ fun LauncherScreen(
                 true
             }
             showDrawer -> {
-                if (drawerMenuTarget != null) {
+                if (!prefs.hasPromptedCategories) {
+                    when (action) {
+                        GamepadAction.DPAD_LEFT, GamepadAction.DPAD_UP -> {
+                            categoriesPromptFocusIdx = 0
+                            true
+                        }
+                        GamepadAction.DPAD_RIGHT, GamepadAction.DPAD_DOWN -> {
+                            categoriesPromptFocusIdx = 1
+                            true
+                        }
+                        GamepadAction.ACTIVATE_PRIMARY -> {
+                            if (categoriesPromptFocusIdx == 1) {
+                                onUpdateScreenSettings(isSecondaryScreen) { it.copy(showCategories = true) }
+                            }
+                            LauncherSettings.setHasPromptedCategories(context, true)
+                            true
+                        }
+                        GamepadAction.BACK -> {
+                            LauncherSettings.setHasPromptedCategories(context, true)
+                            true
+                        }
+                        else -> true
+                    }
+                } else if (drawerMenuTarget != null) {
                     when (action) {
                         GamepadAction.BACK -> {
                             drawerMenuTarget = null
@@ -1181,6 +1211,7 @@ fun LauncherScreen(
         }
 
         if (showDrawer && !showSettings && !prefs.hasPromptedCategories) {
+            val dialogColors = MaterialTheme.colorScheme
             CompactDialog(
                 onDismissRequest = {
                     LauncherSettings.setHasPromptedCategories(context, true)
@@ -1189,23 +1220,34 @@ fun LauncherScreen(
                     Text(
                         text = stringResource(R.string.categories_dialog_title),
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = dialogColors.onSurface
                     )
                 },
                 content = {
                     Text(
                         text = stringResource(R.string.categories_dialog_message),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = dialogColors.onSurfaceVariant
                     )
                 },
                 footer = {
+                    val dismissFocused = categoriesPromptFocusIdx == 0
+                    val confirmFocused = categoriesPromptFocusIdx == 1
                     CompactDialogButton(
                         onClick = {
                             LauncherSettings.setHasPromptedCategories(context, true)
-                        }
+                        },
+                        modifier = if (dismissFocused) {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(dialogColors.secondaryContainer)
+                                .border(1.5.dp, dialogColors.primary, CircleShape)
+                        } else Modifier
                     ) {
-                        Text(stringResource(R.string.categories_dialog_dismiss))
+                        Text(
+                            text = stringResource(R.string.categories_dialog_dismiss),
+                            fontWeight = if (dismissFocused) FontWeight.Bold else FontWeight.Medium
+                        )
                     }
                     CompactDialogButton(
                         onClick = {
@@ -1213,9 +1255,18 @@ fun LauncherScreen(
                                 it.copy(showCategories = true)
                             }
                             LauncherSettings.setHasPromptedCategories(context, true)
-                        }
+                        },
+                        modifier = if (confirmFocused) {
+                            Modifier
+                                .clip(CircleShape)
+                                .background(dialogColors.secondaryContainer)
+                                .border(1.5.dp, dialogColors.primary, CircleShape)
+                        } else Modifier
                     ) {
-                        Text(stringResource(R.string.categories_dialog_confirm))
+                        Text(
+                            text = stringResource(R.string.categories_dialog_confirm),
+                            fontWeight = if (confirmFocused) FontWeight.Bold else FontWeight.Medium
+                        )
                     }
                 }
             )

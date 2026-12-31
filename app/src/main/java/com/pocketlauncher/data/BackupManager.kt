@@ -14,14 +14,21 @@ object BackupManager {
     private const val SETTINGS_PREFS_NAME = "pocket_launcher_settings"
     private const val GRID_PREFS_NAME = "pocket_launcher_grid_prefs"
 
+    private val CREDENTIAL_SETTING_KEYS = setOf(
+        "game_hub_screenscraper_password",
+        "game_hub_ra_api_key",
+        "game_hub_sgdb_api_key"
+    )
+
     /** Installation state belongs to this device, not to an exported layout. */
-    internal fun isTransferableSetting(key: String): Boolean =
-        !key.startsWith("welcome_tour_") && key !in setOf(
-            "device_type", "dual_screen_mode_enabled", "defaults_version",
-            "new_install_defaults", "default_home_pending",
-            "prompted_default_home", "prompted_categories", "prompted_accessibility",
-            "last_seen_app_version", "v08_bottom_hub_popup_shown", "v10_pocket_hub_popup_shown"
-        )
+    internal fun isTransferableSetting(key: String, includeCredentials: Boolean = true): Boolean =
+        (includeCredentials || key !in CREDENTIAL_SETTING_KEYS) &&
+            !key.startsWith("welcome_tour_") && key !in setOf(
+                "device_type", "dual_screen_mode_enabled", "defaults_version",
+                "new_install_defaults", "default_home_pending",
+                "prompted_default_home", "prompted_categories", "prompted_accessibility",
+                "last_seen_app_version", "v08_bottom_hub_popup_shown", "v10_pocket_hub_popup_shown"
+            )
 
     private fun identity(context: Context): String {
         // Android excludes this directory from device-to-device and cloud backups.
@@ -30,7 +37,7 @@ object BackupManager {
             ?: UUID.randomUUID().toString().also { file.writeText(it) }
     }
 
-    fun exportJson(context: Context): String {
+    fun exportJson(context: Context, includeCredentials: Boolean = false): String {
         val gridObj = encodePrefs(context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE))
         enrichGridWidgetsWithProviderInfo(context, gridObj)
         return JSONObject().apply {
@@ -38,7 +45,12 @@ object BackupManager {
             put("schemaVersion", BACKUP_SCHEMA_VERSION)
             put("exportedAt", System.currentTimeMillis())
             put("sourceInstallation", identity(context))
-            put("settings", encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE), ::isTransferableSetting))
+            put(
+                "settings",
+                encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)) { key ->
+                    isTransferableSetting(key, includeCredentials)
+                }
+            )
             put("grid", gridObj)
             put("pocketHub", com.pocketlauncher.data.games.GameLibraryRepository.exportBackupPayload(context))
         }.toString(2)

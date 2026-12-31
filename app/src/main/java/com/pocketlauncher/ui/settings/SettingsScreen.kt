@@ -67,6 +67,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
@@ -240,6 +241,31 @@ fun SettingsScreen(
     var editingButtonSlot by remember { mutableStateOf<Pair<com.pocketlauncher.input.GamepadButton, Boolean>?>(null) }
     var confirmClearMappings by remember { mutableStateOf(false) }
     var confirmResetSection by remember { mutableStateOf(false) }
+    var showExportBackupDialog by remember { mutableStateOf(false) }
+    var includeCredentialsInExport by remember { mutableStateOf(false) }
+    val exportBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                val json = com.pocketlauncher.data.BackupManager.exportJson(
+                    context = context,
+                    includeCredentials = includeCredentialsInExport
+                )
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: return@runCatching false
+                true
+            }.getOrDefault(false)
+            android.widget.Toast.makeText(
+                context,
+                context.getString(
+                    if (ok) R.string.settings_backup_exported else R.string.settings_backup_failed
+                ),
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
     var confirmResetMappings by remember { mutableStateOf(false) }
     var confirmResetSwapCombo by remember { mutableStateOf(false) }
     var reassignedNotice by remember { mutableStateOf<Triple<com.pocketlauncher.input.GamepadCommand, com.pocketlauncher.input.GamepadButton, Boolean>?>(null) }
@@ -294,7 +320,7 @@ fun SettingsScreen(
 
     val settingsHintFocus = focusController.focusedKey
     val settingsHintTick = focusController.interactionTick
-    val settingsDialogOpen = confirmResetSection || shortcutPickerTarget != null || showGamepadLegendDialog || showButtonMappingDialog || editingButtonSlot != null || confirmClearMappings || confirmResetMappings || confirmResetSwapCombo || reassignedNotice != null || showSwapComboDialog || showIconPackDialog || showHiddenAppsDialog || showEditCategoriesDialog || pendingSyncEdit != null
+    val settingsDialogOpen = showExportBackupDialog || confirmResetSection || shortcutPickerTarget != null || showGamepadLegendDialog || showButtonMappingDialog || editingButtonSlot != null || confirmClearMappings || confirmResetMappings || confirmResetSwapCombo || reassignedNotice != null || showSwapComboDialog || showIconPackDialog || showHiddenAppsDialog || showEditCategoriesDialog || pendingSyncEdit != null
     androidx.compose.runtime.SideEffect {
         gamepadDispatcher?.hints = buildList {
             add(com.pocketlauncher.input.GamepadHint(GamepadAction.DPAD_UP, if (settingsHintFocus != null && settingsHintTick >= 0 && focusController.canAdjust()) R.string.gamepad_hint_adjust else R.string.gamepad_hint_navigate))
@@ -334,6 +360,7 @@ fun SettingsScreen(
                         confirmResetSection -> confirmResetSection = false
                         confirmResetMappings -> confirmResetMappings = false
                         confirmResetSwapCombo -> confirmResetSwapCombo = false
+                        showExportBackupDialog -> showExportBackupDialog = false
                         editingButtonSlot != null -> editingButtonSlot = null
                         else -> {
                             shortcutPickerTarget = null
@@ -841,7 +868,11 @@ fun SettingsScreen(
                         hasHardwareDualScreen = hasHardwareDualScreen,
                         isDualScreenActive = isDualScreenActive,
                         coroutineScope = coroutineScope,
-                        focusController = focusController
+                        focusController = focusController,
+                        onRequestExportBackup = {
+                            includeCredentialsInExport = false
+                            showExportBackupDialog = true
+                        }
                     )
                 }
                                         }
@@ -916,6 +947,162 @@ fun SettingsScreen(
         applySetting = ::applySetting,
         onUpdateScreenSettings = onUpdateScreenSettings
     )
+    if (showExportBackupDialog) {
+        var exportFocusRow by remember { mutableStateOf(1) } // 0 = toggle, 1 = footer
+        var exportFooterIdx by remember { mutableStateOf(1) } // 0 = cancel, 1 = export
+        val dialogColors = MaterialTheme.colorScheme
+        DisposableEffect(Unit) {
+            popupGamepadHandler = { act ->
+                when (act) {
+                    GamepadAction.DPAD_UP -> {
+                        exportFocusRow = 0
+                        true
+                    }
+                    GamepadAction.DPAD_DOWN -> {
+                        exportFocusRow = 1
+                        true
+                    }
+                    GamepadAction.DPAD_LEFT -> {
+                        if (exportFocusRow == 0) includeCredentialsInExport = !includeCredentialsInExport
+                        else exportFooterIdx = 0
+                        true
+                    }
+                    GamepadAction.DPAD_RIGHT -> {
+                        if (exportFocusRow == 0) includeCredentialsInExport = !includeCredentialsInExport
+                        else exportFooterIdx = 1
+                        true
+                    }
+                    GamepadAction.ACTIVATE_PRIMARY -> {
+                        if (exportFocusRow == 0) {
+                            includeCredentialsInExport = !includeCredentialsInExport
+                        } else if (exportFooterIdx == 0) {
+                            showExportBackupDialog = false
+                        } else {
+                            showExportBackupDialog = false
+                            exportBackupLauncher.launch("pocketlauncher-backup.json")
+                        }
+                        true
+                    }
+                    GamepadAction.BACK -> {
+                        showExportBackupDialog = false
+                        true
+                    }
+                    else -> true
+                }
+            }
+            onDispose { popupGamepadHandler = null }
+        }
+        com.pocketlauncher.ui.components.CompactDialog(
+            onDismissRequest = { showExportBackupDialog = false },
+            inlineOverlay = true,
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_backup_export_dialog_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            content = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val toggleFocused = exportFocusRow == 0
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (toggleFocused) dialogColors.secondaryContainer else dialogColors.surfaceContainerHigh)
+                            .then(
+                                if (toggleFocused) Modifier.border(1.5.dp, dialogColors.primary, RoundedCornerShape(14.dp))
+                                else Modifier
+                            )
+                            .clickable {
+                                exportFocusRow = 0
+                                includeCredentialsInExport = !includeCredentialsInExport
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_backup_include_credentials),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (toggleFocused) dialogColors.onSecondaryContainer else dialogColors.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = includeCredentialsInExport,
+                            onCheckedChange = { includeCredentialsInExport = it }
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (includeCredentialsInExport) {
+                            dialogColors.errorContainer.copy(alpha = 0.72f)
+                        } else {
+                            dialogColors.surfaceContainer
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = if (includeCredentialsInExport) dialogColors.onErrorContainer else dialogColors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_backup_credentials_warning),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (includeCredentialsInExport) dialogColors.onErrorContainer else dialogColors.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            footer = {
+                val cancelFocused = exportFocusRow == 1 && exportFooterIdx == 0
+                val exportFocused = exportFocusRow == 1 && exportFooterIdx == 1
+                com.pocketlauncher.ui.components.CompactDialogButton(
+                    onClick = { showExportBackupDialog = false },
+                    modifier = if (cancelFocused) {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(dialogColors.secondaryContainer)
+                            .border(1.5.dp, dialogColors.primary, CircleShape)
+                    } else Modifier
+                ) {
+                    Text(
+                        text = stringResource(android.R.string.cancel),
+                        fontWeight = if (cancelFocused) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+                com.pocketlauncher.ui.components.CompactDialogButton(
+                    onClick = {
+                        showExportBackupDialog = false
+                        exportBackupLauncher.launch("pocketlauncher-backup.json")
+                    },
+                    modifier = if (exportFocused) {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(dialogColors.secondaryContainer)
+                            .border(1.5.dp, dialogColors.primary, CircleShape)
+                    } else Modifier
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_backup_export),
+                        fontWeight = if (exportFocused) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        )
+    }
     } // end outer Box
 }
 

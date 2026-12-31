@@ -27,4 +27,18 @@ class GamepadBindingsTest {
         assertFalse(GamepadButton.DPAD_RIGHT in GamepadButton.remappableEntries)
         assertTrue(GamepadButton.A in GamepadButton.remappableEntries)
     }
+
+    @Test fun defaultBindingsMapXToSearchHoldStartToSettingsAndDropHoldXOppositeSettings() {
+        val shortDef = defaultGamepadShortBindings()
+        val longDef = defaultGamepadLongBindings()
+        assertEquals(GamepadCommand.UNIVERSAL_SEARCH, shortDef[GamepadButton.X])
+        assertEquals(GamepadCommand.TOGGLE_SETTINGS, longDef[GamepadButton.START])
+        assertFalse(GamepadButton.X in longDef)
+
+        val legacyShort = legacyGamepadShortBindings()
+        val legacyLong = legacyGamepadLongBindings()
+        assertEquals(GamepadCommand.TOGGLE_SETTINGS, legacyShort[GamepadButton.X])
+        assertEquals(GamepadCommand.OPPOSITE_SETTINGS, legacyLong[GamepadButton.X])
+        assertEquals(GamepadCommand.NONE, legacyLong[GamepadButton.START])
+    }
 }

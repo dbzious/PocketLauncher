@@ -201,7 +201,8 @@ object LauncherSettings {
         // A secondary activity or service can load preferences before MainActivity.
         // Identify a genuinely fresh installation here as well, without touching an
         // existing home layout if settings have been lost or restored separately.
-        if (sp.all.isEmpty() && context.getSharedPreferences("pocket_launcher_grid_prefs", Context.MODE_PRIVATE).all.isEmpty()) {
+        val wasFreshInstall = sp.all.isEmpty() && context.getSharedPreferences("pocket_launcher_grid_prefs", Context.MODE_PRIVATE).all.isEmpty()
+        if (wasFreshInstall) {
             sp.edit().putBoolean("new_install_defaults", true).putBoolean("default_home_pending", true).apply()
         }
         if (!sp.contains("defaults_version")) {
@@ -236,7 +237,7 @@ object LauncherSettings {
         val autoUpdates = sp.getBoolean(KEY_AUTO_UPDATES, true)
         val gamepadNav = sp.getBoolean(KEY_GAMEPAD_NAV, true)
         if (!sp.getBoolean(KEY_GAMEPAD_BINDINGS_V2_MIGRATED, false)) {
-            if (sp.all.isNotEmpty()) {
+            if (!wasFreshInstall) {
                 val preservedShort = legacyGamepadShortBindings() + parseBindingsMap(sp.getString(KEY_GAMEPAD_SHORT_BINDINGS, null))
                 val preservedLong = legacyGamepadLongBindings() + parseBindingsMap(sp.getString(KEY_GAMEPAD_LONG_BINDINGS, null))
                 sp.edit()

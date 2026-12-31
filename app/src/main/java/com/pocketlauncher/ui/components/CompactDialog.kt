@@ -118,18 +118,27 @@ fun CompactDialog(
             onDismissRequest = onDismissRequest,
             properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
         ) {
-            if (!dimBehind) NoDialogDim()
+            ConfigureDialogWindow(dimBehind = dimBehind)
             cardContent()
         }
     }
 }
 
 @Composable
-internal fun NoDialogDim() {
+internal fun ConfigureDialogWindow(dimBehind: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.SideEffect {
-        (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@SideEffect
+        window.setWindowAnimations(0)
+        if (!dimBehind) {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
     }
+}
+
+@Composable
+internal fun NoDialogDim() {
+    ConfigureDialogWindow(dimBehind = false)
 }
 
 @Composable

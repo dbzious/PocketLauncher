@@ -69,6 +69,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.VideogameAsset
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -1042,7 +1043,8 @@ internal fun SettingsSystemPage(
     hasHardwareDualScreen: Boolean,
     isDualScreenActive: Boolean,
     coroutineScope: kotlinx.coroutines.CoroutineScope,
-    focusController: SettingsFocusController
+    focusController: SettingsFocusController,
+    onRequestExportBackup: () -> Unit
 ) {
                     var isCheckingUpdates by remember { mutableStateOf(false) }
                     SettingsCard {
@@ -1242,26 +1244,6 @@ internal fun SettingsSystemPage(
                             }
                         }
 
-                        val exportBackupLauncher = rememberLauncherForActivityResult(
-                            ActivityResultContracts.CreateDocument("application/json")
-                        ) { uri ->
-                            if (uri != null) {
-                                val ok = runCatching {
-                                    val json = com.pocketlauncher.data.BackupManager.exportJson(context)
-                                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                                        out.write(json.toByteArray(Charsets.UTF_8))
-                                    } ?: return@runCatching false
-                                    true
-                                }.getOrDefault(false)
-                                Toast.makeText(
-                                    context,
-                                    context.getString(
-                                        if (ok) R.string.settings_backup_exported else R.string.settings_backup_failed
-                                    ),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
                         val importBackupLauncher = rememberLauncherForActivityResult(
                             ActivityResultContracts.OpenDocument()
                         ) { uri ->
@@ -1299,11 +1281,11 @@ internal fun SettingsSystemPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { exportBackupLauncher.launch("pocketlauncher-backup.json") },
+                                onClick = onRequestExportBackup,
                                 modifier = Modifier
                                     .weight(1f)
                                     .settingsFocusable(
-                                        onActivate = { exportBackupLauncher.launch("pocketlauncher-backup.json") },
+                                        onActivate = onRequestExportBackup,
                                         onRight = { focusController.focus(importFocus) },
                                         focusKey = exportFocus,
                                         verticalGroup = backupGroup
