@@ -2,6 +2,8 @@ package com.pocketlauncher.ui.games
 
 import android.text.format.DateUtils
 import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
@@ -285,12 +287,15 @@ internal fun GameHubSecondaryPreview(
                 }
                 var slideIndex by remember(focusedCollectionKey, featuredGameId, slideshowUris.size) { mutableIntStateOf(0) }
 
-                LaunchedEffect(focusedCollectionKey, slideshowUris, prefs.gameHubSlideshowEnabled, prefs.gameHubSlideshowIntervalSec) {
+                val previewLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                LaunchedEffect(previewLifecycleOwner, focusedCollectionKey, slideshowUris, prefs.gameHubSlideshowEnabled, prefs.gameHubSlideshowIntervalSec) {
                     if (prefs.gameHubSlideshowEnabled && slideshowUris.size > 1) {
                         val intervalMs = prefs.gameHubSlideshowIntervalSec.coerceIn(3, 12) * 1000L
-                        while (true) {
-                            delay(intervalMs)
-                            slideIndex = (slideIndex + 1) % slideshowUris.size
+                        previewLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            while (true) {
+                                delay(intervalMs)
+                                slideIndex = (slideIndex + 1) % slideshowUris.size
+                            }
                         }
                     }
                 }

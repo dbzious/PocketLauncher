@@ -16,6 +16,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -104,23 +106,27 @@ internal fun BottomHubMediaTab(
     }
     var showVolumePopup by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            val nowEnabled = BottomHubMediaListenerService.isNotificationAccessEnabled(context)
-            if (nowEnabled != hasNotificationAccess) {
-                hasNotificationAccess = nowEnabled
-                if (nowEnabled) BottomHubMediaListenerService.refresh(context)
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val nowEnabled = BottomHubMediaListenerService.isNotificationAccessEnabled(context)
+                if (nowEnabled != hasNotificationAccess) {
+                    hasNotificationAccess = nowEnabled
+                    if (nowEnabled) BottomHubMediaListenerService.refresh(context)
+                }
+                val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                volume = currentVol
+                if (currentVol > 0) lastNonZeroVolume = currentVol
+                delay(1000L)
             }
-            val currentVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            volume = currentVol
-            if (currentVol > 0) lastNonZeroVolume = currentVol
-            delay(1000L)
         }
     }
 
     var playbackProgress by remember { mutableFloatStateOf(0f) }
     val durationMs = mediaInfo?.durationMs ?: 0L
     LaunchedEffect(
+        lifecycleOwner,
         mediaInfo?.isPlaying,
         mediaInfo?.positionMs,
         durationMs,
@@ -133,11 +139,13 @@ internal fun BottomHubMediaTab(
         } else if (!info.isPlaying) {
             playbackProgress = (info.positionMs.toFloat() / info.durationMs.toFloat()).coerceIn(0f, 1f)
         } else {
-            while (true) {
-                val elapsed = (SystemClock.elapsedRealtime() - info.positionUpdateElapsedMs).coerceAtLeast(0L)
-                val currentPos = (info.positionMs + (elapsed * info.playbackSpeed).toLong()).coerceIn(0L, info.durationMs)
-                playbackProgress = (currentPos.toFloat() / info.durationMs.toFloat()).coerceIn(0f, 1f)
-                delay(250L)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    val elapsed = (SystemClock.elapsedRealtime() - info.positionUpdateElapsedMs).coerceAtLeast(0L)
+                    val currentPos = (info.positionMs + (elapsed * info.playbackSpeed).toLong()).coerceIn(0L, info.durationMs)
+                    playbackProgress = (currentPos.toFloat() / info.durationMs.toFloat()).coerceIn(0f, 1f)
+                    delay(250L)
+                }
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.pocketlauncher.ui.games
 
 import android.view.HapticFeedbackConstants
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -540,14 +542,17 @@ internal fun PocketHubSingleScreenSystemHero(
         if (featured != null) listOf(featured) + withArt.filterNot { it.id == featured.id } else withArt
     }
 
+    val heroLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var slideIdx by remember(collection.key) { mutableIntStateOf(0) }
-    LaunchedEffect(collection.key, artGames.size, prefs.gameHubSlideshowEnabled, prefs.gameHubSlideshowIntervalSec, isHeroActive) {
+    LaunchedEffect(heroLifecycleOwner, collection.key, artGames.size, prefs.gameHubSlideshowEnabled, prefs.gameHubSlideshowIntervalSec, isHeroActive) {
         slideIdx = 0
         if (isHeroActive && prefs.gameHubSlideshowEnabled && artGames.size > 1) {
             val intervalMs = prefs.gameHubSlideshowIntervalSec.coerceIn(4, 20) * 1000L
-            while (true) {
-                delay(intervalMs)
-                slideIdx = (slideIdx + 1) % artGames.size
+            heroLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    delay(intervalMs)
+                    slideIdx = (slideIdx + 1) % artGames.size
+                }
             }
         }
     }
