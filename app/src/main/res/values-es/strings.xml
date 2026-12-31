@@ -1034,6 +1034,13 @@
     <string name="pocket_hub_edit_meta_delete_all">Eliminar todos los metadatos</string>
     <string name="pocket_hub_edit_meta_delete_all_confirm">Pulsa otra vez para confirmar</string>
     <string name="pocket_hub_edit_meta_deleted_all">Metadatos del juego eliminados</string>
+    <string name="pocket_hub_edit_meta_tab_info">Detalles</string>
+    <string name="pocket_hub_edit_meta_tab_media">Arte y multimedia</string>
+    <string name="pocket_hub_edit_meta_field_title">Título</string>
+    <string name="pocket_hub_edit_meta_edit_field_title">Editar %1$s</string>
+    <string name="pocket_hub_edit_meta_status_set">Asignado</string>
+    <string name="pocket_hub_edit_meta_status_empty">Vacío</string>
+    <string name="pocket_hub_edit_meta_pick_pdf">Elegir PDF</string>
     <string name="settings_game_hub_in_hub_hint">La apariencia, emuladores, scraper, colecciones y RetroAchievements se configuran dentro de PocketHub (mantén START o pulsa Ajustes).</string>
     <string name="pocket_hub_selector_screen_title">Pantalla del selector</string>
     <string name="pocket_hub_screen_bottom">Abajo</string>

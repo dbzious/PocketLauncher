@@ -1,17 +1,21 @@
 package com.pocketlauncher
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,21 +28,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pocketlauncher.data.AppShortcutsManager
@@ -61,6 +71,10 @@ private data class ActivePinPayload(
 class PinRequestActivity : ComponentActivity() {
 
     private val activePayload = mutableStateOf<ActivePinPayload?>(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LauncherSettings.localizedContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -86,6 +100,34 @@ class PinRequestActivity : ComponentActivity() {
                 return@setContent
             }
             var targetSecondary by remember(payload) { mutableStateOf(false) }
+            // Controller focus slots:
+            // When dual-screen: 0 = Top Screen, 1 = Bottom Screen, 2 = Cancel, 3 = Add
+            // When single-screen: 2 = Cancel, 3 = Add
+            var focusedSlot by remember(payload, isDualScreenActive) {
+                mutableIntStateOf(if (isDualScreenActive) 0 else 3)
+            }
+            val dialogFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(payload) {
+                runCatching { dialogFocusRequester.requestFocus() }
+            }
+            val confirmAdd = {
+                val screenKey = if (isDualScreenActive && targetSecondary) "secondary" else "primary"
+                val screenSettings = prefs.forScreen(screenKey == "secondary")
+                val config = GridConfig(screenSettings.gridColumns, screenSettings.gridRows)
+                val ok = if (payload.isShortcut) {
+                    acceptPinnedShortcut(payload.request, screenKey, payload.itemLabel, config)
+                } else {
+                    acceptPinnedWidget(payload.request, screenKey, config)
+                }
+                Toast.makeText(
+                    this@PinRequestActivity,
+                    getString(if (ok) R.string.pin_added_success else R.string.error_no_more_space),
+                    Toast.LENGTH_SHORT
+                ).show()
+                finishCleanly()
+            }
+
+            BackHandler(enabled = true) { finishCleanly() }
 
             PocketLauncherTheme(dynamicColor = prefs.primary.useDynamicColors, themeColor = prefs.primary.themeColor, customThemeColor = prefs.primary.customThemeColor, animationsEnabled = prefs.animationsEnabled) {
                 // Render directly inside the translucent activity window (no nested Dialog sub-window)
@@ -93,6 +135,59 @@ class PinRequestActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.55f))
+                        .focusRequester(dialogFocusRequester)
+                        .onPreviewKeyEvent { keyEvent ->
+                            val native = keyEvent.nativeKeyEvent
+                            if (native.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                            when (native.keyCode) {
+                                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    focusedSlot = when (focusedSlot) {
+                                        1 -> 0
+                                        3 -> 2
+                                        else -> focusedSlot
+                                    }
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    focusedSlot = when (focusedSlot) {
+                                        0 -> 1
+                                        2 -> 3
+                                        else -> focusedSlot
+                                    }
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                    if (isDualScreenActive && (focusedSlot == 0 || focusedSlot == 1)) {
+                                        focusedSlot = 3
+                                    }
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_UP -> {
+                                    if (isDualScreenActive && (focusedSlot == 2 || focusedSlot == 3)) {
+                                        focusedSlot = if (targetSecondary) 1 else 0
+                                    }
+                                    true
+                                }
+                                KeyEvent.KEYCODE_BUTTON_A,
+                                KeyEvent.KEYCODE_DPAD_CENTER,
+                                KeyEvent.KEYCODE_ENTER -> {
+                                    when (focusedSlot) {
+                                        0 -> targetSecondary = false
+                                        1 -> targetSecondary = true
+                                        2 -> finishCleanly()
+                                        3 -> confirmAdd()
+                                    }
+                                    true
+                                }
+                                KeyEvent.KEYCODE_BUTTON_B,
+                                KeyEvent.KEYCODE_BACK -> {
+                                    finishCleanly()
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        .focusable()
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -165,7 +260,11 @@ class PinRequestActivity : ComponentActivity() {
                                             topActive = true,
                                             bottomActive = false,
                                             selected = !targetSecondary,
-                                            onClick = { targetSecondary = false },
+                                            focused = focusedSlot == 0,
+                                            onClick = {
+                                                targetSecondary = false
+                                                focusedSlot = 0
+                                            },
                                             modifier = Modifier.weight(1f)
                                         )
                                         PinScreenOptionTile(
@@ -173,7 +272,11 @@ class PinRequestActivity : ComponentActivity() {
                                             topActive = false,
                                             bottomActive = true,
                                             selected = targetSecondary,
-                                            onClick = { targetSecondary = true },
+                                            focused = focusedSlot == 1,
+                                            onClick = {
+                                                targetSecondary = true
+                                                focusedSlot = 1
+                                            },
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -186,26 +289,19 @@ class PinRequestActivity : ComponentActivity() {
                                     .padding(horizontal = 14.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                             ) {
-                                CompactDialogButton(onClick = { finishCleanly() }) {
+                                CompactDialogButton(
+                                    onClick = { finishCleanly() },
+                                    modifier = if (focusedSlot == 2) {
+                                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                    } else Modifier
+                                ) {
                                     Text(stringResource(R.string.action_cancel))
                                 }
                                 CompactDialogButton(
-                                    onClick = {
-                                        val screenKey = if (isDualScreenActive && targetSecondary) "secondary" else "primary"
-                                        val screenSettings = prefs.forScreen(screenKey == "secondary")
-                                        val config = GridConfig(screenSettings.gridColumns, screenSettings.gridRows)
-                                        val ok = if (payload.isShortcut) {
-                                            acceptPinnedShortcut(payload.request, screenKey, payload.itemLabel, config)
-                                        } else {
-                                            acceptPinnedWidget(payload.request, screenKey, config)
-                                        }
-                                        Toast.makeText(
-                                            this@PinRequestActivity,
-                                            getString(if (ok) R.string.pin_added_success else R.string.error_no_more_space),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        finishCleanly()
-                                    }
+                                    onClick = confirmAdd,
+                                    modifier = if (focusedSlot == 3) {
+                                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                    } else Modifier
                                 ) {
                                     Text(stringResource(R.string.action_add))
                                 }
@@ -285,6 +381,9 @@ class PinRequestActivity : ComponentActivity() {
         config: GridConfig
     ): Boolean {
         val info = request.shortcutInfo ?: return false
+        if (!HomeGridRepository.hasSpaceForItem(applicationContext, screenKey, 1, 1, config)) {
+            return false
+        }
         if (!request.accept()) return false
         return HomeGridRepository.addPinnedShortcut(
             context = applicationContext,
@@ -303,6 +402,15 @@ class PinRequestActivity : ComponentActivity() {
         config: GridConfig
     ): Boolean {
         val providerInfo = request.getAppWidgetProviderInfo(applicationContext) ?: return false
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val minW = (providerInfo.minWidth / density).coerceAtLeast(60f)
+        val minH = (providerInfo.minHeight / density).coerceAtLeast(60f)
+        val colSpan = ceil((minW + 20f) / 76f).toInt().coerceIn(1, config.columns)
+        val rowSpan = ceil((minH + 20f) / 76f).toInt().coerceIn(1, config.rows)
+        if (!HomeGridRepository.hasSpaceForItem(applicationContext, screenKey, colSpan, rowSpan, config)) {
+            return false
+        }
+
         val hostId = if (screenKey == "secondary") 1025 else 1024
         val manager = WidgetHostManager.getOrCreate(applicationContext, hostId)
         val widgetId = manager.allocateWidgetId()
@@ -330,12 +438,6 @@ class PinRequestActivity : ComponentActivity() {
             return false
         }
 
-        val density = resources.displayMetrics.density.coerceAtLeast(1f)
-        val minW = (providerInfo.minWidth / density).coerceAtLeast(60f)
-        val minH = (providerInfo.minHeight / density).coerceAtLeast(60f)
-        val colSpan = ceil((minW + 20f) / 76f).toInt().coerceIn(1, config.columns)
-        val rowSpan = ceil((minH + 20f) / 76f).toInt().coerceIn(1, config.rows)
-
         HomeGridRepository.loadItems(applicationContext, screenKey)
         val addedPage = HomeGridRepository.addWidgetAuto(
             context = applicationContext,
@@ -362,6 +464,7 @@ private fun PinScreenOptionTile(
     topActive: Boolean,
     bottomActive: Boolean,
     selected: Boolean,
+    focused: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -372,10 +475,10 @@ private fun PinScreenOptionTile(
         } else {
             MaterialTheme.colorScheme.surfaceContainer
         },
-        border = if (selected) {
-            androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
+        border = when {
+            focused -> androidx.compose.foundation.BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
+            selected -> androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+            else -> null
         },
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))

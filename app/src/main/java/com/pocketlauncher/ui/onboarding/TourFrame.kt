@@ -63,7 +63,7 @@ internal fun TourFrame(
     content: @Composable ColumnScope.(Int) -> Unit,
     footer: @Composable RowScope.() -> Unit
 ) {
-    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             dialogWindow?.let { window ->

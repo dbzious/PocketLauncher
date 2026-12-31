@@ -695,7 +695,11 @@ internal fun DockAppPickerDialog(
     var pickerMode by remember { mutableStateOf("MAIN") } // MAIN, SMART_FOLDERS, PAIR_TOP, PAIR_BOTTOM
     var chosenPairTop by remember { mutableStateOf<AppInfo?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false)
+    ) {
+        com.pocketlauncher.ui.components.ConfigureDialogWindow(dimBehind = true)
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = colors.surfaceContainerHigh,

@@ -185,53 +185,57 @@ internal fun SingleScrapeReviewDialog(
                 .fillMaxHeight(0.92f)
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .then(etchedGlass())
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                // Header
+                // Compact header
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Surface(
                         shape = CircleShape,
                         color = colors.primaryContainer,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(30.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.CloudDone,
                                 contentDescription = null,
                                 tint = colors.onPrimaryContainer,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.scrape_review_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "${review.game.cleanTitle} · ${review.system.displayName}",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = onCancelAll) {
+                    IconButton(
+                        onClick = onCancelAll,
+                        modifier = Modifier.size(32.dp)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.scrape_review_cancel_all),
-                            tint = colors.onSurfaceVariant
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -294,30 +298,36 @@ internal fun SingleScrapeReviewDialog(
                     }
                 }
 
-                // Footer actions
+                // Compact footer actions
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = stringResource(R.string.scrape_review_summary_fmt, keptMedia.size, keptMeta.size),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedButton(onClick = onCancelAll) {
-                        Text(stringResource(R.string.scrape_review_cancel_all))
+                    OutlinedButton(
+                        onClick = onCancelAll,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text(stringResource(R.string.scrape_review_cancel_all), style = MaterialTheme.typography.labelMedium)
                     }
                     Button(
                         onClick = { onConfirm(keptMedia, keptMeta) },
-                        enabled = anythingSelected
+                        enabled = anythingSelected,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
                     ) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.scrape_review_confirm_save))
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(stringResource(R.string.scrape_review_confirm_save), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

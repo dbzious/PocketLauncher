@@ -490,7 +490,11 @@ internal fun IconPackPickerDialog(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false)
+    ) {
+        com.pocketlauncher.ui.components.ConfigureDialogWindow(dimBehind = true)
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,

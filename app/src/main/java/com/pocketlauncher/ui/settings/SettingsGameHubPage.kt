@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -148,23 +150,28 @@ internal fun SettingsGameHubPage(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .alpha(if (prefs.gameHubEnabled) 1f else 0.40f)
-                .then(
-                    if (!prefs.gameHubEnabled) {
-                        Modifier.pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    event.changes.forEach { it.consume() }
+        val parentFocus = LocalSettingsFocus.current
+        CompositionLocalProvider(
+            LocalSettingsFocus provides if (prefs.gameHubEnabled) parentFocus else null
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (prefs.gameHubEnabled) 1f else 0.40f)
+                    .focusProperties { canFocus = prefs.gameHubEnabled }
+                    .then(
+                        if (!prefs.gameHubEnabled) {
+                            Modifier.pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        event.changes.forEach { it.consume() }
+                                    }
                                 }
                             }
-                        }
-                    } else Modifier
-                )
-        ) {
+                        } else Modifier
+                    )
+            ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Folders & Storage card (initial setup)
                 SettingsCard {
@@ -415,6 +422,7 @@ internal fun SettingsGameHubPage(
                 }
             }
         }
+        }
     }
 
     if (showTourDialog) {
@@ -438,40 +446,80 @@ private fun GameHubFolderRow(
     onPick: () -> Unit,
     onClear: () -> Unit
 ) {
+    val focusController = LocalSettingsFocus.current
+    val rowGroup = remember { Any() }
+    val pickKey = remember { Any() }
+    val clearKey = remember { Any() }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .settingsFocusable(onActivate = onPick)
-            .clickable(onClick = onPick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (hasSelection) {
-                IconButton(onClick = onClear) {
-                    Icon(clearIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .settingsFocusable(
+                    focusKey = pickKey,
+                    verticalGroup = rowGroup,
+                    onActivate = onPick,
+                    onRight = if (hasSelection) {
+                        {
+                            focusController?.let {
+                                it.focusedKey = clearKey
+                                it.hintVisible = true
+                                it.interactionTick++
+                            }
+                        }
+                    } else null
+                )
+                .clickable(onClick = onPick)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             OutlinedButton(onClick = onPick) {
                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.size(6.dp))
                 Text(stringResource(R.string.settings_game_hub_choose))
+            }
+        }
+        if (hasSelection) {
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .settingsFocusable(
+                        focusKey = clearKey,
+                        verticalGroup = rowGroup,
+                        onActivate = onClear,
+                        onLeft = {
+                            focusController?.let {
+                                it.focusedKey = pickKey
+                                it.hintVisible = true
+                                it.interactionTick++
+                            }
+                        }
+                    )
+            ) {
+                Icon(clearIcon, contentDescription = stringResource(R.string.cd_clear), modifier = Modifier.size(18.dp))
             }
         }
     }

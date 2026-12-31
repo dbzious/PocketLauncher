@@ -79,8 +79,9 @@ fun PocketHubUpdateDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        com.pocketlauncher.ui.components.ConfigureDialogWindow(dimBehind = true)
         val colors = MaterialTheme.colorScheme
         val dialogFocusRequester = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { dialogFocusRequester.requestFocus() } }

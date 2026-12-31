@@ -12,10 +12,14 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,15 +29,66 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
+
+internal val LocalInlineModalScrimCounter = compositionLocalOf<MutableIntState?> { null }
+
+/**
+ * Draws the matching modal dim scrim over the top status bar and horizontal cutout strips
+ * whenever an inline overlay dialog (`inlineOverlay = true`) is active inside an inset-padded
+ * container, so the system bar is never left bright/un-dimmed.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun InlineModalInsetScrim(
+    activeCount: Int,
+    immersiveMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (immersiveMode || activeCount <= 0) return
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+    val topPx = insets.getTop(density).toFloat()
+    val leftPx = insets.getLeft(density, layoutDirection).toFloat()
+    val rightPx = insets.getRight(density, layoutDirection).toFloat()
+    if (topPx <= 0f && leftPx <= 0f && rightPx <= 0f) return
+    val scrimColor = Color.Black.copy(alpha = 0.52f)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .zIndex(55f)
+            .drawBehind {
+                if (topPx > 0f) {
+                    drawRect(scrimColor, topLeft = Offset.Zero, size = Size(size.width, topPx))
+                }
+                val midH = (size.height - topPx).coerceAtLeast(0f)
+                if (leftPx > 0f && midH > 0f) {
+                    drawRect(scrimColor, topLeft = Offset(0f, topPx), size = Size(leftPx, midH))
+                }
+                if (rightPx > 0f && midH > 0f) {
+                    drawRect(scrimColor, topLeft = Offset(size.width - rightPx, topPx), size = Size(rightPx, midH))
+                }
+            }
+    )
+}
 
 @Composable
 fun CompactDialog(
@@ -97,6 +152,17 @@ fun CompactDialog(
     }
 
     if (inlineOverlay) {
+        val scrimCounter = LocalInlineModalScrimCounter.current
+        DisposableEffect(dimBehind, scrimCounter) {
+            if (dimBehind && scrimCounter != null) {
+                scrimCounter.intValue += 1
+            }
+            onDispose {
+                if (dimBehind && scrimCounter != null) {
+                    scrimCounter.intValue = (scrimCounter.intValue - 1).coerceAtLeast(0)
+                }
+            }
+        }
         BackHandler(enabled = true, onBack = onDismissRequest)
         Box(
             contentAlignment = Alignment.Center,
@@ -116,7 +182,10 @@ fun CompactDialog(
     } else {
         Dialog(
             onDismissRequest = onDismissRequest,
-            properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth)
+            properties = DialogProperties(
+                usePlatformDefaultWidth = usePlatformDefaultWidth,
+                decorFitsSystemWindows = false
+            )
         ) {
             ConfigureDialogWindow(dimBehind = dimBehind)
             cardContent()
@@ -130,6 +199,14 @@ internal fun ConfigureDialogWindow(dimBehind: Boolean) {
     androidx.compose.runtime.SideEffect {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@SideEffect
         window.setWindowAnimations(0)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         if (!dimBehind) {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
