@@ -159,6 +159,10 @@ class SecondaryActivity : ComponentActivity() {
                     window.attributes = lp
                 }
 
+                val inlineModalScrimCount = remember { mutableIntStateOf(0) }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.pocketlauncher.ui.components.LocalInlineModalScrimCounter provides inlineModalScrimCount
+                ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (screenSettings.wallpaperDim > 0.005f) {
                         Box(
@@ -178,6 +182,10 @@ class SecondaryActivity : ComponentActivity() {
                             drawerTransparency = screenSettings.drawerTransparency
                         )
                     }
+                    com.pocketlauncher.ui.components.InlineModalInsetScrim(
+                        activeCount = inlineModalScrimCount.intValue,
+                        immersiveMode = screenSettings.immersiveMode
+                    )
                 Box(
                     modifier = if (screenSettings.immersiveMode) {
                         Modifier.fillMaxSize()
@@ -482,11 +490,12 @@ class SecondaryActivity : ComponentActivity() {
                             if (before.primary.gridColumns != after.primary.gridColumns ||
                                 before.primary.gridRows != after.primary.gridRows
                             ) {
+                                val primaryWidgetHost = WidgetHostManager.getOrCreate(applicationContext, 1024)
                                 HomeGridRepository.reflowForGridConfig(
                                     context = applicationContext,
                                     screenKey = "primary",
                                     newConfig = GridConfig(after.primary.gridColumns, after.primary.gridRows)
-                                ) { widgetId -> widgetHostManager.deleteWidgetId(widgetId) }
+                                ) { widgetId -> primaryWidgetHost.deleteWidgetId(widgetId) }
                             }
                             if (before.secondary.gridColumns != after.secondary.gridColumns ||
                                 before.secondary.gridRows != after.secondary.gridRows
@@ -545,6 +554,7 @@ class SecondaryActivity : ComponentActivity() {
                                 .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = autoDimAlpha))
                         )
                     }
+                }
                 }
             }
         }
@@ -739,7 +749,7 @@ class SecondaryActivity : ComponentActivity() {
         }
         com.pocketlauncher.data.games.GameLibraryRepository.onLauncherResumed(applicationContext)
         lifecycleScope.launch {
-            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
+            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = false)
         }
     }
 

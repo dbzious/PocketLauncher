@@ -1740,111 +1740,17 @@ fun GameHubScreen(
                 )
             }
 
-            AnimatedVisibility(
-                visible = (scrapeProgress?.active == true || raScanProgress?.active == true) && !showHubSettings,
-                enter = if (animationsEnabled) fadeIn(motionScheme.fastEffectsSpec()) else EnterTransition.None,
-                exit = if (animationsEnabled) fadeOut(motionScheme.fastEffectsSpec()) else ExitTransition.None,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 20.dp, vertical = 12.dp + gamepadHintBottomInset)
-            ) {
-                val sp = scrapeProgress?.takeIf { it.active }
-                val rp = raScanProgress?.takeIf { it.active }
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (sp != null) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .widthIn(min = 220.dp, max = 380.dp)
-                                .clickable {
-                                    initialSettingsSection = PocketHubSettingsSection.SCRAPER
-                                    showHubSettings = true
-                                }
-                        ) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = if (sp.total <= 1) {
-                                        stringResource(R.string.pocket_hub_scraping_single_status, sp.currentTitle)
-                                    } else {
-                                        stringResource(R.string.settings_game_hub_scraping_progress, sp.completed + 1, sp.total, sp.currentTitle)
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (sp.total <= 1) {
-                                    androidx.compose.material3.LinearWavyProgressIndicator(
-                                        wavelength = 32.dp,
-                                        amplitude = 0.55f,
-                                        waveSpeed = 8.dp,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                } else {
-                                    androidx.compose.material3.LinearWavyProgressIndicator(
-                                        progress = { (sp.completed.toFloat() / sp.total.toFloat()).coerceIn(0f, 1f) },
-                                        wavelength = 32.dp,
-                                        amplitude = { 0.55f },
-                                        waveSpeed = 8.dp,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (rp != null) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                            shadowElevation = 6.dp,
-                            modifier = Modifier
-                                .widthIn(min = 220.dp, max = 380.dp)
-                                .clickable {
-                                    initialSettingsSection = PocketHubSettingsSection.RETROACHIEVEMENTS
-                                    showHubSettings = true
-                                }
-                        ) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.pocket_hub_ra_scan_progress,
-                                        rp.completed,
-                                        rp.total.coerceAtLeast(1),
-                                        rp.currentTitle,
-                                        rp.matchedCount
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                androidx.compose.material3.LinearWavyProgressIndicator(
-                                    progress = { if (rp.total > 0) (rp.completed.toFloat() / rp.total.toFloat()).coerceIn(0f, 1f) else 0f },
-                                    wavelength = 32.dp,
-                                    amplitude = { 0.55f },
-                                    waveSpeed = 8.dp,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
+            GameHubProgressBanners(
+                scrapeProgress = scrapeProgress,
+                raScanProgress = raScanProgress,
+                showHubSettings = showHubSettings,
+                animationsEnabled = animationsEnabled,
+                gamepadHintBottomInset = gamepadHintBottomInset,
+                onOpenSettingsSection = { section ->
+                    initialSettingsSection = section
+                    showHubSettings = true
                 }
-            }
+            )
 
             manualViewerGame?.let { mg ->
                 mg.manualUri?.takeIf { it.isNotBlank() }?.let { uri ->
@@ -1899,91 +1805,49 @@ fun GameHubScreen(
         }
     }
 
-    contextMenuTarget?.let { (targetCol, targetBounds) ->
-        SystemContextMenuDialog(
-            collection = targetCol,
-            anchorBounds = targetBounds,
-            hasCustomOrder = prefs.gameHubCustomSystemOrder.isNotEmpty(),
-            targetScreenKey = screenKey,
-            onOpen = {
-                val idx = collections.indexOfFirst { it.key == targetCol.key }
-                if (idx >= 0) {
-                    lastSystemScrollIndex[0] = idx
-                    lastSystemScrollViewMode[0] = systemViewMode
-                    activeCollectionIndex = idx
-                    focusedGameIndex = 0
-                    currentStep = GameHubStep.GAMES
-                }
-            },
-            onEditSmartCollection = { smartCol ->
-                editingSmartCollection = smartCol
-            },
-            onHide = {
-                LauncherSettings.setGameHubSystemHidden(context, targetCol.key, true)
-            },
-            onResetOrder = {
-                LauncherSettings.setGameHubCustomSystemOrder(context, emptyList())
-            },
-            onDismiss = { contextMenuTarget = null }
-        )
-    }
-
-    editingSmartCollection?.let { targetSmart ->
-        SmartCollectionEditorDialog(
-            existing = targetSmart,
-            allGames = visibleGames,
-            onSaved = { editingSmartCollection = null },
-            onDismiss = { editingSmartCollection = null }
-        )
-    }
-
-    if (showFilterDialog) {
-        GameHubFilterDialog(
-            currentFilter = gameFilter,
-            availableGenres = availableGenres,
-            onApply = { next ->
-                gameFilter = next
+    GameHubModalDialogsHost(
+        context = context,
+        prefs = prefs,
+        screenKey = screenKey,
+        isDualScreenActive = isDualScreenActive,
+        hardwareDual = hardwareDual,
+        isActivePage = isActivePage,
+        collections = collections,
+        visibleGames = visibleGames,
+        availableGenres = availableGenres,
+        contextMenuTarget = contextMenuTarget,
+        editingSmartCollection = editingSmartCollection,
+        showFilterDialog = showFilterDialog,
+        gameFilter = gameFilter,
+        optionsGame = optionsGameId?.let { id -> visibleGames.firstOrNull { it.id == id } },
+        discPickerTarget = discPickerTarget,
+        showTour = showTour,
+        onOpenCollection = { targetCol ->
+            val idx = collections.indexOfFirst { it.key == targetCol.key }
+            if (idx >= 0) {
+                lastSystemScrollIndex[0] = idx
+                lastSystemScrollViewMode[0] = systemViewMode
+                activeCollectionIndex = idx
                 focusedGameIndex = 0
-            },
-            onDismiss = { showFilterDialog = false }
-        )
-    }
-
-    val optionsGame = optionsGameId?.let { id -> visibleGames.firstOrNull { it.id == id } }
-    if (optionsGame != null) {
-        GameOptionsDialog(
-            game = optionsGame,
-            isDualScreenActive = hardwareDual,
-            targetScreenKey = screenKey,
-            onPlay = { launchGame(optionsGame, false) },
-            onPlayOpposite = { launchGame(optionsGame, true) },
-            onDismiss = { optionsGameId = null }
-        )
-    }
-
-    discPickerTarget?.let { (multiGame, onOpp) ->
-        GameDiscPickerDialog(
-            game = multiGame,
-            lastPlayedDiscUri = remember(multiGame.id) { GameLibraryRepository.getLastDiscUri(context, multiGame.id) },
-            onSelectDisc = { disc ->
-                discPickerTarget = null
-                GameLibraryRepository.setLastDiscUri(context, multiGame.id, disc.romUri)
-                launchEntryDirect(multiGame.copy(romUri = disc.romUri, fileName = disc.fileName), onOpp)
-            },
-            onDismiss = { discPickerTarget = null }
-        )
-    }
-
-    if (showTour && isActivePage) {
-        GameHubWelcomeTour(
-            prefs = prefs,
-            screenKey = screenKey,
-            isDualScreenActive = isDualScreenActive,
-            onFinish = {
-                showTour = false
-                LauncherSettings.setGameHubTourCompleted(context, true)
+                currentStep = GameHubStep.GAMES
             }
-        )
-    }
+        },
+        onEditSmartCollection = { smartCol -> editingSmartCollection = smartCol },
+        onDismissContextMenu = { contextMenuTarget = null },
+        onDismissSmartCollectionEditor = { editingSmartCollection = null },
+        onApplyFilter = { next ->
+            gameFilter = next
+            focusedGameIndex = 0
+        },
+        onDismissFilter = { showFilterDialog = false },
+        onLaunchGame = { g, opp -> launchGame(g, opp) },
+        onLaunchDiscDirect = { g, opp -> launchEntryDirect(g, opp) },
+        onDismissOptions = { optionsGameId = null },
+        onDismissDiscPicker = { discPickerTarget = null },
+        onFinishTour = {
+            showTour = false
+            LauncherSettings.setGameHubTourCompleted(context, true)
+        }
+    )
     }
 }

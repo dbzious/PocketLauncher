@@ -354,6 +354,10 @@ open class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val inlineModalScrimCount = remember { mutableIntStateOf(0) }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.pocketlauncher.ui.components.LocalInlineModalScrimCounter provides inlineModalScrimCount
+                ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (activeScreenSettings.wallpaperDim > 0.005f) {
                         Box(
@@ -373,6 +377,10 @@ open class MainActivity : ComponentActivity() {
                             drawerTransparency = activeScreenSettings.drawerTransparency
                         )
                     }
+                    com.pocketlauncher.ui.components.InlineModalInsetScrim(
+                        activeCount = inlineModalScrimCount.intValue,
+                        immersiveMode = activeScreenSettings.immersiveMode && !tourRequested
+                    )
                 Box(
                     modifier = if (activeScreenSettings.immersiveMode && !tourRequested) {
                         Modifier.fillMaxSize()
@@ -709,11 +717,12 @@ open class MainActivity : ComponentActivity() {
                             if (before.secondary.gridColumns != after.secondary.gridColumns ||
                                 before.secondary.gridRows != after.secondary.gridRows
                             ) {
+                                val secondaryWidgetHost = WidgetHostManager.getOrCreate(applicationContext, 1025)
                                 HomeGridRepository.reflowForGridConfig(
                                     context = applicationContext,
                                     screenKey = "secondary",
                                     newConfig = GridConfig(after.secondary.gridColumns, after.secondary.gridRows)
-                                ) { widgetId -> widgetHostManager.deleteWidgetId(widgetId) }
+                                ) { widgetId -> secondaryWidgetHost.deleteWidgetId(widgetId) }
                             }
                         },
                         onHapticToggle = { enabled ->
@@ -874,6 +883,7 @@ open class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                }
                 }
                 }
             }
@@ -1067,7 +1077,7 @@ open class MainActivity : ComponentActivity() {
         }
         com.pocketlauncher.data.games.GameLibraryRepository.onLauncherResumed(applicationContext)
         lifecycleScope.launch {
-            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = true)
+            AppRepository.loadAppsIfNeeded(applicationContext, forceRefresh = false)
         }
     }
 
