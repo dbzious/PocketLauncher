@@ -103,17 +103,69 @@ object IconPackManager {
     private val fastDiskMemCache = android.util.LruCache<String, ImageBitmap>(128)
     @Volatile
     private var diskCacheRoot: File? = null
+    @Volatile
+    private var lastSystemPaletteSig: Int = 0
     private val cacheOrder = ArrayDeque<String>()
     private val loadMutex = Mutex()
     private val _packVersion = MutableStateFlow(0)
     val packVersion: StateFlow<Int> = _packVersion.asStateFlow()
 
+    fun systemPaletteSignature(context: Context): Int {
+        val res = context.resources
+        var hash = res.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        val colorIds = intArrayOf(
+            android.R.color.system_accent1_200,
+            android.R.color.system_accent1_600,
+            android.R.color.system_accent2_200,
+            android.R.color.system_neutral1_800
+        )
+        for (id in colorIds) {
+            val c = runCatching { context.getColor(id) }.getOrDefault(0)
+            hash = 31 * hash + c
+        }
+        return hash
+    }
+
     fun initDiskCache(context: Context) {
+        if (lastSystemPaletteSig == 0) {
+            lastSystemPaletteSig = systemPaletteSignature(context)
+        }
         if (diskCacheRoot == null) {
             diskCacheRoot = File(context.applicationContext.cacheDir, "icon_pack_cache").apply {
                 mkdirs()
             }
         }
+    }
+
+    fun invalidatePackage(context: Context, packageName: String) {
+        if (packageName.isBlank()) return
+        initDiskCache(context)
+        val prefix = "$packageName/"
+        val removedComponentKeys = mutableSetOf<String>()
+        for ((packKey, map) in loadedPackIcons.entries.toList()) {
+            val matching = map.keys.filter { it.startsWith(prefix) }
+            if (matching.isNotEmpty()) {
+                removedComponentKeys += matching
+                val filtered = map.filterKeys { !it.startsWith(prefix) }
+                loadedPackIcons[packKey] = filtered
+                matching.forEach { compKey ->
+                    fastDiskMemCache.remove("$packKey|$compKey")
+                    diskIconFile(packKey, compKey)?.delete()
+                }
+            }
+        }
+        // Also purge any disk-only cached entries for this package across pack dirs
+        val root = diskCacheRoot
+        if (root != null && removedComponentKeys.isNotEmpty()) {
+            root.listFiles()?.forEach { packDir ->
+                if (packDir.isDirectory) {
+                    removedComponentKeys.forEach { compKey ->
+                        File(packDir, "${compKey.hashCode().toUInt().toString(16)}.png").delete()
+                    }
+                }
+            }
+        }
+        _packVersion.value = _packVersion.value + 1
     }
 
     private fun diskIconFile(packKey: String, componentKey: String): File? {
@@ -144,8 +196,11 @@ object IconPackManager {
         }
     }
 
-    private fun cacheKey(iconPackPackage: String, materialBgColor: Int): String =
-        "$iconPackPackage#v4#$materialBgColor"
+    private fun cacheKey(
+        iconPackPackage: String,
+        materialBgColor: Int,
+        paletteSig: Int = lastSystemPaletteSig
+    ): String = "$iconPackPackage#v5#$materialBgColor#$paletteSig"
 
     private fun putCachedPack(key: String, icons: Map<String, ImageBitmap>) {
         loadedPackIcons[key] = icons
@@ -191,7 +246,9 @@ object IconPackManager {
     ) {
         if (iconPackPackage.isNullOrBlank() || apps.isEmpty()) return
         initDiskCache(context)
-        val key = cacheKey(iconPackPackage, materialBgColor)
+        val paletteSig = systemPaletteSignature(context) * 31 + materialTintColor
+        lastSystemPaletteSig = paletteSig
+        val key = cacheKey(iconPackPackage, materialBgColor, paletteSig)
         val fastExisting = loadedPackIcons[key]
         if (fastExisting != null && apps.all { it.componentKey in fastExisting }) return
 

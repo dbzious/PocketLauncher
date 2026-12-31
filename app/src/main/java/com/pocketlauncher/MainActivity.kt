@@ -124,6 +124,9 @@ open class MainActivity : ComponentActivity() {
                 )
             }
             lifecycleScope.launch {
+                if (!changedPkg.isNullOrBlank()) {
+                    IconPackManager.invalidatePackage(applicationContext, changedPkg)
+                }
                 AppRepository.loadAppsIfNeeded(
                     applicationContext,
                     forceRefresh = true,

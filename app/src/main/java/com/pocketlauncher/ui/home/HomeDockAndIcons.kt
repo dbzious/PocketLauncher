@@ -267,7 +267,7 @@ internal fun PixelDock(
                     val bmp = if (specialRef != null) {
                         null
                     } else if (app != null) {
-                        remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
+                        remember(app.componentKey, app.icon, iconPackPackage, packVersion, materialBgColor) {
                             IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
                         }
                     } else if (ref != null) {
@@ -650,8 +650,8 @@ private fun DockSpecialSlotIcon(
             val pairKeys = com.pocketlauncher.data.DockSpecialRef.parsePairKeys(ref)
             val topApp = pairKeys?.first?.let { appsByComponent[it] }
             val botApp = pairKeys?.second?.let { appsByComponent[it] }
-            val topBmp = topApp?.let { remember(it.componentKey, iconPackPackage, packVersion, materialBgColor) { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) } }
-            val botBmp = botApp?.let { remember(it.componentKey, iconPackPackage, packVersion, materialBgColor) { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) } }
+            val topBmp = topApp?.let { remember(it.componentKey, it.icon, iconPackPackage, packVersion, materialBgColor) { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) } }
+            val botBmp = botApp?.let { remember(it.componentKey, it.icon, iconPackPackage, packVersion, materialBgColor) { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) } }
             Box(
                 modifier = Modifier
                     .size(sizeDp.dp)
@@ -833,7 +833,7 @@ internal fun DockAppPickerDialog(
                             }
                             // 4. Installed apps
                             items(apps, key = { it.componentKey }) { app ->
-                                val bmp = remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
+                                val bmp = remember(app.componentKey, app.icon, iconPackPackage, packVersion, materialBgColor) {
                                     IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
                                 }
                                 Row(
@@ -873,7 +873,7 @@ internal fun DockAppPickerDialog(
                         }
                         "PAIR_TOP", "PAIR_BOTTOM" -> {
                             items(apps, key = { "${pickerMode}_${it.componentKey}" }) { app ->
-                                val bmp = remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
+                                val bmp = remember(app.componentKey, app.icon, iconPackPackage, packVersion, materialBgColor) {
                                     IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
                                 }
                                 Row(
@@ -1037,7 +1037,7 @@ internal fun ShortcutGridIcon(
 ) {
     val resolvedLabel = labelOverride ?: app?.label.orEmpty()
     val cacheLookupKey = app?.componentKey ?: fallbackComponentKey
-    val iconBitmap = iconOverride ?: remember(cacheLookupKey, iconPackPackage, packVersion, materialBgColor) {
+    val iconBitmap = iconOverride ?: remember(cacheLookupKey, app?.icon, iconPackPackage, packVersion, materialBgColor) {
         when {
             app != null -> IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
             fallbackComponentKey != null -> IconPackManager.resolveCachedIcon(fallbackComponentKey, iconPackPackage, materialBgColor)
@@ -1183,11 +1183,11 @@ internal fun AppPairGridIcon(
 ) {
     val topApp = appsByComponent[pair.topComponentKey]
     val bottomApp = appsByComponent[pair.bottomComponentKey]
-    val topBmp = remember(topApp?.componentKey ?: pair.topComponentKey, iconPackPackage, packVersion, materialBgColor) {
+    val topBmp = remember(topApp?.componentKey ?: pair.topComponentKey, topApp?.icon, iconPackPackage, packVersion, materialBgColor) {
         topApp?.let { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) }
             ?: IconPackManager.resolveCachedIcon(pair.topComponentKey, iconPackPackage, materialBgColor)
     }
-    val bottomBmp = remember(bottomApp?.componentKey ?: pair.bottomComponentKey, iconPackPackage, packVersion, materialBgColor) {
+    val bottomBmp = remember(bottomApp?.componentKey ?: pair.bottomComponentKey, bottomApp?.icon, iconPackPackage, packVersion, materialBgColor) {
         bottomApp?.let { IconPackManager.resolveIcon(it, iconPackPackage, materialBgColor) }
             ?: IconPackManager.resolveCachedIcon(pair.bottomComponentKey, iconPackPackage, materialBgColor)
     }
@@ -1325,7 +1325,7 @@ internal fun FolderGridIcon(
                             val app = ref?.let { appsByComponent[it.componentKey] }
                             val customIcon = ref?.let { rememberFolderCustomIcon(it) }
                             val bmp = customIcon ?: if (app != null) {
-                                remember(app.componentKey, iconPackPackage, packVersion, materialBgColor) {
+                                remember(app.componentKey, app.icon, iconPackPackage, packVersion, materialBgColor) {
                                     IconPackManager.resolveIcon(app, iconPackPackage, materialBgColor)
                                 }
                             } else if (ref != null) {
