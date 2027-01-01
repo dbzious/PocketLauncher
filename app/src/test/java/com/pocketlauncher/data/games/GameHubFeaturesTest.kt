@@ -1529,15 +1529,15 @@ class GameHubFeaturesTest {
         assertEquals("BOTH", defaults.gameHubDisplayMode)
         assertEquals(0f, defaults.gameHubBackdropBlur, 0.0001f)
         assertEquals(0.80f, defaults.gameHubBackdropDim, 0.0001f)
-        assertEquals(0f, defaults.gameHubCompanionBlur, 0.0001f)
-        assertEquals(0.25f, defaults.gameHubCompanionDim, 0.0001f)
+        assertEquals(0.25f, defaults.gameHubSystemCardBlur, 0.0001f)
+        assertEquals(0.55f, defaults.gameHubSystemCardDim, 0.0001f)
         assertEquals(0.45f, defaults.gameHubHeroDim, 0.0001f)
         assertEquals(0f, defaults.gameHubHeroBlur, 0.0001f)
         listOf(
             defaults.gameHubBackdropBlur,
             defaults.gameHubBackdropDim,
-            defaults.gameHubCompanionBlur,
-            defaults.gameHubCompanionDim,
+            defaults.gameHubSystemCardBlur,
+            defaults.gameHubSystemCardDim,
             defaults.gameHubHeroDim,
             defaults.gameHubHeroBlur
         ).forEach { pct ->
@@ -1917,5 +1917,89 @@ class GameHubFeaturesTest {
             -1L
         )
         assertEquals(expectedHash, unknownSizeHash)
+    }
+
+    @Test
+    fun smartCollections_raInProgressAlmostMasteredAndSortByCompletion() {
+        val gNone = GameEntry("gba:none.gba", "None", "None", "gba", null, "none.gba")
+        val gZero = GameEntry("gba:zero.gba", "Zero", "Zero", "gba", null, "zero.gba", raGameId = 10)
+        val gLow = GameEntry("gba:low.gba", "Low", "Low", "gba", null, "low.gba", raGameId = 11)
+        val gAlmost = GameEntry("gba:almost.gba", "Almost", "Almost", "gba", null, "almost.gba", raGameId = 12)
+        val gMastered = GameEntry("gba:mastered.gba", "Mastered", "Mastered", "gba", null, "mastered.gba", raGameId = 13)
+        val all = listOf(gNone, gZero, gLow, gAlmost, gMastered)
+        val summaries = mapOf(
+            gZero.id to RetroAchievementsSummary(10, "Zero", null, 0, 0, 20, 0, 100, 0),
+            gLow.id to RetroAchievementsSummary(11, "Low", null, 5, 0, 20, 25, 100, 25),       // 25%, 15 left
+            gAlmost.id to RetroAchievementsSummary(12, "Almost", null, 18, 0, 20, 90, 100, 90), // 90%, 2 left (<=3)
+            gMastered.id to RetroAchievementsSummary(13, "Mastered", null, 20, 20, 20, 100, 100, 100) // 100%, 0 left
+        )
+
+        val inProgress = SmartCollectionEvaluator.evaluate(
+            games = all,
+            rule = SmartCollectionRule(raInProgressOnly = true, sortByRaCompletion = true),
+            raSummaries = summaries
+        )
+        assertEquals(listOf(gAlmost.id, gLow.id), inProgress.map { it.id })
+
+        val almostMastered = SmartCollectionEvaluator.evaluate(
+            games = all,
+            rule = SmartCollectionRule(raAlmostMasteredOnly = true, sortByRaCompletion = true),
+            raSummaries = summaries
+        )
+        assertEquals(listOf(gAlmost.id), almostMastered.map { it.id })
+
+        // Round-trip serialization preserves new RA flags
+        val saved = listOf(
+            SmartGameCollection(
+                id = "sc_ra",
+                name = "Almost",
+                rule = SmartCollectionRule(raAlmostMasteredOnly = true, sortByRaCompletion = true),
+                presetKey = SmartCollectionPreset.RA_ALMOST_MASTERED.key
+            )
+        )
+        val parsed = SmartCollectionEvaluator.parseList(SmartCollectionEvaluator.serializeList(saved))
+        assertEquals(1, parsed.size)
+        assertTrue(parsed[0].rule.raAlmostMasteredOnly)
+        assertTrue(parsed[0].rule.sortByRaCompletion)
+        assertFalse(parsed[0].rule.raInProgressOnly)
+    }
+
+    @Test
+    fun launchScreenOverrideAndDefaultDiscResolution() {
+        val prefs = com.pocketlauncher.data.LauncherPrefs(
+            gameHubSystemPreferredScreens = mapOf("nds" to "secondary"),
+            gameHubGamePreferredScreens = mapOf("nds:special.nds" to "primary")
+        )
+        // Per-game override wins over per-system override
+        assertEquals(
+            "primary",
+            com.pocketlauncher.data.LauncherSettings.resolveGamePreferredScreen(prefs, "nds:special.nds", "nds", isDualScreen = true)
+        )
+        // Per-system override applies to other games in that system
+        assertEquals(
+            "secondary",
+            com.pocketlauncher.data.LauncherSettings.resolveGamePreferredScreen(prefs, "nds:mario.nds", "nds", isDualScreen = true)
+        )
+        // Single-screen ignores dual-screen overrides
+        assertNull(
+            com.pocketlauncher.data.LauncherSettings.resolveGamePreferredScreen(prefs, "nds:mario.nds", "nds", isDualScreen = false)
+        )
+
+        val disc1 = GameDisc("Disc 1", "content://d1", "FF7 (Disc 1).chd")
+        val disc3 = GameDisc("Disc 3", "content://d3", "FF7 (Disc 3).chd")
+        val multi = GameEntry(
+            id = "psx:ff7",
+            title = "FF7",
+            cleanTitle = "FF7",
+            systemId = "psx",
+            romUri = disc1.romUri,
+            fileName = disc1.fileName,
+            discs = listOf(disc1, disc3)
+        )
+        assertNull(com.pocketlauncher.data.LauncherSettings.resolveDefaultDisc(multi, emptyMap()))
+        assertEquals(
+            disc3,
+            com.pocketlauncher.data.LauncherSettings.resolveDefaultDisc(multi, mapOf("psx:ff7" to "ff7 (disc 3).chd"))
+        )
     }
 }

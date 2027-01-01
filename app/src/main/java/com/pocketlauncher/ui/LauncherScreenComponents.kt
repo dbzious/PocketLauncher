@@ -317,17 +317,31 @@ internal fun UniversalSearchHost(
     }
 
     val launchFromSearch: (com.pocketlauncher.data.games.GameEntry, Boolean) -> Unit = { game, onBottom ->
-        val targetDisplayId = if (isDualScreenActive && secondaryGameDisplayId != null && onBottom) {
+        val preferredScreen = com.pocketlauncher.data.LauncherSettings.resolveGamePreferredScreen(
+            prefs = prefs,
+            gameId = game.id,
+            systemId = game.systemId,
+            isDualScreen = isDualScreenActive
+        )
+        val defaultDisplay = if (isDualScreenActive && secondaryGameDisplayId != null && preferredScreen == "secondary") {
             secondaryGameDisplayId
         } else {
             primaryGameDisplayId
         }
+        val targetDisplayId = if (isDualScreenActive && secondaryGameDisplayId != null && onBottom) {
+            if (defaultDisplay == primaryGameDisplayId) secondaryGameDisplayId else primaryGameDisplayId
+        } else {
+            defaultDisplay
+        }
         val preferredPkg = prefs.gameHubSystemEmulators[game.systemId]
         val raCore = prefs.gameHubRetroArchCores[game.systemId]
+        val launchEntry = com.pocketlauncher.data.LauncherSettings.resolveDefaultDisc(game, prefs.gameHubDefaultDiscs)
+            ?.let { d -> game.copy(romUri = d.romUri, fileName = d.fileName) }
+            ?: game
         scope.launch {
             val result = com.pocketlauncher.data.games.EmulatorCatalog.launchGame(
                 context = context,
-                game = game,
+                game = launchEntry,
                 preferredSystemEmulatorPkg = preferredPkg,
                 retroArchCoreFileName = raCore,
                 targetDisplayId = targetDisplayId

@@ -314,6 +314,11 @@ internal fun GameHubSystemSelector(
         animationSpec = animSpecOrSnap(MaterialTheme.motionScheme.defaultEffectsSpec()),
         label = "hubSysContextBlur"
     )
+    var lastContextMenuKey by remember { mutableStateOf<String?>(null) }
+    if (contextMenuKey != null) {
+        lastContextMenuKey = contextMenuKey
+    }
+    val activeOrClosingContextKey = contextMenuKey ?: lastContextMenuKey.takeIf { contextBlurRadius > 0.1f }
     var liveCollections by remember { mutableStateOf(collections) }
     LaunchedEffect(collections, draggingKey) {
         if (draggingKey == null) liveCollections = collections
@@ -638,7 +643,7 @@ internal fun GameHubSystemSelector(
                                     showFocusRing = itemFocusActive && isFocused && draggingKey == null,
                                     isReordering = reorderingSystemKey == col.key,
                                     modifier = Modifier
-                                        .zIndex(if (isDraggingThis) 100f else if (col.key == contextMenuKey) 50f else 0f)
+                                        .zIndex(if (isDraggingThis) 100f else if (col.key == activeOrClosingContextKey) 50f else 0f)
                                         .onGloballyPositioned { coords ->
                                             val r = coords.boundsInWindow()
                                             val rect = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
@@ -658,7 +663,7 @@ internal fun GameHubSystemSelector(
                                             } else Modifier
                                         )
                                         .then(
-                                            if (contextBlurRadius > 0.1f && col.key != contextMenuKey) {
+                                            if (contextBlurRadius > 0.1f && col.key != activeOrClosingContextKey) {
                                                 Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                                             } else Modifier
                                         )
@@ -850,7 +855,7 @@ internal fun GameHubSystemSelector(
                                     isReordering = reorderingSystemKey == col.key,
                                     compact = true,
                                     modifier = Modifier
-                                        .zIndex(if (isDraggingThis) 100f else if (col.key == contextMenuKey) 50f else 0f)
+                                        .zIndex(if (isDraggingThis) 100f else if (col.key == activeOrClosingContextKey) 50f else 0f)
                                         .onGloballyPositioned { coords ->
                                             val r = coords.boundsInWindow()
                                             val rect = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
@@ -870,7 +875,7 @@ internal fun GameHubSystemSelector(
                                             } else Modifier
                                         )
                                         .then(
-                                            if (contextBlurRadius > 0.1f && col.key != contextMenuKey) {
+                                            if (contextBlurRadius > 0.1f && col.key != activeOrClosingContextKey) {
                                                 Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                                             } else Modifier
                                         )
@@ -992,7 +997,7 @@ internal fun GameHubSystemSelector(
                             var itemBounds by remember(col.key) { mutableStateOf<IntRect?>(null) }
                             Box(
                                 modifier = Modifier
-                                    .zIndex(if (isDraggingThis) 100f else if (col.key == contextMenuKey) 50f else 0f)
+                                    .zIndex(if (isDraggingThis) 100f else if (col.key == activeOrClosingContextKey) 50f else 0f)
                                     .onGloballyPositioned { coords ->
                                         val r = coords.boundsInWindow()
                                         val rect = IntRect(r.left.roundToInt(), r.top.roundToInt(), r.right.roundToInt(), r.bottom.roundToInt())
@@ -1012,7 +1017,7 @@ internal fun GameHubSystemSelector(
                                         } else Modifier
                                     )
                                     .then(
-                                        if (contextBlurRadius > 0.1f && col.key != contextMenuKey) {
+                                        if (contextBlurRadius > 0.1f && col.key != activeOrClosingContextKey) {
                                             Modifier.blur(contextBlurRadius.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
                                         } else Modifier
                                     )

@@ -150,15 +150,23 @@ internal fun launchPocketHubGameFromHome(
     }
     val prefs = LauncherSettings.prefs.value
     val effectiveScreenKey = overrideScreenKey
-        ?: (if (prefs.isDualScreenActive()) prefs.gameHubGamePreferredScreens[game.id] else null)
+        ?: LauncherSettings.resolveGamePreferredScreen(
+            prefs = prefs,
+            gameId = game.id,
+            systemId = game.systemId,
+            isDualScreen = prefs.isDualScreenActive()
+        )
         ?: screenKey
     val targetDisplayId = resolveTargetDisplayIdForScreen(context, effectiveScreenKey)
     val preferredPkg = prefs.gameHubSystemEmulators[game.systemId]
     val raCore = prefs.gameHubRetroArchCores[game.systemId]
+    val launchEntry = LauncherSettings.resolveDefaultDisc(game, prefs.gameHubDefaultDiscs)
+        ?.let { d -> game.copy(romUri = d.romUri, fileName = d.fileName) }
+        ?: game
     scope.launch {
         val result = EmulatorCatalog.launchGame(
             context = context,
-            game = game,
+            game = launchEntry,
             preferredSystemEmulatorPkg = preferredPkg,
             retroArchCoreFileName = raCore,
             targetDisplayId = targetDisplayId

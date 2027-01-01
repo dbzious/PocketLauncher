@@ -1209,6 +1209,21 @@ fun LauncherScreen(
                     showSettings = false
                     openDrawerSettingsFromDrawer = false
                     openGameHubSettingsFromHub = false
+                },
+                onOpenPocketHubSettings = {
+                    showSettings = false
+                    openDrawerSettingsFromDrawer = false
+                    openGameHubSettingsFromHub = false
+                    val targetScreen = if (prefs.isPocketHubDualScreen()) {
+                        prefs.gameHubPreferredHostScreen
+                    } else {
+                        homeScreenKey
+                    }
+                    com.pocketlauncher.data.games.GameLibraryRepository.requestOpenOverlay(
+                        targetScreen,
+                        com.pocketlauncher.data.games.GameLibraryRepository.HubQuickOverlay.SETTINGS
+                    )
+                    openPocketHubPage()
                 }
             )
         }

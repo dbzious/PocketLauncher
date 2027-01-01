@@ -51,7 +51,7 @@ object GameLibraryRepository {
     private val _smartCollections = MutableStateFlow<List<SmartGameCollection>>(emptyList())
     val smartCollections: StateFlow<List<SmartGameCollection>> = _smartCollections.asStateFlow()
 
-    enum class HubQuickOverlay { ACTIVITY_LOG, SURPRISE_ME, UNIVERSAL_SEARCH }
+    enum class HubQuickOverlay { ACTIVITY_LOG, SURPRISE_ME, UNIVERSAL_SEARCH, SETTINGS }
 
     data class HubOverlayRequest(
         val screenKey: String,
@@ -485,7 +485,7 @@ object GameLibraryRepository {
                 it.fileName.endsWith(".m3u", ignoreCase = true) && !it.isMultiDisc && !it.romUri.isNullOrBlank()
             }
             if (candidates.isEmpty()) return@launch
-            val childrenCache = mutableMapOf<String, List<SafDoc>>()
+            val childrenCache = mutableMapOf<String, List<SafChild>>()
             val resolvedById = mutableMapOf<String, List<GameDisc>>()
             for (entry in candidates) {
                 val romUri = runCatching { Uri.parse(entry.romUri) }.getOrNull() ?: continue
@@ -655,6 +655,137 @@ object GameLibraryRepository {
         ioScope.launch { rescan(appCtx) }
     }
 
+    /**
+     * Rescans only a single [GameSystem] (ROMs + media + metadata, or Android games) on the
+     * repository's IO scope without touching any other system in the library.
+     */
+    fun launchRescanSystem(
+        context: Context,
+        system: GameSystem,
+        onComplete: ((scannedCount: Int) -> Unit)? = null
+    ) {
+        val appCtx = context.applicationContext
+        ioScope.launch {
+            val count = rescanSystem(appCtx, system)
+            if (onComplete != null) {
+                withContext(Dispatchers.Main) { onComplete(count) }
+            }
+        }
+    }
+
+    suspend fun rescanSystem(context: Context, system: GameSystem): Int {
+        val appCtx = context.applicationContext
+        if (!scanningFlag.compareAndSet(false, true)) {
+            return -1
+        }
+        return try {
+            val currentGames = _state.value.games
+            val existingById = currentGames.associateBy { it.id }
+            _state.update {
+                it.copy(
+                    isScanning = true,
+                    scanCurrentSystem = system.displayName,
+                    scannedSystems = emptyList(),
+                    scannedGamesCount = 0,
+                    totalSystemFolders = 1
+                )
+            }
+            val mergedForSystem = withContext(Dispatchers.IO) {
+                val prefs = LauncherSettings.prefs.value
+                val rawEntries = if (system == GameSystem.ANDROID) {
+                    scanAndroidGames(appCtx)
+                } else {
+                    val romsUri = prefs.gameHubRomsTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    val mediaUri = prefs.gameHubMediaTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    val customDataUri = prefs.gameHubDataTreeUri
+                    if (romsUri != null) {
+                        scanRomsTree(
+                            context = appCtx,
+                            romsTreeUri = romsUri,
+                            mediaTreeUri = mediaUri,
+                            customDataTreeUri = customDataUri,
+                            customMappings = prefs.gameHubCustomFolders,
+                            onlySystemId = system.id
+                        )
+                    } else {
+                        emptyList()
+                    }
+                }
+                mergeScannedEntries(rawEntries, existingById, prefs.gameHubPreferMetadataTitles)
+            }
+            val updatedLibrary = (currentGames.filterNot { it.systemId == system.id } + mergedForSystem)
+                .sortedBy { it.cleanTitle.lowercase(Locale.ROOT) }
+            val now = System.currentTimeMillis()
+            _state.update { prev ->
+                GameLibraryState(
+                    games = updatedLibrary,
+                    isScanning = false,
+                    lastScanMs = now,
+                    scanCurrentSystem = null,
+                    scannedSystems = listOf(system.displayName to mergedForSystem.size),
+                    scannedGamesCount = mergedForSystem.size,
+                    totalSystemFolders = 1
+                )
+            }
+            _selectedGame.value?.let { currentSel ->
+                _selectedGame.value = updatedLibrary.firstOrNull { it.id == currentSel.id }
+            }
+            ActivityLogRepository.loadIfNeeded(appCtx)
+            ActivityLogRepository.recordDiscoveredGames(appCtx, mergedForSystem.map { it.id }, now)
+            scheduleSaveCache(appCtx)
+            mergedForSystem.size
+        } finally {
+            scanningFlag.set(false)
+            _state.update { if (it.isScanning) it.copy(isScanning = false, scanCurrentSystem = null) else it }
+            if (pendingRescan.compareAndSet(true, false)) {
+                ioScope.launch { rescan(appCtx) }
+            }
+        }
+    }
+
+    private fun mergeScannedEntries(
+        entries: List<GameEntry>,
+        existingById: Map<String, GameEntry>,
+        preferMetadata: Boolean
+    ): List<GameEntry> = entries
+        .map { entry ->
+            val prev = existingById[entry.id]
+            if (prev != null) {
+                val mergedUseFile = entry.useFileNameAsTitle ?: prev.useFileNameAsTitle
+                val mergedScraped = entry.scrapedTitle ?: prev.scrapedTitle
+                val resolvedClean = GameLibraryUtils.resolveEffectiveTitle(
+                    systemId = entry.systemId,
+                    rawTitle = entry.title,
+                    fileName = entry.fileName,
+                    scrapedTitle = mergedScraped,
+                    useFileNameOverride = mergedUseFile,
+                    preferMetadataByDefault = preferMetadata
+                )
+                entry.copy(
+                    cleanTitle = resolvedClean,
+                    scrapedTitle = mergedScraped,
+                    useFileNameAsTitle = mergedUseFile,
+                    manualBeaten = entry.manualBeaten ?: prev.manualBeaten,
+                    isFavorite = prev.isFavorite || entry.isFavorite,
+                    lastPlayedMs = maxOf(prev.lastPlayedMs, entry.lastPlayedMs),
+                    playTimeSeconds = maxOf(prev.playTimeSeconds, entry.playTimeSeconds),
+                    playCount = maxOf(prev.playCount, entry.playCount),
+                    romHash = prev.romHash ?: entry.romHash,
+                    raGameId = prev.raGameId ?: entry.raGameId,
+                    customEmulatorPackage = prev.customEmulatorPackage,
+                    customRetroArchCore = prev.customRetroArchCore,
+                    description = entry.description ?: prev.description,
+                    developer = entry.developer ?: prev.developer,
+                    publisher = entry.publisher ?: prev.publisher,
+                    genre = entry.genre ?: prev.genre,
+                    releaseYear = entry.releaseYear ?: prev.releaseYear,
+                    players = entry.players ?: prev.players,
+                    rating = entry.rating ?: prev.rating
+                )
+            } else entry
+        }
+        .sortedBy { it.cleanTitle.lowercase(Locale.ROOT) }
+
     suspend fun rescan(context: Context) {
         val appCtx = context.applicationContext
         if (!scanningFlag.compareAndSet(false, true)) {
@@ -694,44 +825,7 @@ object GameLibraryRepository {
                 }
             }
             val preferMetadata = prefs.gameHubPreferMetadataTitles
-            (romGames + androidGames)
-                .map { entry ->
-                    val prev = existingById[entry.id]
-                    if (prev != null) {
-                        val mergedUseFile = entry.useFileNameAsTitle ?: prev.useFileNameAsTitle
-                        val mergedScraped = entry.scrapedTitle ?: prev.scrapedTitle
-                        val resolvedClean = GameLibraryUtils.resolveEffectiveTitle(
-                            systemId = entry.systemId,
-                            rawTitle = entry.title,
-                            fileName = entry.fileName,
-                            scrapedTitle = mergedScraped,
-                            useFileNameOverride = mergedUseFile,
-                            preferMetadataByDefault = preferMetadata
-                        )
-                        entry.copy(
-                            cleanTitle = resolvedClean,
-                            scrapedTitle = mergedScraped,
-                            useFileNameAsTitle = mergedUseFile,
-                            manualBeaten = entry.manualBeaten ?: prev.manualBeaten,
-                            isFavorite = prev.isFavorite || entry.isFavorite,
-                            lastPlayedMs = maxOf(prev.lastPlayedMs, entry.lastPlayedMs),
-                            playTimeSeconds = maxOf(prev.playTimeSeconds, entry.playTimeSeconds),
-                            playCount = maxOf(prev.playCount, entry.playCount),
-                            romHash = prev.romHash ?: entry.romHash,
-                            raGameId = prev.raGameId ?: entry.raGameId,
-                            customEmulatorPackage = prev.customEmulatorPackage,
-                            customRetroArchCore = prev.customRetroArchCore,
-                            description = entry.description ?: prev.description,
-                            developer = entry.developer ?: prev.developer,
-                            publisher = entry.publisher ?: prev.publisher,
-                            genre = entry.genre ?: prev.genre,
-                            releaseYear = entry.releaseYear ?: prev.releaseYear,
-                            players = entry.players ?: prev.players,
-                            rating = entry.rating ?: prev.rating
-                        )
-                    } else entry
-                }
-                .sortedBy { it.cleanTitle.lowercase(Locale.ROOT) }
+            mergeScannedEntries(romGames + androidGames, existingById, preferMetadata)
         }
         val now = System.currentTimeMillis()
         _state.update { prev ->
@@ -1320,58 +1414,24 @@ object GameLibraryRepository {
         }
     }
 
-    private data class SafDoc(
-        val docId: String,
-        val name: String,
-        val isDirectory: Boolean,
-        val uri: Uri
-    )
-
-    private fun queryChildren(context: Context, treeUri: Uri, parentDocId: String): List<SafDoc> {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
-        )
-        val result = mutableListOf<SafDoc>()
-        runCatching {
-            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                if (idIdx < 0 || nameIdx < 0) return@use
-                while (cursor.moveToNext()) {
-                    val docId = cursor.getString(idIdx) ?: continue
-                    val name = cursor.getString(nameIdx) ?: continue
-                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) ?: "" else ""
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                    result.add(
-                        SafDoc(
-                            docId = docId,
-                            name = name,
-                            isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR,
-                            uri = docUri
-                        )
-                    )
-                }
-            }
-        }
-        return result
-    }
+    private fun queryChildren(context: Context, treeUri: Uri, parentDocId: String): List<SafChild> =
+        SafUtils.queryChildren(context, treeUri, parentDocId, includeSize = false)
 
     private fun scanRomsTree(
         context: Context,
         romsTreeUri: Uri,
         mediaTreeUri: Uri?,
         customDataTreeUri: String?,
-        customMappings: Map<String, String>
+        customMappings: Map<String, String>,
+        onlySystemId: String? = null
     ): List<GameEntry> {
         val rootDocId = DocumentsContract.getTreeDocumentId(romsTreeUri)
         val topDirs = queryChildren(context, romsTreeUri, rootDocId).filter { it.isDirectory }
         val matchedDirs = topDirs.mapNotNull { dir ->
             if (GameLibraryUtils.isHiddenOrBiosPath(dir.name)) null
-            else GameLibraryUtils.resolveSystemForFolder(dir.name, customMappings)?.let { dir to it }
+            else GameLibraryUtils.resolveSystemForFolder(dir.name, customMappings)
+                ?.takeIf { onlySystemId == null || it.id == onlySystemId }
+                ?.let { dir to it }
         }
         _state.value = _state.value.copy(totalSystemFolders = matchedDirs.size)
 
@@ -1448,9 +1508,9 @@ object GameLibraryRepository {
         context: Context,
         romsTreeUri: Uri,
         parentDirDocId: String,
-        parentChildren: List<SafDoc>,
+        parentChildren: List<SafChild>,
         m3uText: String,
-        childrenCache: MutableMap<String, List<SafDoc>>
+        childrenCache: MutableMap<String, List<SafChild>>
     ): List<GameDisc> {
         val relPaths = GameLibraryUtils.parseM3uReferencedPaths(m3uText)
         if (relPaths.isEmpty()) return emptyList()
@@ -1461,7 +1521,7 @@ object GameLibraryRepository {
             if (segments.isEmpty()) return@forEachIndexed
             var curDocId = parentDirDocId
             var curChildren = childrenCache.getOrPut(curDocId) { queryChildren(context, romsTreeUri, curDocId) }
-            var targetDoc: SafDoc? = null
+            var targetDoc: SafChild? = null
             for (i in segments.indices) {
                 val seg = segments[i]
                 if (i == segments.lastIndex) {
@@ -1500,7 +1560,7 @@ object GameLibraryRepository {
         val files = children.filter { !it.isDirectory && !GameLibraryUtils.isHiddenOrBiosPath(it.name) }
         val m3uRefs = inheritedM3uRefs.toMutableSet()
         val m3uDiscMap = mutableMapOf<String, List<GameDisc>>()
-        val m3uChildrenCache = mutableMapOf<String, List<SafDoc>>()
+        val m3uChildrenCache = mutableMapOf<String, List<SafChild>>()
         val cueRefs = mutableSetOf<String>()
         for (file in files) {
             when (GameLibraryUtils.fileExtension(file.name)) {
@@ -1612,7 +1672,7 @@ object GameLibraryRepository {
     private fun readEsDeGamelistXml(
         context: Context,
         mediaTreeUri: Uri,
-        sysDirs: List<SafDoc>,
+        sysDirs: List<SafChild>,
         system: GameSystem,
         romFolderName: String
     ): Map<String, LocalGameMetadata> {
@@ -1679,7 +1739,7 @@ object GameLibraryRepository {
     private fun buildEsDeSystemMediaIndex(
         context: Context,
         mediaTreeUri: Uri,
-        systemDirs: List<SafDoc>,
+        systemDirs: List<SafChild>,
         system: GameSystem,
         romFolderName: String
     ): SystemMediaIndex {

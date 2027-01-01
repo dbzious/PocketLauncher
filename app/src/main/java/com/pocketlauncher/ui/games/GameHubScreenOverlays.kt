@@ -176,6 +176,7 @@ internal fun GameHubModalDialogsHost(
     onApplyFilter: (GameHubFilterState) -> Unit,
     onDismissFilter: () -> Unit,
     onLaunchGame: (GameEntry, Boolean) -> Unit,
+    onChooseDisc: (GameEntry) -> Unit = {},
     onLaunchDiscDirect: (GameEntry, Boolean) -> Unit,
     onDismissOptions: () -> Unit,
     onDismissDiscPicker: () -> Unit,
@@ -220,6 +221,12 @@ internal fun GameHubModalDialogsHost(
             targetScreenKey = screenKey,
             onPlay = { onLaunchGame(optionsGame, false) },
             onPlayOpposite = { onLaunchGame(optionsGame, true) },
+            onChooseDisc = if (optionsGame.isMultiDisc) {
+                {
+                    onDismissOptions()
+                    onChooseDisc(optionsGame)
+                }
+            } else null,
             onDismiss = onDismissOptions
         )
     }
@@ -228,8 +235,14 @@ internal fun GameHubModalDialogsHost(
         GameDiscPickerDialog(
             game = multiGame,
             lastPlayedDiscUri = remember(multiGame.id) { GameLibraryRepository.getLastDiscUri(context, multiGame.id) },
-            onSelectDisc = { disc ->
+            defaultDiscFileName = prefs.gameHubDefaultDiscs[multiGame.id],
+            onSelectDisc = { disc, rememberAsDefault ->
                 onDismissDiscPicker()
+                LauncherSettings.setGameHubDefaultDisc(
+                    context = context,
+                    gameId = multiGame.id,
+                    discFileName = if (rememberAsDefault) disc.fileName else null
+                )
                 GameLibraryRepository.setLastDiscUri(context, multiGame.id, disc.romUri)
                 onLaunchDiscDirect(multiGame.copy(romUri = disc.romUri, fileName = disc.fileName), onOpp)
             },

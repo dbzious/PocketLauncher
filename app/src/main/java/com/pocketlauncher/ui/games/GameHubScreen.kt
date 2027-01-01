@@ -189,6 +189,11 @@ fun GameHubScreen(
             GameLibraryRepository.HubQuickOverlay.UNIVERSAL_SEARCH -> {
                 GameLibraryRepository.setSearchOverlayOpen(true, targetScreenKey = screenKey)
             }
+            GameLibraryRepository.HubQuickOverlay.SETTINGS -> {
+                showActivityLog = false
+                showSurpriseMe = false
+                showHubSettings = true
+            }
         }
         GameLibraryRepository.consumeOverlayRequest(req.seq)
     }
@@ -301,7 +306,9 @@ fun GameHubScreen(
             recentGameIds = recentGameIds,
             completedGameIds = completedGameIds
         )
-        if (activeCollection is GameHubCollection.Recents) {
+        val preserveCustomOrder = activeCollection is GameHubCollection.Recents ||
+            (activeCollection as? GameHubCollection.Smart)?.smartCollection?.rule?.sortByRaCompletion == true
+        if (preserveCustomOrder) {
             matched
         } else {
             GameLibraryUtils.sortGamesAlphabetically(matched, favoritesFirst = prefs.gameHubFavoritesFirst)
@@ -381,17 +388,22 @@ fun GameHubScreen(
             if (onOpposite) {
                 lastOppositeLaunchMsHolder[0] = nowMs
             }
-            // On dual-screen handhelds, games ALWAYS default to the top (primary) display,
-            // even if PocketHub itself is configured to show only on the bottom screen.
-            val defaultDisplayForMode = if (hardwareDual) {
-                primaryDisplayId
-            } else if (screenKey == "secondary" && secondaryDisplayId != null) {
-                secondaryDisplayId
-            } else {
-                primaryDisplayId
+            val preferredScreen = LauncherSettings.resolveGamePreferredScreen(
+                prefs = prefs,
+                gameId = game.id,
+                systemId = game.systemId,
+                isDualScreen = hardwareDual
+            )
+            // On dual-screen handhelds, games default to the top (primary) display unless overridden
+            // per-game or per-system; holding A (onOpposite) always launches on the opposite screen.
+            val defaultDisplayForMode = when {
+                hardwareDual && secondaryDisplayId != null && preferredScreen == "secondary" -> secondaryDisplayId
+                hardwareDual -> primaryDisplayId
+                screenKey == "secondary" && secondaryDisplayId != null -> secondaryDisplayId
+                else -> primaryDisplayId
             }
             val targetDisplayId = if (hardwareDual && secondaryDisplayId != null && onOpposite) {
-                secondaryDisplayId
+                if (defaultDisplayForMode == primaryDisplayId) secondaryDisplayId else primaryDisplayId
             } else {
                 defaultDisplayForMode
             }
@@ -428,8 +440,17 @@ fun GameHubScreen(
         }
     }
     val launchGame: (GameEntry, Boolean) -> Unit = { game, onOpposite ->
-        if (game.isMultiDisc) discPickerTarget = game to onOpposite
-        else launchEntryDirect(game, onOpposite)
+        if (game.isMultiDisc) {
+            val savedDefault = LauncherSettings.resolveDefaultDisc(game, prefs.gameHubDefaultDiscs)
+            if (savedDefault != null) {
+                GameLibraryRepository.setLastDiscUri(context, game.id, savedDefault.romUri)
+                launchEntryDirect(game.copy(romUri = savedDefault.romUri, fileName = savedDefault.fileName), onOpposite)
+            } else {
+                discPickerTarget = game to onOpposite
+            }
+        } else {
+            launchEntryDirect(game, onOpposite)
+        }
     }
 
     val modalGamepadStack = remember { HubModalGamepadStack() }
@@ -1841,6 +1862,7 @@ fun GameHubScreen(
         },
         onDismissFilter = { showFilterDialog = false },
         onLaunchGame = { g, opp -> launchGame(g, opp) },
+        onChooseDisc = { g -> discPickerTarget = g to false },
         onLaunchDiscDirect = { g, opp -> launchEntryDirect(g, opp) },
         onDismissOptions = { optionsGameId = null },
         onDismissDiscPicker = { discPickerTarget = null },
