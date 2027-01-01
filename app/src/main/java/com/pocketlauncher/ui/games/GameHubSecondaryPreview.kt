@@ -809,12 +809,7 @@ internal fun GameHubSecondaryPreview(
                                         )
                                     }
                                     if (target.isMultiDisc) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .height(14.dp)
-                                                .background(Color.White.copy(alpha = 0.20f))
-                                        )
+                                        GameHeroPillDivider()
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -835,45 +830,12 @@ internal fun GameHubSecondaryPreview(
                                         }
                                     }
                                     if (target.androidComponentName == null && installedEmulators.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .height(14.dp)
-                                                .background(Color.White.copy(alpha = 0.20f))
+                                        GameHeroPillDivider()
+                                        GameHeroEmulatorBadge(
+                                            emulatorIcon = currentEmulatorIcon,
+                                            label = currentEmulatorLabel,
+                                            onClick = { showEmulatorPicker = true }
                                         )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable { showEmulatorPicker = true }
-                                        ) {
-                                            if (currentEmulatorIcon != null) {
-                                                androidx.compose.foundation.Image(
-                                                    bitmap = currentEmulatorIcon,
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(15.dp)
-                                                        .clip(CircleShape)
-                                                )
-                                            } else {
-                                                Icon(
-                                                    Icons.Rounded.Tune,
-                                                    contentDescription = null,
-                                                    tint = Color.White.copy(alpha = 0.82f),
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = currentEmulatorLabel,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = Color.White.copy(alpha = 0.90f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
                                     }
                                 }
                             }

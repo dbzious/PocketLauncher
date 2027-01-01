@@ -184,50 +184,11 @@ internal fun GameHubWelcomeTour(
         onFinish()
     }
 
-    val romsPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-            LauncherSettings.setGameHubRomsTreeUri(context, uri.toString())
-        }
-    }
-
-    val dataPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-            LauncherSettings.setGameHubDataTreeUri(context, uri.toString())
-        }
-    }
-
-    val esDePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            }
-            LauncherSettings.setGameHubMediaTreeUri(context, uri.toString())
-            if (!prefs.gameHubRomsTreeUri.isNullOrBlank()) {
-                GameLibraryRepository.launchRescan(context)
-            }
-        }
-    }
+    val folderPickers = rememberPocketHubFolderPickers(
+        context = context,
+        prefs = prefs,
+        triggerRescan = false
+    )
 
     val openRaControlPanel: () -> Unit = {
         GameLibraryRepository.markAwaitingExternalReturn()
@@ -257,15 +218,15 @@ internal fun GameHubWelcomeTour(
                     android.view.KeyEvent.KEYCODE_BUTTON_B -> goBack()
                     android.view.KeyEvent.KEYCODE_BUTTON_X -> skipAndFinish()
                     android.view.KeyEvent.KEYCODE_BUTTON_Y -> when (page) {
-                        1 -> romsPicker.launch(null)
-                        2 -> dataPicker.launch(null)
+                        1 -> folderPickers.launchRoms()
+                        2 -> folderPickers.launchData()
                         3 -> openRaControlPanel()
                         4 -> if (!libraryState.isScanning) {
                             scope.launch { GameLibraryRepository.rescan(context) }
                         }
                     }
                     android.view.KeyEvent.KEYCODE_BUTTON_R1 -> when (page) {
-                        2 -> esDePicker.launch(null)
+                        2 -> folderPickers.launchMedia()
                         3 -> pasteRaKey()
                     }
                 }
@@ -374,7 +335,7 @@ internal fun GameHubWelcomeTour(
                                 ?: stringResource(R.string.settings_game_hub_roms_folder_sub),
                             actionLabel = stringResource(R.string.settings_game_hub_choose),
                             actionKeyBadge = if (!isPhone) stringResource(R.string.gamepad_btn_y) else null,
-                            onAction = { romsPicker.launch(null) }
+                            onAction = { folderPickers.launchRoms() }
                         )
                     }
                     2 -> {
@@ -396,7 +357,7 @@ internal fun GameHubWelcomeTour(
                             secondaryActionLabel = if (hasRestore) {
                                 stringResource(R.string.settings_game_hub_restore_default)
                             } else null,
-                            onAction = { dataPicker.launch(null) },
+                            onAction = { folderPickers.launchData() },
                             onSecondaryAction = { LauncherSettings.setGameHubDataTreeUri(context, null) }
                         )
                         TourFolderCard(
@@ -405,7 +366,7 @@ internal fun GameHubWelcomeTour(
                                 ?: stringResource(R.string.settings_game_hub_media_folder_sub),
                             actionLabel = stringResource(R.string.settings_game_hub_choose),
                             actionKeyBadge = if (!isPhone) stringResource(R.string.gamepad_btn_r1) else null,
-                            onAction = { esDePicker.launch(null) }
+                            onAction = { folderPickers.launchMedia() }
                         )
                     }
                     3 -> {

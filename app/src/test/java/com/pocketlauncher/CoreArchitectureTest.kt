@@ -208,4 +208,25 @@ class CoreArchitectureTest {
             )
         )
     }
+
+    @Test
+    fun safUtils_matchesChild_isCaseInsensitiveAndRespectsDirFilter() {
+        assertTrue(com.pocketlauncher.data.games.SafUtils.matchesChild("Covers", isDirectory = true, targetName = "covers", directoryOnly = true))
+        assertTrue(com.pocketlauncher.data.games.SafUtils.matchesChild("covers.png", isDirectory = false, targetName = "COVERS.PNG", directoryOnly = false))
+        assertFalse(com.pocketlauncher.data.games.SafUtils.matchesChild("Covers", isDirectory = true, targetName = "covers", directoryOnly = false))
+        assertFalse(com.pocketlauncher.data.games.SafUtils.matchesChild("covers.png", isDirectory = false, targetName = "covers.png", directoryOnly = true))
+    }
+
+    @Test
+    fun unifiedDiscParser_extractDiscInfoAndDescriptorStayConsistent() {
+        val info = com.pocketlauncher.data.games.GameLibraryUtils.extractDiscInfo("Metal Gear Solid (USA) (Disc 2).chd")
+        val desc = com.pocketlauncher.data.games.GameLibraryUtils.extractDiscDescriptor("Metal Gear Solid (USA) (Disc 2).chd")
+        assertTrue(info != null && desc != null)
+        assertEquals(2, info!!.discSortKey)
+        assertEquals(2, desc!!.discOrder)
+        assertEquals(info.groupBase.lowercase(), desc.groupKey)
+
+        val sideB = com.pocketlauncher.data.games.GameLibraryUtils.extractDiscDescriptor("Zelda (Side B).fds")
+        assertEquals(2, sideB?.discOrder)
+    }
 }

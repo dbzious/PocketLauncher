@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
@@ -30,15 +32,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -236,3 +245,146 @@ fun CompactDialogButton(
         content = content
     )
 }
+
+/**
+ * Reusable confirmation dialog with built-in controller navigation (`DPAD_LEFT`/`DPAD_RIGHT`,
+ * `A` confirm, `B` dismiss) for non-inline modal dialogs, eliminating repeated key-handling
+ * boilerplate across settings and maintenance screens.
+ */
+@Composable
+fun CompactConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    cancelLabel: String,
+    destructive: Boolean = false,
+    confirmEnabled: Boolean = true,
+    inlineOverlay: Boolean = false,
+    maxWidth: Dp = 380.dp,
+    headerIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val dialogFocus = remember { FocusRequester() }
+    var confirmFocused by remember { mutableStateOf(false) }
+
+    if (!inlineOverlay) {
+        LaunchedEffect(Unit) {
+            runCatching { dialogFocus.requestFocus() }
+        }
+    }
+
+    CompactDialog(
+        onDismissRequest = { if (confirmEnabled) onDismiss() },
+        inlineOverlay = inlineOverlay,
+        maxWidth = maxWidth,
+        modifier = if (!inlineOverlay) {
+            Modifier
+                .focusRequester(dialogFocus)
+                .onPreviewKeyEventCompat(
+                    onLeftRight = { confirmFocused = !confirmFocused },
+                    onConfirm = {
+                        if (confirmEnabled) {
+                            if (confirmFocused) onConfirm() else onDismiss()
+                        }
+                    },
+                    onBack = { if (confirmEnabled) onDismiss() }
+                )
+        } else Modifier,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (headerIcon != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (destructive) colors.errorContainer else colors.primaryContainer,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.Icon(
+                                imageVector = headerIcon,
+                                contentDescription = null,
+                                tint = if (destructive) colors.onErrorContainer else colors.onPrimaryContainer,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                }
+                androidx.compose.material3.Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                )
+            }
+        },
+        content = {
+            androidx.compose.material3.Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
+        },
+        footer = {
+            androidx.compose.material3.OutlinedButton(
+                onClick = { if (confirmEnabled) onDismiss() },
+                shape = CircleShape,
+                border = if (!confirmFocused) {
+                    BorderStroke(2.dp, colors.primary)
+                } else {
+                    BorderStroke(1.dp, colors.outlineVariant)
+                }
+            ) {
+                androidx.compose.material3.Text(cancelLabel)
+            }
+            androidx.compose.material3.Button(
+                onClick = { if (confirmEnabled) onConfirm() },
+                enabled = confirmEnabled,
+                shape = CircleShape,
+                colors = if (destructive) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = colors.error,
+                        contentColor = colors.onError
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
+                border = if (confirmFocused) BorderStroke(2.dp, colors.onSurface) else null
+            ) {
+                androidx.compose.material3.Text(confirmLabel, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+private fun Modifier.onPreviewKeyEventCompat(
+    onLeftRight: () -> Unit,
+    onConfirm: () -> Unit,
+    onBack: () -> Unit
+): Modifier = this
+    .onPreviewKeyEvent { keyEvent ->
+        val native = keyEvent.nativeKeyEvent
+        if (native.action != android.view.KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+        when (native.keyCode) {
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                onLeftRight()
+                true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_A,
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+            android.view.KeyEvent.KEYCODE_ENTER -> {
+                onConfirm()
+                true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_B,
+            android.view.KeyEvent.KEYCODE_BACK -> {
+                onBack()
+                true
+            }
+            else -> false
+        }
+    }
+    .focusable()

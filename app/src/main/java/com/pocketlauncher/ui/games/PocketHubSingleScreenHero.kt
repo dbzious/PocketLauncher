@@ -805,34 +805,11 @@ internal fun PocketHubSingleScreenGameHero(
                         scaleY = s
                     }
             ) {
-                if (prefs.gameHubShowMarquee && !marqueeUri.isNullOrBlank()) {
-                    RemoteOrLocalImage(
-                        uriString = marqueeUri,
-                        contentDescription = game.cleanTitle,
-                        maxDimension = 720,
-                        contentScale = ContentScale.Fit,
-                        showPlaceholder = false,
-                        modifier = Modifier
-                            .fillMaxWidth(0.72f)
-                            .height(65.dp)
-                    )
-                } else {
-                    Text(
-                        text = game.cleanTitle,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            shadow = Shadow(
-                                color = Color.Black.copy(alpha = 0.78f),
-                                offset = Offset(0f, 2f),
-                                blurRadius = 8f
-                            )
-                        ),
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                GameHeroTitleOrMarquee(
+                    title = game.cleanTitle,
+                    marqueeUri = marqueeUri,
+                    showMarquee = prefs.gameHubShowMarquee
+                )
             }
 
             // Centered key metadata strip along bottom (Year · Genre · ★ /5 · Playtime · RA · Emulator)

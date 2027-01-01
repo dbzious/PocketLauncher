@@ -79,29 +79,15 @@ import com.pocketlauncher.widget.WidgetHostManager
 import com.pocketlauncher.widget.WidgetOption
 import kotlinx.coroutines.launch
 
-open class MainActivity : ComponentActivity() {
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(LauncherSettings.localizedContext(newBase))
-    }
-
-    private lateinit var dualDisplayManager: DualDisplayManager
-    private lateinit var widgetHostManager: WidgetHostManager
+open class MainActivity : BaseLauncherActivity() {
 
     private val widgetBindDelegate = com.pocketlauncher.widget.WidgetBindDelegate(
         activity = this,
         widgetHostManagerProvider = { widgetHostManager },
         requestConfigureCode = REQUEST_CONFIGURE_WIDGET
     )
-    private var homePressTick by mutableIntStateOf(0)
-    private var homePressFromBackground by mutableStateOf(false)
-    private var isActivityStarted = false
-    private var returningFromStop = false
     private var tourRequested by mutableStateOf(false)
     private var showPocketHubUpdatePopup by mutableStateOf(false)
-    private var externalOpenPanel by mutableStateOf<String?>(null)
-    private val gamepadDispatcher = GamepadDispatcher()
-    private val gamepadInputHandler = GamepadInputHandler()
     private var isPackageReceiverRegistered = false
 
     private val packageReceiver = object : BroadcastReceiver() {
@@ -162,7 +148,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun ensureSecondaryWhenDefault() {
-        if (!::dualDisplayManager.isInitialized || !com.pocketlauncher.display.DefaultHome.canShowSecondary(this) ||
+        if (!isDualDisplayInitialized() || !com.pocketlauncher.display.DefaultHome.canShowSecondary(this) ||
             !LauncherSettings.prefs.value.isDualScreenActive() || SecondaryActivity.isRunning()) return
         dualDisplayManager.refresh()
         val restorePrimaryFocus = hasWindowFocus() || tourRequested
@@ -193,14 +179,8 @@ open class MainActivity : ComponentActivity() {
             startActivity(homeIntent)
             return
         }
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        )
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.isStatusBarContrastEnforced = false
-        window.isNavigationBarContrastEnforced = false
-        excludeTaskFromRecents()
+        setupEdgeToEdgeWindow()
+        excludeTaskFromRecents(isDefaultHomeLauncher())
 
         dualDisplayManager = DualDisplayManager(applicationContext)
         widgetHostManager = WidgetHostManager.getOrCreate(applicationContext, WIDGET_HOST_ID).also {
@@ -344,14 +324,7 @@ open class MainActivity : ComponentActivity() {
                 )
 
                 LaunchedEffect(activeScreenSettings.immersiveMode, tourRequested) {
-                    val controller = WindowCompat.getInsetsController(window, window.decorView)
-                    controller.systemBarsBehavior =
-                        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    if (activeScreenSettings.immersiveMode && !tourRequested) {
-                        controller.hide(WindowInsetsCompat.Type.systemBars())
-                    } else {
-                        controller.show(WindowInsetsCompat.Type.systemBars())
-                    }
+                    applyImmersiveSystemBars(activeScreenSettings.immersiveMode && !tourRequested)
                 }
 
                 val inlineModalScrimCount = remember { mutableIntStateOf(0) }
@@ -704,26 +677,7 @@ open class MainActivity : ComponentActivity() {
                                 isSec,
                                 transform
                             )
-                            val after = LauncherSettings.prefs.value
-                            if (before.primary.gridColumns != after.primary.gridColumns ||
-                                before.primary.gridRows != after.primary.gridRows
-                            ) {
-                                HomeGridRepository.reflowForGridConfig(
-                                    context = applicationContext,
-                                    screenKey = SCREEN_KEY,
-                                    newConfig = GridConfig(after.primary.gridColumns, after.primary.gridRows)
-                                ) { widgetId -> widgetHostManager.deleteWidgetId(widgetId) }
-                            }
-                            if (before.secondary.gridColumns != after.secondary.gridColumns ||
-                                before.secondary.gridRows != after.secondary.gridRows
-                            ) {
-                                val secondaryWidgetHost = WidgetHostManager.getOrCreate(applicationContext, 1025)
-                                HomeGridRepository.reflowForGridConfig(
-                                    context = applicationContext,
-                                    screenKey = "secondary",
-                                    newConfig = GridConfig(after.secondary.gridColumns, after.secondary.gridRows)
-                                ) { widgetId -> secondaryWidgetHost.deleteWidgetId(widgetId) }
-                            }
+                            reflowSyncedGridsOnSettingsUpdate(before, LauncherSettings.prefs.value)
                         },
                         onHapticToggle = { enabled ->
                             LauncherSettings.setHapticEnabled(applicationContext, enabled)
@@ -937,81 +891,14 @@ open class MainActivity : ComponentActivity() {
         widgetBindDelegate.handleConfigureResult(requestCode, resultCode, data)
     }
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (tourRequested && com.pocketlauncher.ui.onboarding.TourDisplayState.onControllerKey?.invoke(event) == true) return true
-        if (gamepadDispatcher.rawKeyHandler?.invoke(event) == true) {
-            if (event.action == android.view.KeyEvent.ACTION_UP) {
-                gamepadInputHandler.releaseIfStuck(event.keyCode)
-            }
-            gamepadDispatcher.usingGamepad = true
-            return true
-        }
-        val handled = gamepadInputHandler.handleKeyEvent(event) { action ->
-            gamepadDispatcher.usingGamepad = true
-            dispatchMappedGamepadAction(action)
-        }
-        if (handled) return true
-        if (LauncherSettings.prefs.value.gamepadNavigationEnabled &&
-            event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A
-        ) {
-            val mapped = android.view.KeyEvent(
-                event.downTime,
-                event.eventTime,
-                event.action,
-                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                event.repeatCount,
-                event.metaState,
-                event.deviceId,
-                event.scanCode
-            )
-            return super.dispatchKeyEvent(mapped)
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
-        val hintHandled = gamepadDispatcher.handleHintStick(ev)
-        val handled = gamepadInputHandler.handleGenericMotionEvent(
-            event = ev,
-            injectDpadKey = { keyCode ->
-                super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
-                super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
-            },
-            onAction = { action ->
-                gamepadDispatcher.usingGamepad = true
-                dispatchMappedGamepadAction(action)
-            }
-        )
-        if (handled || hintHandled) return true
-        return super.dispatchGenericMotionEvent(ev)
-    }
-
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && !gamepadDispatcher.hintBounds.contains(androidx.compose.ui.geometry.Offset(event.x, event.y))) gamepadDispatcher.usingGamepad = false
-        return super.dispatchTouchEvent(event)
-    }
-
-    private fun dispatchMappedGamepadAction(action: com.pocketlauncher.input.GamepadAction): Boolean {
-        if (gamepadDispatcher.handler?.invoke(action) == true) return true
-        if (action != com.pocketlauncher.input.GamepadAction.ACTIVATE_PRIMARY) return false
-        super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
-        super.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_CENTER))
-        return true
-    }
-
-    private fun excludeTaskFromRecents() {
-        runCatching {
-            val am = getSystemService(ActivityManager::class.java)
-            am?.appTasks?.firstOrNull { it.taskInfo.taskId == taskId }
-                ?.setExcludeFromRecents(isDefaultHomeLauncher())
-        }
-    }
+    override fun interceptKeyEvent(event: android.view.KeyEvent): Boolean =
+        tourRequested && com.pocketlauncher.ui.onboarding.TourDisplayState.onControllerKey?.invoke(event) == true
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         AppRepository.cancelPendingLaunchRetry(display?.displayId)
         setIntent(intent)
-        excludeTaskFromRecents()
+        excludeTaskFromRecents(isDefaultHomeLauncher())
         if (intent.getBooleanExtra("open_welcome_tour", false)) {
             getSharedPreferences("pocket_launcher_settings", MODE_PRIVATE).edit().remove("welcome_tour_page").apply()
             tourRequested = true
@@ -1071,8 +958,8 @@ open class MainActivity : ComponentActivity() {
         isPrimaryInForeground = true
         returningFromStop = false
         ensureSecondaryWhenDefault()
-        excludeTaskFromRecents()
-        if (::widgetHostManager.isInitialized) {
+        excludeTaskFromRecents(isDefaultHomeLauncher())
+        if (isWidgetHostInitialized()) {
             widgetHostManager.onActivityResumed()
         }
         com.pocketlauncher.data.games.GameLibraryRepository.onLauncherResumed(applicationContext)
@@ -1084,7 +971,6 @@ open class MainActivity : ComponentActivity() {
     override fun onPause() {
         isPrimaryInForeground = false
         super.onPause()
-        AppRepository.cancelPendingLaunchRetry(display?.displayId)
     }
 
     override fun onStop() {

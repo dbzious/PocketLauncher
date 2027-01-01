@@ -288,13 +288,32 @@ object GameHubStorage {
         return combined
     }
 
+    private fun resolveSafMediaRootDocIds(context: Context, treeUri: Uri): List<String> {
+        val cacheKey = treeUri.toString()
+        synchronized(safDirLock) {
+            safMediaRootDocIdsCache[cacheKey]?.let { return it }
+        }
+        val treeRootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootDirs = queryChildren(context, treeUri, treeRootId).filter { it.isDirectory }
+        // Read legacy `media/` first (only if it actually exists), then canonical `downloaded_media/`.
+        val resolved = buildList {
+            rootDirs.firstOrNull { it.name.equals(LEGACY_MEDIA_ROOT_FOLDER, ignoreCase = true) }
+                ?.let { add(it.docId) }
+            rootDirs.firstOrNull { it.name.equals(MEDIA_ROOT_FOLDER, ignoreCase = true) }
+                ?.let { add(it.docId) }
+        }
+        synchronized(safDirLock) {
+            safMediaRootDocIdsCache[cacheKey] = resolved
+        }
+        return resolved
+    }
+
     private fun scanSafSystemMedia(context: Context, treeUri: Uri, systemId: String): SystemMediaIndex {
         var combined = SystemMediaIndex()
-        val treeRootId = DocumentsContract.getTreeDocumentId(treeUri)
-        val roots = listOf(LEGACY_MEDIA_ROOT_FOLDER, MEDIA_ROOT_FOLDER)
+        val mediaRootDocIds = resolveSafMediaRootDocIds(context, treeUri)
+        if (mediaRootDocIds.isEmpty()) return combined
         val sysNames = systemReadFolderNames(systemId)
-        for (mediaRootName in roots) {
-            val mediaDocId = findChildDir(context, treeUri, treeRootId, mediaRootName) ?: continue
+        for (mediaDocId in mediaRootDocIds) {
             for (sysFolder in sysNames) {
                 val sysDocId = findChildDir(context, treeUri, mediaDocId, sysFolder) ?: continue
                 val mediaTypeDirs = queryChildren(context, treeUri, sysDocId).filter { it.isDirectory }
@@ -1263,59 +1282,11 @@ object GameHubStorage {
         context.contentResolver.openInputStream(fileDoc.uri)?.bufferedReader()?.use { it.readText() }
     }.getOrNull()
 
-    data class SafChild(
-        val docId: String,
-        val name: String,
-        val isDirectory: Boolean,
-        val uri: Uri,
-        val sizeBytes: Long = 0L
-    )
-
     private fun queryChildren(context: Context, treeUri: Uri, parentDocId: String): List<SafChild> =
-        queryChildrenStrict(context, treeUri, parentDocId).orEmpty()
+        SafUtils.queryChildren(context, treeUri, parentDocId, includeSize = true)
 
-    /**
-     * Queries direct children of [parentDocId]. Returns `null` (instead of an empty list) if the
-     * ContentResolver query failed or returned a null cursor, so callers never mistake a transient
-     * SAF error for a missing directory and create duplicate `"foo (1)"` folders.
-     */
-    private fun queryChildrenStrict(context: Context, treeUri: Uri, parentDocId: String): List<SafChild>? {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-            DocumentsContract.Document.COLUMN_SIZE
-        )
-        return runCatching {
-            val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
-                ?: return@runCatching null
-            cursor.use { c ->
-                val result = mutableListOf<SafChild>()
-                val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val sizeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                if (idIdx < 0 || nameIdx < 0) return@use null
-                while (c.moveToNext()) {
-                    val docId = c.getString(idIdx) ?: continue
-                    val name = c.getString(nameIdx) ?: continue
-                    val mime = if (mimeIdx >= 0) c.getString(mimeIdx) ?: "" else ""
-                    val size = if (sizeIdx >= 0 && !c.isNull(sizeIdx)) c.getLong(sizeIdx).coerceAtLeast(0L) else 0L
-                    result.add(
-                        SafChild(
-                            docId = docId,
-                            name = name,
-                            isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR,
-                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
-                            sizeBytes = size
-                        )
-                    )
-                }
-                result
-            }
-        }.getOrNull()
-    }
+    private fun queryChildrenStrict(context: Context, treeUri: Uri, parentDocId: String): List<SafChild>? =
+        SafUtils.queryChildrenStrict(context, treeUri, parentDocId, includeSize = true)
 
     private fun queryDisplayName(context: Context, docUri: Uri): String? = runCatching {
         context.contentResolver.query(
@@ -1338,6 +1309,7 @@ object GameHubStorage {
     private val safDirLock = Any()
     private val safDirDocIdCache = HashMap<String, String>()
     private val safFileUriCache = HashMap<String, HashMap<String, Uri>>()
+    private val safMediaRootDocIdsCache = HashMap<String, List<String>>()
     private val DUPLICATE_DIR_REGEX = Regex("""^(.+?)\s*\(\d+\)$""")
 
     internal fun isAutoRenamedDuplicateDir(dirName: String, siblingDirNamesLower: Set<String>): Boolean {
@@ -1351,6 +1323,7 @@ object GameHubStorage {
         synchronized(safDirLock) {
             safDirDocIdCache.keys.removeAll { it.startsWith(prefix) }
             safFileUriCache.keys.removeAll { it.startsWith(prefix) }
+            safMediaRootDocIdsCache.remove(treeUri.toString())
         }
     }
 
