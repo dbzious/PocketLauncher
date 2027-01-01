@@ -10,6 +10,27 @@ import java.util.UUID
 
 object BackupManager {
     data class ImportResult(val skippedItems: Int)
+
+    data class BackupSummary(
+        val schemaVersion: Int,
+        val exportedAtMillis: Long?,
+        val sourceDevice: String?,
+        val isSameInstallation: Boolean,
+        val homeAppAndShortcutCount: Int,
+        val homeFolderCount: Int,
+        val homeWidgetCount: Int,
+        val dockItemCount: Int,
+        val screenCount: Int,
+        val totalPages: Int,
+        val hasPocketHubData: Boolean,
+        val pocketHubCollectionsCount: Int,
+        val pocketHubMetadataCount: Int,
+        val pocketHubHiddenCount: Int,
+        val hasActivityLog: Boolean,
+        val includesCredentials: Boolean,
+        val needsFolderRelink: Boolean
+    )
+
     private const val BACKUP_SCHEMA_VERSION = 3
     private const val SETTINGS_PREFS_NAME = "pocket_launcher_settings"
     private const val GRID_PREFS_NAME = "pocket_launcher_grid_prefs"
@@ -38,6 +59,17 @@ object BackupManager {
             ?: UUID.randomUUID().toString().also { file.writeText(it) }
     }
 
+    private fun buildSourceDeviceLabel(): String {
+        val manufacturer = runCatching { android.os.Build.MANUFACTURER }.getOrNull().orEmpty().trim()
+        val model = runCatching { android.os.Build.MODEL }.getOrNull().orEmpty().trim()
+        return when {
+            manufacturer.isBlank() -> model
+            model.isBlank() -> manufacturer
+            model.startsWith(manufacturer, ignoreCase = true) -> model
+            else -> "$manufacturer $model"
+        }
+    }
+
     fun exportJson(context: Context, includeCredentials: Boolean = false): String {
         val gridObj = encodePrefs(context.getSharedPreferences(GRID_PREFS_NAME, Context.MODE_PRIVATE))
         enrichGridWidgetsWithProviderInfo(context, gridObj)
@@ -46,6 +78,7 @@ object BackupManager {
             put("schemaVersion", BACKUP_SCHEMA_VERSION)
             put("exportedAt", System.currentTimeMillis())
             put("sourceInstallation", identity(context))
+            buildSourceDeviceLabel().takeIf { it.isNotBlank() }?.let { put("sourceDevice", it) }
             put(
                 "settings",
                 encodePrefs(context.getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)) { key ->
@@ -56,6 +89,115 @@ object BackupManager {
             put("pocketHub", com.pocketlauncher.data.games.GameLibraryRepository.exportBackupPayload(context))
         }.toString(2)
     }
+
+    /**
+     * Lightweight read-only inspection of a backup JSON before restoring it.
+     * Returns `null` if the JSON is malformed or not a compatible PocketLauncher backup.
+     */
+    fun inspectBackup(context: Context, rawJson: String): BackupSummary? =
+        inspectBackup(rawJson = rawJson, currentInstallationId = runCatching { identity(context) }.getOrNull())
+
+    internal fun inspectBackup(rawJson: String, currentInstallationId: String?): BackupSummary? = runCatching {
+        val root = JSONObject(rawJson)
+        require(root.optString("app") == "PocketLauncher")
+        val schemaVersion = root.optInt("schemaVersion", 1)
+        require(schemaVersion in 1..BACKUP_SCHEMA_VERSION)
+
+        val exportedAt = root.optLong("exportedAt", -1L).takeIf { it > 0L }
+        val sourceDevice = root.optString("sourceDevice").trim().takeIf { it.isNotBlank() }
+        val sourceInstallation = root.optString("sourceInstallation").trim().takeIf { it.isNotBlank() }
+        val isSameInstallation = !currentInstallationId.isNullOrBlank() && sourceInstallation == currentInstallationId
+
+        val settings = root.optJSONObject("settings")?.let { decodePrefs(it) } ?: mutableMapOf()
+        val grid = root.optJSONObject("grid")?.let { decodePrefs(it) } ?: mutableMapOf()
+
+        var homeApps = 0
+        var homeFolders = 0
+        var homeWidgets = 0
+        var dockItems = 0
+        var screenCount = 0
+        var totalPages = 0
+
+        for (prefix in listOf("primary", "secondary")) {
+            val rawItems = grid["grid_items_$prefix"] as? String
+            val rawDock = grid["grid_dock_$prefix"] as? String
+            val pageCountPref = (grid["page_count_$prefix"] as? Int)
+                ?: (settings["${prefix}_page_count"] as? Int)
+            var maxPageForScreen = -1
+            var hasScreenContent = false
+
+            if (!rawItems.isNullOrBlank()) {
+                val arr = runCatching { JSONArray(rawItems) }.getOrNull()
+                if (arr != null && arr.length() > 0) {
+                    hasScreenContent = true
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val page = item.optInt("page", 0)
+                        if (page > maxPageForScreen) maxPageForScreen = page
+                        when (item.optString("type")) {
+                            "shortcut", "app_pair", "game_shortcut" -> homeApps++
+                            "folder", "game_system_folder" -> homeFolders++
+                            "widget", "hub_widget" -> homeWidgets++
+                        }
+                    }
+                }
+            }
+            if (!rawDock.isNullOrBlank()) {
+                val arr = runCatching { JSONArray(rawDock) }.getOrNull()
+                if (arr != null && arr.length() > 0) {
+                    hasScreenContent = true
+                    dockItems += arr.length()
+                }
+            }
+            if (hasScreenContent || (pageCountPref != null && pageCountPref > 0)) {
+                screenCount++
+                val inferredPages = if (maxPageForScreen >= 0) maxPageForScreen + 1 else 0
+                totalPages += maxOf(pageCountPref ?: 0, inferredPages, 1)
+            }
+        }
+
+        val hubObj = root.optJSONObject("pocketHub")
+        val collectionsCount = (hubObj?.optJSONArray("collections")?.length() ?: 0) +
+            (hubObj?.optJSONArray("smartCollections")?.length() ?: 0)
+        val metadataCount = hubObj?.optJSONArray("gameUserState")?.length() ?: 0
+        val hiddenCount = hubObj?.optJSONArray("hiddenGameIds")?.length() ?: 0
+        val activityObj = hubObj?.optJSONObject("activityLog")
+        val hasActivityLog = activityObj != null && (
+            (activityObj.optJSONArray("sessions")?.length() ?: 0) > 0 ||
+                activityObj.length() > 0
+            )
+        val hasPocketHubData = hubObj != null && (
+            collectionsCount > 0 || metadataCount > 0 || hiddenCount > 0 || hasActivityLog
+            )
+
+        val includesCredentials = CREDENTIAL_SETTING_KEYS.any { key ->
+            !(settings[key] as? String).isNullOrBlank()
+        }
+        val hasDeviceLocalFolders = DEVICE_LOCAL_URI_KEYS.any { key ->
+            !(settings[key] as? String).isNullOrBlank()
+        }
+        val needsFolderRelink = hasDeviceLocalFolders && !isSameInstallation
+
+        BackupSummary(
+            schemaVersion = schemaVersion,
+            exportedAtMillis = exportedAt,
+            sourceDevice = sourceDevice,
+            isSameInstallation = isSameInstallation,
+            homeAppAndShortcutCount = homeApps,
+            homeFolderCount = homeFolders,
+            homeWidgetCount = homeWidgets,
+            dockItemCount = dockItems,
+            screenCount = screenCount.coerceAtLeast(if (homeApps + homeFolders + homeWidgets + dockItems > 0) 1 else 0),
+            totalPages = totalPages,
+            hasPocketHubData = hasPocketHubData,
+            pocketHubCollectionsCount = collectionsCount,
+            pocketHubMetadataCount = metadataCount,
+            pocketHubHiddenCount = hiddenCount,
+            hasActivityLog = hasActivityLog,
+            includesCredentials = includesCredentials,
+            needsFolderRelink = needsFolderRelink
+        )
+    }.getOrNull()
 
     private fun enrichGridWidgetsWithProviderInfo(context: Context, gridObj: JSONObject) {
         val appWidgetManager = runCatching { AppWidgetManager.getInstance(context) }.getOrNull() ?: return
@@ -196,6 +338,7 @@ object BackupManager {
             settings.keys.removeAll { it.startsWith("secondary_") }
             settings["preferred_screen_map"] = "{}"
             settings["game_hub_game_preferred_screens"] = "{}"
+            settings["game_hub_system_preferred_screens"] = "{}"
             settings.remove("game_hub_display_mode")
             settings.remove("game_hub_preferred_host_screen")
             grid.keys.removeAll { it.endsWith("_secondary") }

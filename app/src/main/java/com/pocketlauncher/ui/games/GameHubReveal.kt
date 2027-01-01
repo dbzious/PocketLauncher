@@ -189,10 +189,10 @@ fun GameHubWindowBackdrop(
         isCompanion = isCompanion,
         useWallpaper = useWallpaper,
         baseBlurDp = LauncherSettings.blurFractionToRenderDp(
-            if (isCompanion) prefs.gameHubCompanionBlur else prefs.gameHubBackdropBlur,
+            if (isCompanion) prefs.gameHubHeroBlur else prefs.gameHubBackdropBlur,
             densityValue
         ),
-        dim = (if (isCompanion) prefs.gameHubCompanionDim else prefs.gameHubBackdropDim).coerceIn(0f, 1f)
+        dim = (if (isCompanion) prefs.gameHubHeroDim else prefs.gameHubBackdropDim).coerceIn(0f, 1f)
     )
 
     Box(
@@ -360,7 +360,7 @@ fun GameHubWindowBackdrop(
         if (!activeCompanionVideo.isNullOrBlank()) {
             GamePreviewVideoLayer(
                 videoUri = activeCompanionVideo,
-                dimAlpha = prefs.gameHubCompanionDim.coerceIn(0f, 1f),
+                dimAlpha = prefs.gameHubHeroDim.coerceIn(0f, 1f),
                 soundEnabled = prefs.gameHubVideoSoundEnabled,
                 modifier = Modifier.fillMaxSize()
             )

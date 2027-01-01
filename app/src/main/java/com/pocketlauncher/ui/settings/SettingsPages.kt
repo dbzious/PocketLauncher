@@ -1245,30 +1245,74 @@ internal fun SettingsSystemPage(
                         }
 
                         val importScope = rememberCoroutineScope()
+                        var pendingBackupImport by remember {
+                            mutableStateOf<Pair<String, com.pocketlauncher.data.BackupManager.BackupSummary>?>(null)
+                        }
+                        var isRestoringBackup by remember { mutableStateOf(false) }
                         val importBackupLauncher = rememberLauncherForActivityResult(
                             ActivityResultContracts.OpenDocument()
                         ) { uri ->
                             if (uri != null) {
                                 importScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                    val result = runCatching {
+                                    val inspected = runCatching {
                                         val raw = context.contentResolver.openInputStream(uri)?.use { inp ->
                                             inp.bufferedReader(Charsets.UTF_8).readText()
                                         } ?: return@runCatching null
-                                        com.pocketlauncher.data.BackupManager.importJson(context.applicationContext, raw)
+                                        val summary = com.pocketlauncher.data.BackupManager.inspectBackup(
+                                            context.applicationContext,
+                                            raw
+                                        ) ?: return@runCatching null
+                                        raw to summary
                                     }.getOrNull()
                                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                        Toast.makeText(
-                                            context,
-                                            when {
-                                                result == null -> context.getString(R.string.settings_backup_failed)
-                                                result.skippedItems > 0 -> context.getString(R.string.settings_backup_imported_partial, result.skippedItems)
-                                                else -> context.getString(R.string.settings_backup_imported)
-                                            },
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                        if (inspected == null) {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.settings_backup_failed),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        } else {
+                                            pendingBackupImport = inspected
+                                        }
                                     }
                                 }
                             }
+                        }
+
+                        pendingBackupImport?.let { (rawJson, summary) ->
+                            BackupImportPreviewDialog(
+                                summary = summary,
+                                isRestoring = isRestoringBackup,
+                                onDismiss = {
+                                    if (!isRestoringBackup) pendingBackupImport = null
+                                },
+                                onConfirm = {
+                                    if (!isRestoringBackup) {
+                                        isRestoringBackup = true
+                                        importScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                            val result = runCatching {
+                                                com.pocketlauncher.data.BackupManager.importJson(
+                                                    context.applicationContext,
+                                                    rawJson
+                                                )
+                                            }.getOrNull()
+                                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                                isRestoringBackup = false
+                                                pendingBackupImport = null
+                                                Toast.makeText(
+                                                    context,
+                                                    when {
+                                                        result == null -> context.getString(R.string.settings_backup_failed)
+                                                        result.skippedItems > 0 -> context.getString(R.string.settings_backup_imported_partial, result.skippedItems)
+                                                        else -> context.getString(R.string.settings_backup_imported)
+                                                    },
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            )
                         }
 
                         SectionDivider()
@@ -1359,4 +1403,208 @@ internal fun SettingsSystemPage(
                             Text(stringResource(R.string.welcome_tour_start))
                         }
                     }
+}
+
+@Composable
+private fun BackupImportPreviewDialog(
+    summary: com.pocketlauncher.data.BackupManager.BackupSummary,
+    isRestoring: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    var confirmFocused by remember { mutableStateOf(true) }
+    val focusReq = remember { androidx.compose.ui.focus.FocusRequester() }
+    val formattedDate = remember(summary.exportedAtMillis) {
+        summary.exportedAtMillis?.let { millis ->
+            java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.MEDIUM,
+                java.text.DateFormat.SHORT
+            ).format(java.util.Date(millis))
+        }
+    }
+
+    LaunchedEffect(Unit) { runCatching { focusReq.requestFocus() } }
+
+    com.pocketlauncher.ui.components.CompactDialog(
+        onDismissRequest = onDismiss,
+        maxWidth = 420.dp,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FileDownload,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = stringResource(R.string.settings_backup_preview_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface
+                )
+            }
+        },
+        content = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusReq)
+                    .onPreviewKeyEvent { keyEvent ->
+                        val native = keyEvent.nativeKeyEvent
+                        val isDown = native.action == android.view.KeyEvent.ACTION_DOWN
+                        val isUp = native.action == android.view.KeyEvent.ACTION_UP
+                        when (native.keyCode) {
+                            android.view.KeyEvent.KEYCODE_DPAD_LEFT,
+                            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                if (isDown) confirmFocused = !confirmFocused
+                                true
+                            }
+                            android.view.KeyEvent.KEYCODE_BUTTON_A,
+                            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                            android.view.KeyEvent.KEYCODE_ENTER -> {
+                                if (isUp && !isRestoring) {
+                                    if (confirmFocused) onConfirm() else onDismiss()
+                                }
+                                true
+                            }
+                            android.view.KeyEvent.KEYCODE_BUTTON_B,
+                            android.view.KeyEvent.KEYCODE_BACK -> {
+                                if (isUp && !isRestoring) onDismiss()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    .focusable()
+            ) {
+                val deviceLabel = summary.sourceDevice
+                    ?: stringResource(R.string.settings_backup_preview_device_unknown)
+                Text(
+                    text = stringResource(R.string.settings_backup_preview_device, deviceLabel),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface
+                )
+                val metaParts = buildList {
+                    formattedDate?.let { add(stringResource(R.string.settings_backup_preview_date, it)) }
+                    add(stringResource(R.string.settings_backup_preview_schema, summary.schemaVersion))
+                }
+                Text(
+                    text = metaParts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant
+                )
+
+                SectionDivider()
+
+                Text(
+                    text = stringResource(
+                        R.string.settings_backup_preview_home_summary,
+                        summary.homeAppAndShortcutCount,
+                        summary.homeFolderCount,
+                        summary.homeWidgetCount,
+                        summary.dockItemCount
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurface
+                )
+                if (summary.screenCount > 0 || summary.totalPages > 0) {
+                    Text(
+                        text = stringResource(
+                            R.string.settings_backup_preview_screens_pages,
+                            summary.screenCount,
+                            summary.totalPages
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+
+                if (summary.hasPocketHubData) {
+                    Text(
+                        text = stringResource(
+                            R.string.settings_backup_preview_hub_summary,
+                            summary.pocketHubCollectionsCount,
+                            summary.pocketHubMetadataCount,
+                            summary.pocketHubHiddenCount
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurface
+                    )
+                    if (summary.hasActivityLog) {
+                        Text(
+                            text = stringResource(R.string.settings_backup_preview_hub_activity),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(
+                        if (summary.includesCredentials) R.string.settings_backup_preview_creds_included
+                        else R.string.settings_backup_preview_creds_excluded
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (summary.includesCredentials) colors.primary else colors.onSurfaceVariant
+                )
+
+                if (summary.needsFolderRelink) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.tertiaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_backup_preview_folders_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+        },
+        footer = {
+            OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isRestoring,
+                shape = CircleShape,
+                border = if (!confirmFocused) {
+                    androidx.compose.foundation.BorderStroke(2.dp, colors.primary)
+                } else {
+                    androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)
+                }
+            ) {
+                Text(stringResource(android.R.string.cancel))
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onConfirm,
+                enabled = !isRestoring,
+                shape = CircleShape,
+                border = if (confirmFocused) androidx.compose.foundation.BorderStroke(2.dp, colors.onSurface) else null
+            ) {
+                if (isRestoring) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.onPrimary
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.settings_backup_restoring))
+                } else {
+                    Text(
+                        text = stringResource(R.string.settings_backup_preview_restore_btn),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    )
 }

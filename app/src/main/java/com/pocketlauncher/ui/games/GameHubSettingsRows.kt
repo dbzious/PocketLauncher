@@ -116,7 +116,6 @@ internal sealed class HubSettingRow(val key: String) {
     data object Density : HubSettingRow("density")
     data object GamesDensity : HubSettingRow("games_density")
     data object CornerRadius : HubSettingRow("corner_radius")
-    data object GamesCornerRadius : HubSettingRow("games_corner_radius")
     data object CoverFit : HubSettingRow("cover_fit")
     data object ArtStyle : HubSettingRow("art_style")
     data object SystemCardGameArt : HubSettingRow("sys_card_game_art")
@@ -124,8 +123,6 @@ internal sealed class HubSettingRow(val key: String) {
     data object ShowSingleScreenHero : HubSettingRow("show_single_screen_hero")
     data object HeroDim : HubSettingRow("hero_dim")
     data object HeroBlur : HubSettingRow("hero_blur")
-    data object CompanionDim : HubSettingRow("companion_dim")
-    data object CompanionBlur : HubSettingRow("companion_blur")
     data object VideoSound : HubSettingRow("video_sound")
     data object DisplayMode : HubSettingRow("display_mode")
     data object PreferredHostScreen : HubSettingRow("preferred_host_screen")
@@ -141,8 +138,7 @@ internal sealed class HubSettingRow(val key: String) {
     data object DataFolder : HubSettingRow("data")
     data object EsDeFolder : HubSettingRow("esde")
     data object ScanNow : HubSettingRow("scan")
-    data object UnhideAll : HubSettingRow("unhide_all")
-    data object UnhideAllSystems : HubSettingRow("unhide_all_systems")
+    data object HiddenItems : HubSettingRow("hidden_items")
 
     // Collections
     data object ShowAllGames : HubSettingRow("show_all_games")
@@ -163,9 +159,7 @@ internal sealed class HubSettingRow(val key: String) {
     data object SteamGridDbApiKey : HubSettingRow("sgdb_key")
     data object ScraperRegion : HubSettingRow("ss_region")
     data object ScrapeMediaOptions : HubSettingRow("scrape_media_options")
-    data object ScrapeMissing : HubSettingRow("scrape_missing")
-    data object ScrapeAll : HubSettingRow("scrape_all")
-    data object ScrapeAllLibrary : HubSettingRow("scrape_all_library")
+    data object ScrapeLibrary : HubSettingRow("scrape_library")
     data object ScrapeRetryFailed : HubSettingRow("scrape_retry_failed")
     data object CancelScrape : HubSettingRow("cancel_scrape")
     data object CleanOrphanedData : HubSettingRow("clean_orphaned_data")
@@ -173,7 +167,6 @@ internal sealed class HubSettingRow(val key: String) {
 
     // RetroAchievements
     data object RaCreds : HubSettingRow("ra_creds")
-    data object RaGetKey : HubSettingRow("ra_get_key")
     data object RaHardcore : HubSettingRow("ra_hardcore")
     data object RaScanLibrary : HubSettingRow("ra_scan_library")
     data object RaCancelScan : HubSettingRow("ra_cancel_scan")
@@ -536,19 +529,6 @@ internal fun SettingsRowsList(
                                         onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubCornerRadius(context, vals[i]) }
                                     )
                                 }
-                                HubSettingRow.GamesCornerRadius -> {
-                                    val vals = listOf("SOFT", "ROUNDED", "EXPRESSIVE")
-                                    val cIdx = vals.indexOf(prefs.gameHubGamesCornerRadius).let { if (it >= 0) it else 1 }
-                                    val gamesCardsEnabled = !prefs.gameHubGamesViewMode.equals("LIST", ignoreCase = true)
-                                    HubSegmentedCard(
-                                        title = stringResource(R.string.pocket_hub_corners_title),
-                                        options = listOf(stringResource(R.string.pocket_hub_corners_soft), stringResource(R.string.pocket_hub_corners_rounded), stringResource(R.string.pocket_hub_corners_expressive)),
-                                        selectedIdx = cIdx,
-                                        focused = focused,
-                                        enabled = gamesCardsEnabled,
-                                        onSelect = { i -> onFocusRow(idx); LauncherSettings.setGameHubGamesCornerRadius(context, vals[i]) }
-                                    )
-                                }
                                 HubSettingRow.CoverFit -> {
                                     val vals = listOf("CROP", "FIT")
                                     val cIdx = vals.indexOf(prefs.gameHubCoverFit).let { if (it >= 0) it else 0 }
@@ -643,7 +623,10 @@ internal fun SettingsRowsList(
                                 }
                                 HubSettingRow.HeroDim -> {
                                     HubSliderCard(
-                                        title = stringResource(R.string.pocket_hub_hero_dim_title),
+                                        title = stringResource(
+                                            if (prefs.isPocketHubDualScreen()) R.string.pocket_hub_companion_dim_title
+                                            else R.string.pocket_hub_hero_dim_title
+                                        ),
                                         value = prefs.gameHubHeroDim,
                                         focused = focused,
                                         onValueChange = { v ->
@@ -654,34 +637,15 @@ internal fun SettingsRowsList(
                                 }
                                 HubSettingRow.HeroBlur -> {
                                     HubSliderCard(
-                                        title = stringResource(R.string.pocket_hub_hero_blur_title),
+                                        title = stringResource(
+                                            if (prefs.isPocketHubDualScreen()) R.string.pocket_hub_companion_blur_title
+                                            else R.string.pocket_hub_hero_blur_title
+                                        ),
                                         value = prefs.gameHubHeroBlur,
                                         focused = focused,
                                         onValueChange = { v ->
                                             onFocusRow(idx)
                                             LauncherSettings.setGameHubHeroBlur(context, v)
-                                        }
-                                    )
-                                }
-                                HubSettingRow.CompanionDim -> {
-                                    HubSliderCard(
-                                        title = stringResource(R.string.pocket_hub_companion_dim_title),
-                                        value = prefs.gameHubCompanionDim,
-                                        focused = focused,
-                                        onValueChange = { v ->
-                                            onFocusRow(idx)
-                                            LauncherSettings.setGameHubCompanionDim(context, v)
-                                        }
-                                    )
-                                }
-                                HubSettingRow.CompanionBlur -> {
-                                    HubSliderCard(
-                                        title = stringResource(R.string.pocket_hub_companion_blur_title),
-                                        value = prefs.gameHubCompanionBlur,
-                                        focused = focused,
-                                        onValueChange = { v ->
-                                            onFocusRow(idx)
-                                            LauncherSettings.setGameHubCompanionBlur(context, v)
                                         }
                                     )
                                 }
@@ -777,8 +741,13 @@ internal fun SettingsRowsList(
                                         }
                                     }
                                 }
-                                HubSettingRow.UnhideAll -> HubActionItemCard(Icons.Rounded.Visibility, stringResource(R.string.game_hub_unhide_all, hiddenCount), stringResource(R.string.settings_game_hub_library_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
-                                HubSettingRow.UnhideAllSystems -> HubActionItemCard(Icons.Rounded.Visibility, stringResource(R.string.pocket_hub_unhide_systems, prefs.gameHubHiddenSystems.size), stringResource(R.string.settings_game_hub_library_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
+                                HubSettingRow.HiddenItems -> HubActionItemCard(
+                                    Icons.Rounded.Visibility,
+                                    stringResource(R.string.pocket_hub_hidden_items, hiddenCount + prefs.gameHubHiddenSystems.size),
+                                    stringResource(R.string.pocket_hub_hidden_items_sub, prefs.gameHubHiddenSystems.size, hiddenCount),
+                                    focused,
+                                    onPrimaryClick = { onFocusRow(idx); onActivate(row, false) }
+                                )
 
                                 HubSettingRow.CreateCollection -> HubActionItemCard(Icons.Rounded.Add, stringResource(R.string.game_hub_collection_create), stringResource(R.string.game_hub_collections_section), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                                 HubSettingRow.CreateSmartCollection -> HubActionItemCard(Icons.Rounded.AutoAwesome, stringResource(R.string.smart_col_create_title), stringResource(R.string.smart_col_create_subtitle), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
@@ -981,9 +950,7 @@ internal fun SettingsRowsList(
                                         onPrimaryClick = { onFocusRow(idx); onActivate(row, false) }
                                     )
                                 }
-                                HubSettingRow.ScrapeMissing -> HubActionItemCard(Icons.Rounded.CloudDownload, stringResource(R.string.game_hub_scrape_missing), stringResource(R.string.settings_game_hub_scraper_sub), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
-                                HubSettingRow.ScrapeAll -> HubActionItemCard(Icons.Rounded.CloudDownload, stringResource(R.string.settings_game_hub_scrape_system), stringResource(R.string.pocket_hub_scrape_select_systems), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
-                                HubSettingRow.ScrapeAllLibrary -> HubActionItemCard(Icons.Rounded.CloudDownload, stringResource(R.string.pocket_hub_scrape_all_library), stringResource(R.string.pocket_hub_scrape_all_library_sub), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
+                                HubSettingRow.ScrapeLibrary -> HubActionItemCard(Icons.Rounded.CloudDownload, stringResource(R.string.pocket_hub_scrape_library), stringResource(R.string.pocket_hub_scrape_library_sub), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                                 HubSettingRow.ScrapeRetryFailed -> HubActionItemCard(Icons.Rounded.Refresh, stringResource(R.string.pocket_hub_scrape_retry_failed, failedScrapeCount), stringResource(R.string.settings_game_hub_scraper_sub), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                                 HubSettingRow.CancelScrape -> {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1073,7 +1040,6 @@ internal fun SettingsRowsList(
                                 }
 
                                 HubSettingRow.RaCreds -> HubActionItemCard(Icons.Rounded.EmojiEvents, stringResource(R.string.game_hub_ra_title), prefs.gameHubRaUsername?.let { stringResource(R.string.game_hub_account_linked, it) } ?: stringResource(R.string.game_hub_account_not_linked), focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
-                                HubSettingRow.RaGetKey -> HubActionItemCard(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.settings_game_hub_ra_get_key), RetroAchievementsService.CONTROL_PANEL_URL, focused, onPrimaryClick = { onFocusRow(idx); onActivate(row, false) })
                                 HubSettingRow.RaHardcore -> HubSwitchCard(stringResource(R.string.game_hub_ra_prefer_hardcore), stringResource(R.string.game_hub_ra_prefer_hardcore_sub), prefs.gameHubRaPreferHardcore, focused) { onFocusRow(idx); onTogglePref(row, it) }
                                 HubSettingRow.RaScanLibrary -> HubActionItemCard(
                                     icon = Icons.Rounded.Refresh,

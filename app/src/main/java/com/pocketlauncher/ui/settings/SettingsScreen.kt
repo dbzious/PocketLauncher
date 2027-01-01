@@ -215,6 +215,7 @@ fun SettingsScreen(
     gamepadHintBottomInset: androidx.compose.ui.unit.Dp = 0.dp,
     onPullFractionChange: (Float) -> Unit = {},
     onBack: () -> Unit,
+    onOpenPocketHubSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -865,7 +866,12 @@ fun SettingsScreen(
                     SettingsBottomHubPage(context = context, prefs = prefs)
                 }
                 SettingsPage.GAME_HUB -> {
-                    SettingsGameHubPage(context = context, prefs = prefs)
+                    SettingsGameHubPage(
+                        context = context,
+                        prefs = prefs,
+                        isDualScreenActive = isDualScreenActive,
+                        onOpenPocketHubSettings = onOpenPocketHubSettings
+                    )
                 }
                 SettingsPage.SYSTEM -> {
                     SettingsSystemPage(

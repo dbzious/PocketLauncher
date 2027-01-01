@@ -155,7 +155,7 @@ internal fun GameHubGamesGridView(
         initialFirstVisibleItemScrollOffset = savedScrollByCollection[collectionKey]?.second ?: 0
     )
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 240f) }
-    val artCorner = when (prefs.gameHubGamesCornerRadius) {
+    val artCorner = when (prefs.gameHubCornerRadius) {
         "SOFT" -> 8.dp
         "EXPRESSIVE" -> 16.dp
         else -> 12.dp
@@ -581,7 +581,7 @@ internal fun GameHubGamesCarouselView(
         initialFirstVisibleItemIndex = focusedIndex.coerceAtLeast(0)
     )
     val smoothSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 240f) }
-    val artCorner = when (prefs.gameHubGamesCornerRadius) {
+    val artCorner = when (prefs.gameHubCornerRadius) {
         "SOFT" -> 10.dp
         "EXPRESSIVE" -> 20.dp
         else -> 15.dp

@@ -161,6 +161,8 @@ object LauncherSettings {
     private const val KEY_GAME_HUB_HIDDEN_SYSTEMS = "game_hub_hidden_systems"
     private const val KEY_GAME_HUB_SYSTEM_EMULATORS = "game_hub_system_emulators"
     private const val KEY_GAME_HUB_GAME_PREFERRED_SCREENS = "game_hub_game_preferred_screens"
+    private const val KEY_GAME_HUB_SYSTEM_PREFERRED_SCREENS = "game_hub_system_preferred_screens"
+    private const val KEY_GAME_HUB_DEFAULT_DISCS = "game_hub_default_discs"
     private const val KEY_GAME_HUB_RETROARCH_CORES = "game_hub_retroarch_cores"
     private const val KEY_GAME_HUB_CUSTOM_FOLDERS = "game_hub_custom_folders"
     private const val KEY_GAME_HUB_CUSTOM_EMULATORS = "game_hub_custom_emulators"
@@ -373,10 +375,19 @@ object LauncherSettings {
             gameHubBackdropDim = snapPercentage(sp.getFloat(KEY_GAME_HUB_BACKDROP_DIM, 0.80f)),
             gameHubSystemCardBlur = snapPercentage(sp.getFloat(KEY_GAME_HUB_SYSTEM_CARD_BLUR, 0.25f)),
             gameHubSystemCardDim = snapPercentage(sp.getFloat(KEY_GAME_HUB_SYSTEM_CARD_DIM, 0.55f)),
-            gameHubCompanionDim = snapPercentage(sp.getFloat(KEY_GAME_HUB_COMPANION_DIM, 0.25f)),
-            gameHubCompanionBlur = loadBlurFraction(sp, KEY_GAME_HUB_COMPANION_BLUR_PCT, KEY_GAME_HUB_COMPANION_BLUR_DP),
-            gameHubHeroDim = snapPercentage(sp.getFloat(KEY_GAME_HUB_HERO_DIM, 0.45f)),
-            gameHubHeroBlur = snapPercentage(sp.getFloat(KEY_GAME_HUB_HERO_BLUR_PCT, 0f)),
+            gameHubHeroDim = snapPercentage(
+                when {
+                    sp.contains(KEY_GAME_HUB_HERO_DIM) -> sp.getFloat(KEY_GAME_HUB_HERO_DIM, 0.45f)
+                    sp.contains(KEY_GAME_HUB_COMPANION_DIM) -> sp.getFloat(KEY_GAME_HUB_COMPANION_DIM, 0.25f)
+                    else -> 0.45f
+                }
+            ),
+            gameHubHeroBlur = when {
+                sp.contains(KEY_GAME_HUB_HERO_BLUR_PCT) -> snapPercentage(sp.getFloat(KEY_GAME_HUB_HERO_BLUR_PCT, 0f))
+                sp.contains(KEY_GAME_HUB_COMPANION_BLUR_PCT) || sp.contains(KEY_GAME_HUB_COMPANION_BLUR_DP) ->
+                    loadBlurFraction(sp, KEY_GAME_HUB_COMPANION_BLUR_PCT, KEY_GAME_HUB_COMPANION_BLUR_DP)
+                else -> 0f
+            },
             gameHubAutoDimBottomOnLaunch = sp.getBoolean(KEY_GAME_HUB_AUTO_DIM_BOTTOM_ON_LAUNCH, true),
             gameHubAutoSyncCompanion = sp.getBoolean(KEY_GAME_HUB_AUTO_SYNC_COMPANION, true),
             gameHubPreferredHostScreen = sp.getString(KEY_GAME_HUB_PREFERRED_HOST_SCREEN, "secondary")
@@ -390,9 +401,9 @@ object LauncherSettings {
             gameHubArtStyle = sp.getString(KEY_GAME_HUB_ART_STYLE, "AUTO") ?: "AUTO",
             gameHubShowPhysicalArt = true,
             gameHubSlideshowIntervalSec = sp.getInt(KEY_GAME_HUB_SLIDESHOW_SEC, 12).coerceIn(3, 12),
-            gameHubCornerRadius = sp.getString(KEY_GAME_HUB_CORNER_RADIUS, "SOFT") ?: "SOFT",
-            gameHubGamesCornerRadius = sp.getString(KEY_GAME_HUB_GAMES_CORNER_RADIUS, null)
-                ?: (sp.getString(KEY_GAME_HUB_CORNER_RADIUS, "SOFT") ?: "SOFT"),
+            gameHubCornerRadius = sp.getString(KEY_GAME_HUB_CORNER_RADIUS, null)
+                ?: sp.getString(KEY_GAME_HUB_GAMES_CORNER_RADIUS, null)
+                ?: "SOFT",
             gameHubBackdropBlur = loadBlurFraction(sp, KEY_GAME_HUB_BACKDROP_BLUR_PCT, KEY_GAME_HUB_BACKDROP_BLUR),
             gameHubShowSystemBadges = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_BADGES, true),
             gameHubShowSystemNames = sp.getBoolean(KEY_GAME_HUB_SHOW_SYS_NAMES, false),
@@ -432,6 +443,8 @@ object LauncherSettings {
             gameHubHiddenSystems = sp.getStringSet(KEY_GAME_HUB_HIDDEN_SYSTEMS, emptySet())?.toSet() ?: emptySet(),
             gameHubSystemEmulators = parseStringMap(sp.getString(KEY_GAME_HUB_SYSTEM_EMULATORS, null)),
             gameHubGamePreferredScreens = parseStringMap(sp.getString(KEY_GAME_HUB_GAME_PREFERRED_SCREENS, null)),
+            gameHubSystemPreferredScreens = parseStringMap(sp.getString(KEY_GAME_HUB_SYSTEM_PREFERRED_SCREENS, null)),
+            gameHubDefaultDiscs = parseStringMap(sp.getString(KEY_GAME_HUB_DEFAULT_DISCS, null)),
             gameHubRetroArchCores = parseStringMap(sp.getString(KEY_GAME_HUB_RETROARCH_CORES, null)),
             gameHubCustomFolders = parseStringMap(sp.getString(KEY_GAME_HUB_CUSTOM_FOLDERS, null)),
             gameHubCustomEmulators = parseCustomEmulators(sp.getString(KEY_GAME_HUB_CUSTOM_EMULATORS, null)),
@@ -503,7 +516,6 @@ object LauncherSettings {
             drawerColumns = sp.getInt("${prefix}_drawer_cols", 6).coerceIn(3, 8),
             drawerIconSizeMatchesHome = sp.getBoolean("${prefix}_drawer_icon_same", true),
             drawerIconSizeStep = sp.getInt("${prefix}_drawer_icon_step", 2).coerceIn(0, 4),
-            drawerSearchAtBottom = sp.getBoolean("${prefix}_drawer_search_bottom", false),
             drawerSearchPosition = runCatching {
                 sp.getString("${prefix}_drawer_search_pos", null)?.let { SearchBarPosition.valueOf(it) }
             }.getOrNull() ?: if (sp.getBoolean("${prefix}_drawer_search_bottom", false)) SearchBarPosition.BOTTOM else SearchBarPosition.TOP,
@@ -525,7 +537,6 @@ object LauncherSettings {
                 IconShape.valueOf(sp.getString("${prefix}_icon_shape", IconShape.DEFAULT.name)!!)
             }.getOrDefault(IconShape.DEFAULT),
             dockEnabled = sp.getBoolean("${prefix}_dock_enabled", d.dockEnabled),
-            showPocketHubInDock = sp.getBoolean("${prefix}_dock_pocket_hub", d.showPocketHubInDock),
             dockStyle = runCatching { DockStyle.valueOf(sp.getString("${prefix}_dock_style", if (portrait) "PHONE" else "CONSOLE")!!) }.getOrDefault(DockStyle.CONSOLE),
             dockPosition = runCatching {
                 DockPosition.valueOf(sp.getString("${prefix}_dock_pos", d.dockPosition.name)!!)
@@ -616,7 +627,6 @@ object LauncherSettings {
             .putString("${prefix}_folder_style", settings.folderStyle.name)
             .putString("${prefix}_icon_shape", settings.iconShape.name)
             .putBoolean("${prefix}_dock_enabled", settings.dockEnabled)
-            .putBoolean("${prefix}_dock_pocket_hub", settings.showPocketHubInDock)
             .putString("${prefix}_dock_style", settings.dockStyle.name)
             .putString("${prefix}_dock_pos", settings.dockPosition.name)
             .putInt("${prefix}_dock_count", settings.dockIconCount)
@@ -645,8 +655,8 @@ object LauncherSettings {
         fun resetScreen(s: ScreenSettings, secondary: Boolean): ScreenSettings {
             val d = defaultScreen(if (secondary) "secondary" else "primary", _prefs.value.deviceType == DeviceType.PHONE && !secondary)
             when (section) {
-                "HOME" -> s.copy(gridColumns = d.gridColumns, gridRows = d.gridRows, showIconLabels = d.showIconLabels, iconSizeStep = d.iconSizeStep, lockLayout = d.lockLayout, dockEnabled = d.dockEnabled, showPocketHubInDock = d.showPocketHubInDock, dockPosition = d.dockPosition, dockStyle = d.dockStyle, dockIconCount = d.dockIconCount, dockIconSizeDp = d.dockIconSizeDp, dockIconSizeMatchesHome = d.dockIconSizeMatchesHome, dockBackgroundAlpha = d.dockBackgroundAlpha)
-                "DRAWER" -> s.copy(drawerColumns = d.drawerColumns, drawerIconSizeMatchesHome = d.drawerIconSizeMatchesHome, drawerIconSizeStep = d.drawerIconSizeStep, drawerSearchAtBottom = d.drawerSearchAtBottom, drawerSearchPosition = d.drawerSearchPosition, showCategories = d.showCategories, categoryBarPosition = d.categoryBarPosition, showSystemApps = d.showSystemApps, hiddenPackages = d.hiddenPackages, categoryOrder = d.categoryOrder, hiddenCategories = d.hiddenCategories)
+                "HOME" -> s.copy(gridColumns = d.gridColumns, gridRows = d.gridRows, showIconLabels = d.showIconLabels, iconSizeStep = d.iconSizeStep, lockLayout = d.lockLayout, dockEnabled = d.dockEnabled, dockPosition = d.dockPosition, dockStyle = d.dockStyle, dockIconCount = d.dockIconCount, dockIconSizeDp = d.dockIconSizeDp, dockIconSizeMatchesHome = d.dockIconSizeMatchesHome, dockBackgroundAlpha = d.dockBackgroundAlpha)
+                "DRAWER" -> s.copy(drawerColumns = d.drawerColumns, drawerIconSizeMatchesHome = d.drawerIconSizeMatchesHome, drawerIconSizeStep = d.drawerIconSizeStep, drawerSearchPosition = d.drawerSearchPosition, showCategories = d.showCategories, categoryBarPosition = d.categoryBarPosition, showSystemApps = d.showSystemApps, hiddenPackages = d.hiddenPackages, categoryOrder = d.categoryOrder, hiddenCategories = d.hiddenCategories)
                 "APPEARANCE" -> resetAppearanceDefaults(s, d)
                 "GESTURES" -> s.copy(iconSwipeGesturesEnabled = d.iconSwipeGesturesEnabled, pairSwipeGesturesEnabled = d.pairSwipeGesturesEnabled, swipeDownOneFinger = d.swipeDownOneFinger, swipeDownTwoFingers = d.swipeDownTwoFingers)
                 "CONTROLLER" -> s.copy(contextualGamepadHintsEnabled = d.contextualGamepadHintsEnabled)
@@ -1292,22 +1302,6 @@ object LauncherSettings {
             .putFloat(KEY_GAME_HUB_SYSTEM_CARD_DIM, clamped).apply()
     }
 
-    fun setGameHubCompanionDim(context: Context, dim: Float) {
-        val clamped = snapPercentage(dim)
-        _prefs.value = _prefs.value.copy(gameHubCompanionDim = clamped)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putFloat(KEY_GAME_HUB_COMPANION_DIM, clamped).apply()
-    }
-
-    fun setGameHubCompanionBlur(context: Context, blurFraction: Float) {
-        val clamped = snapPercentage(blurFraction)
-        _prefs.value = _prefs.value.copy(gameHubCompanionBlur = clamped)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putFloat(KEY_GAME_HUB_COMPANION_BLUR_PCT, clamped)
-            .putInt(KEY_GAME_HUB_COMPANION_BLUR_DP, (clamped * 24f).roundToInt().coerceIn(0, 24))
-            .apply()
-    }
-
     fun setGameHubHeroDim(context: Context, dim: Float) {
         val clamped = snapPercentage(dim)
         _prefs.value = _prefs.value.copy(gameHubHeroDim = clamped)
@@ -1417,12 +1411,6 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubCornerRadius = style)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_GAME_HUB_CORNER_RADIUS, style).apply()
-    }
-
-    fun setGameHubGamesCornerRadius(context: Context, style: String) {
-        _prefs.value = _prefs.value.copy(gameHubGamesCornerRadius = style)
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_GAME_HUB_GAMES_CORNER_RADIUS, style).apply()
     }
 
     fun setGameHubBackdropBlur(context: Context, blurFraction: Float) {
@@ -1592,6 +1580,42 @@ object LauncherSettings {
         _prefs.value = _prefs.value.copy(gameHubGamePreferredScreens = updated)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_GAME_HUB_GAME_PREFERRED_SCREENS, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubSystemPreferredScreen(context: Context, systemId: String, screen: String?) {
+        val updated = _prefs.value.gameHubSystemPreferredScreens.toMutableMap()
+        if (screen.isNullOrBlank()) updated.remove(systemId) else updated[systemId] = screen
+        _prefs.value = _prefs.value.copy(gameHubSystemPreferredScreens = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_SYSTEM_PREFERRED_SCREENS, encodeStringMap(updated)).apply()
+    }
+
+    fun setGameHubDefaultDisc(context: Context, gameId: String, discFileName: String?) {
+        val updated = _prefs.value.gameHubDefaultDiscs.toMutableMap()
+        if (discFileName.isNullOrBlank()) updated.remove(gameId) else updated[gameId] = discFileName
+        _prefs.value = _prefs.value.copy(gameHubDefaultDiscs = updated)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GAME_HUB_DEFAULT_DISCS, encodeStringMap(updated)).apply()
+    }
+
+    fun resolveGamePreferredScreen(
+        prefs: LauncherPrefs,
+        gameId: String,
+        systemId: String,
+        isDualScreen: Boolean
+    ): String? {
+        if (!isDualScreen) return null
+        return prefs.gameHubGamePreferredScreens[gameId]?.takeIf { it == "primary" || it == "secondary" }
+            ?: prefs.gameHubSystemPreferredScreens[systemId]?.takeIf { it == "primary" || it == "secondary" }
+    }
+
+    fun resolveDefaultDisc(
+        game: com.pocketlauncher.data.games.GameEntry,
+        defaultDiscs: Map<String, String>
+    ): com.pocketlauncher.data.games.GameDisc? {
+        if (!game.isMultiDisc) return null
+        val savedName = defaultDiscs[game.id]?.takeIf { it.isNotBlank() } ?: return null
+        return game.discs.firstOrNull { it.fileName.equals(savedName, ignoreCase = true) }
     }
 
     fun setGameHubRetroArchCore(context: Context, systemId: String, coreFileName: String?) {

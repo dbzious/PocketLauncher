@@ -63,4 +63,92 @@ class BackupPreferencesTest {
         assertTrue(BackupManager.isValidDockEntry(DockSpecialRef.SMART_FOLDER_PKG, "GAMES", hasPkg, hasAct))
         assertTrue(BackupManager.isValidDockEntry(DockSpecialRef.POCKET_PAIR_PKG, "a|b", hasPkg, hasAct))
     }
+
+    @Test fun inspectBackupParsesFullBackupWithCredentialsAndRelinkWarning() {
+        val raw = """
+            {
+              "app": "PocketLauncher",
+              "schemaVersion": 3,
+              "exportedAt": 1735689600000,
+              "sourceInstallation": "install-retroid",
+              "sourceDevice": "Retroid Pocket Duo",
+              "settings": {
+                "game_hub_roms_uri": { "type": "string", "value": "content://com.android.externalstorage.documents/tree/SD%3Aroms" },
+                "game_hub_sgdb_api_key": { "type": "string", "value": "secret-key" }
+              },
+              "grid": {
+                "grid_items_primary": {
+                  "type": "string",
+                  "value": "[{\"id\":\"1\",\"type\":\"shortcut\",\"page\":0},{\"id\":\"2\",\"type\":\"folder\",\"page\":1},{\"id\":\"3\",\"type\":\"widget\",\"page\":1}]"
+                },
+                "grid_dock_primary": {
+                  "type": "string",
+                  "value": "[{\"slot\":0,\"packageName\":\"a\"},{\"slot\":1,\"packageName\":\"b\"}]"
+                },
+                "grid_items_secondary": {
+                  "type": "string",
+                  "value": "[{\"id\":\"4\",\"type\":\"shortcut\",\"page\":0}]"
+                }
+              },
+              "pocketHub": {
+                "collections": [{"id":"c1"}],
+                "smartCollections": [{"id":"s1"}],
+                "gameUserState": [{"systemId":"nes","fileName":"mario.nes"}],
+                "hiddenGameIds": ["nes:old.nes"],
+                "activityLog": { "sessions": [{"gameId":"nes:mario.nes"}] }
+              }
+            }
+        """.trimIndent()
+
+        val summary = BackupManager.inspectBackup(raw, currentInstallationId = "install-odin")
+        org.junit.Assert.assertNotNull(summary)
+        summary!!
+        org.junit.Assert.assertEquals(3, summary.schemaVersion)
+        org.junit.Assert.assertEquals(1735689600000L, summary.exportedAtMillis)
+        org.junit.Assert.assertEquals("Retroid Pocket Duo", summary.sourceDevice)
+        assertFalse(summary.isSameInstallation)
+        org.junit.Assert.assertEquals(2, summary.homeAppAndShortcutCount)
+        org.junit.Assert.assertEquals(1, summary.homeFolderCount)
+        org.junit.Assert.assertEquals(1, summary.homeWidgetCount)
+        org.junit.Assert.assertEquals(2, summary.dockItemCount)
+        org.junit.Assert.assertEquals(2, summary.screenCount)
+        org.junit.Assert.assertEquals(3, summary.totalPages)
+        assertTrue(summary.hasPocketHubData)
+        org.junit.Assert.assertEquals(2, summary.pocketHubCollectionsCount)
+        org.junit.Assert.assertEquals(1, summary.pocketHubMetadataCount)
+        org.junit.Assert.assertEquals(1, summary.pocketHubHiddenCount)
+        assertTrue(summary.hasActivityLog)
+        assertTrue(summary.includesCredentials)
+        assertTrue(summary.needsFolderRelink)
+
+        val sameDeviceSummary = BackupManager.inspectBackup(raw, currentInstallationId = "install-retroid")!!
+        assertTrue(sameDeviceSummary.isSameInstallation)
+        assertFalse(sameDeviceSummary.needsFolderRelink)
+    }
+
+    @Test fun inspectBackupHandlesLegacyMinimalBackupWithoutCredentials() {
+        val raw = """
+            {
+              "app": "PocketLauncher",
+              "schemaVersion": 1,
+              "settings": {},
+              "grid": {}
+            }
+        """.trimIndent()
+        val summary = BackupManager.inspectBackup(raw, currentInstallationId = "install-a")
+        org.junit.Assert.assertNotNull(summary)
+        summary!!
+        org.junit.Assert.assertEquals(1, summary.schemaVersion)
+        org.junit.Assert.assertNull(summary.sourceDevice)
+        org.junit.Assert.assertNull(summary.exportedAtMillis)
+        assertFalse(summary.hasPocketHubData)
+        assertFalse(summary.includesCredentials)
+        assertFalse(summary.needsFolderRelink)
+    }
+
+    @Test fun inspectBackupRejectsInvalidOrForeignJson() {
+        org.junit.Assert.assertNull(BackupManager.inspectBackup("not json", "install-a"))
+        org.junit.Assert.assertNull(BackupManager.inspectBackup("{\"app\":\"OtherApp\",\"schemaVersion\":1}", "install-a"))
+        org.junit.Assert.assertNull(BackupManager.inspectBackup("{\"app\":\"PocketLauncher\",\"schemaVersion\":99}", "install-a"))
+    }
 }
