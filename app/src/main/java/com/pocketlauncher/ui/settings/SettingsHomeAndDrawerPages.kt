@@ -309,35 +309,28 @@ internal fun SettingsHomePage(
                         }
                     }
                 }
-                AnimatedVisibility(visible = screenSettings.dockStyle == DockStyle.PHONE) {
-                    Column {
-                        SectionDivider()
-                        val sameDiff = syncActive && prefs.primary.dockIconSizeMatchesHome != prefs.secondary.dockIconSizeMatchesHome
-                        DifferingSettingWrapper(isDiffering = sameDiff) {
-                            SwitchRow(
-                                title = stringResource(R.string.settings_icon_same_home),
-                                subtitle = stringResource(R.string.settings_icon_same_home_sub),
-                                checked = screenSettings.dockIconSizeMatchesHome,
-                                onCheckedChange = { enabled ->
-                                    applySetting(sameDiff, false) { it.copy(dockIconSizeMatchesHome = enabled) }
-                                }
-                            )
+                SectionDivider()
+                val sameDiff = syncActive && prefs.primary.dockIconSizeMatchesHome != prefs.secondary.dockIconSizeMatchesHome
+                val combinedDockSizeDiff = dockSizeDiff || (screenSettings.dockStyle == DockStyle.PHONE && sameDiff)
+                DifferingSettingWrapper(isDiffering = combinedDockSizeDiff) {
+                    val step = IconSizePreset.entries.indices.minByOrNull { abs(IconSizePreset.entries[it].dp - screenSettings.dockIconSizeDp) } ?: 0
+                    val allowAuto = screenSettings.dockStyle == DockStyle.PHONE
+                    IconSizeSliderRow(
+                        selectedStep = step,
+                        allowAutoMatchHome = allowAuto,
+                        isAutoMatchHome = allowAuto && screenSettings.dockIconSizeMatchesHome,
+                        onAutoMatchHomeSelected = {
+                            applySetting(combinedDockSizeDiff, false) { it.copy(dockIconSizeMatchesHome = true) }
+                        },
+                        onStepChange = { selected ->
+                            applySetting(combinedDockSizeDiff, true) {
+                                it.copy(
+                                    dockIconSizeMatchesHome = false,
+                                    dockIconSizeDp = IconSizePreset.fromStep(selected).dp
+                                )
+                            }
                         }
-                    }
-                }
-                AnimatedVisibility(visible = screenSettings.dockStyle != DockStyle.PHONE || !screenSettings.dockIconSizeMatchesHome) {
-                    Column {
-                        SectionDivider()
-                        DifferingSettingWrapper(isDiffering = dockSizeDiff) {
-                            val step = IconSizePreset.entries.indices.minByOrNull { abs(IconSizePreset.entries[it].dp - screenSettings.dockIconSizeDp) } ?: 0
-                            IconSizeSliderRow(
-                                selectedStep = step,
-                                onStepChange = { selected ->
-                                    applySetting(dockSizeDiff, true) { it.copy(dockIconSizeDp = IconSizePreset.fromStep(selected).dp) }
-                                }
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -379,31 +372,26 @@ internal fun SettingsDrawerPage(
         }
     }
     SettingsCard {
-        Text(stringResource(R.string.settings_icon_size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         val sameDiff = syncActive && prefs.primary.drawerIconSizeMatchesHome != prefs.secondary.drawerIconSizeMatchesHome
         val sizeDiff = syncActive && prefs.primary.drawerIconSizeStep != prefs.secondary.drawerIconSizeStep
-        DifferingSettingWrapper(isDiffering = sameDiff) {
-            SwitchRow(
-                title = stringResource(R.string.settings_icon_same_home),
-                subtitle = stringResource(R.string.settings_icon_same_home_sub),
-                checked = screenSettings.drawerIconSizeMatchesHome,
-                onCheckedChange = { enabled ->
-                    applySetting(sameDiff, false) { it.copy(drawerIconSizeMatchesHome = enabled) }
+        val combinedSizeDiff = sameDiff || sizeDiff
+        DifferingSettingWrapper(isDiffering = combinedSizeDiff) {
+            IconSizeSliderRow(
+                selectedStep = screenSettings.drawerIconSizeStep,
+                allowAutoMatchHome = true,
+                isAutoMatchHome = screenSettings.drawerIconSizeMatchesHome,
+                onAutoMatchHomeSelected = {
+                    applySetting(combinedSizeDiff, false) { it.copy(drawerIconSizeMatchesHome = true) }
+                },
+                onStepChange = { step ->
+                    applySetting(combinedSizeDiff, false) {
+                        it.copy(
+                            drawerIconSizeMatchesHome = false,
+                            drawerIconSizeStep = step
+                        )
+                    }
                 }
             )
-        }
-        AnimatedVisibility(visible = !screenSettings.drawerIconSizeMatchesHome) {
-            Column {
-                SectionDivider()
-                DifferingSettingWrapper(isDiffering = sizeDiff) {
-                    IconSizeSliderRow(
-                        selectedStep = screenSettings.drawerIconSizeStep,
-                        onStepChange = { step ->
-                            applySetting(sizeDiff, false) { it.copy(drawerIconSizeStep = step) }
-                        }
-                    )
-                }
-            }
         }
     }
     SettingsCard {
@@ -480,8 +468,7 @@ internal fun SettingsDrawerPage(
                                     searchMenuExpanded = false
                                     applySetting(searchDiff, false) {
                                         it.copy(
-                                            drawerSearchPosition = pos,
-                                            drawerSearchAtBottom = pos == SearchBarPosition.BOTTOM
+                                            drawerSearchPosition = pos
                                         )
                                     }
                                 }

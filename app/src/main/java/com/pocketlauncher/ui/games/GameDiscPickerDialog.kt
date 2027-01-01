@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -55,7 +56,8 @@ import kotlinx.coroutines.launch
 internal fun GameDiscPickerDialog(
     game: GameEntry,
     lastPlayedDiscUri: String?,
-    onSelectDisc: (GameDisc) -> Unit,
+    defaultDiscFileName: String? = null,
+    onSelectDisc: (GameDisc, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -63,17 +65,34 @@ internal fun GameDiscPickerDialog(
     val discs = game.discs
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
-    var focusedIdx by remember(game.id, lastPlayedDiscUri) {
-        val lastIdx = discs.indexOfFirst { it.romUri == lastPlayedDiscUri }.coerceAtLeast(0)
+    var rememberAsDefault by remember(game.id, defaultDiscFileName) {
+        mutableStateOf(!defaultDiscFileName.isNullOrBlank())
+    }
+    // focusIdx: -1 = rememberAsDefault toggle, 0..discs.lastIndex = disc row
+    var focusedIdx by remember(game.id, lastPlayedDiscUri, defaultDiscFileName) {
+        val defIdx = defaultDiscFileName?.let { name ->
+            discs.indexOfFirst { it.fileName.equals(name, ignoreCase = true) }
+        } ?: -1
+        val lastIdx = if (defIdx >= 0) defIdx else discs.indexOfFirst { it.romUri == lastPlayedDiscUri }.coerceAtLeast(0)
         mutableIntStateOf(lastIdx)
     }
 
     fun moveFocus(delta: Int) {
         if (discs.isEmpty()) return
-        val next = (focusedIdx + delta).coerceIn(0, discs.lastIndex)
+        val next = (focusedIdx + delta).coerceIn(-1, discs.lastIndex)
         if (next != focusedIdx) {
             focusedIdx = next
-            scope.launch { listState.animateScrollToItem((next - 1).coerceAtLeast(0)) }
+            if (next >= 0) {
+                scope.launch { listState.animateScrollToItem((next - 1).coerceAtLeast(0)) }
+            }
+        }
+    }
+
+    fun activateFocused() {
+        if (focusedIdx == -1) {
+            rememberAsDefault = !rememberAsDefault
+        } else {
+            discs.getOrNull(focusedIdx)?.let { onSelectDisc(it, rememberAsDefault) }
         }
     }
 
@@ -90,7 +109,11 @@ internal fun GameDiscPickerDialog(
             GamepadAction.DPAD_UP -> { moveFocus(-1); true }
             GamepadAction.DPAD_DOWN -> { moveFocus(1); true }
             GamepadAction.ACTIVATE_PRIMARY -> {
-                discs.getOrNull(focusedIdx)?.let(onSelectDisc)
+                activateFocused()
+                true
+            }
+            GamepadAction.ACTIVATE_OPPOSITE -> {
+                rememberAsDefault = !rememberAsDefault
                 true
             }
             GamepadAction.BACK -> { onDismiss(); true }
@@ -123,7 +146,7 @@ internal fun GameDiscPickerDialog(
                     KeyEvent.KEYCODE_BUTTON_A,
                     KeyEvent.KEYCODE_DPAD_CENTER,
                     KeyEvent.KEYCODE_ENTER -> {
-                        if (native.action == KeyEvent.ACTION_UP) discs.getOrNull(focusedIdx)?.let(onSelectDisc)
+                        if (native.action == KeyEvent.ACTION_UP) activateFocused()
                         true
                     }
                     KeyEvent.KEYCODE_BUTTON_B,
@@ -172,34 +195,76 @@ internal fun GameDiscPickerDialog(
             }
         },
         content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                val toggleFocused = focusedIdx == -1
+                val toggleShape = RoundedCornerShape(14.dp)
+                Surface(
+                    shape = toggleShape,
+                    color = if (toggleFocused) colors.secondaryContainer else colors.surfaceContainerHigh.copy(alpha = 0.65f),
+                    border = BorderStroke(
+                        width = if (toggleFocused) 2.dp else 1.dp,
+                        color = if (toggleFocused) colors.primary else colors.outlineVariant.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(toggleShape)
+                        .clickable {
+                            focusedIdx = -1
+                            rememberAsDefault = !rememberAsDefault
+                        }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.pocket_hub_disc_remember_default),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = if (toggleFocused) colors.onSecondaryContainer else colors.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.Switch(
+                            checked = rememberAsDefault,
+                            onCheckedChange = {
+                                focusedIdx = -1
+                                rememberAsDefault = it
+                            }
+                        )
+                    }
+                }
             LazyColumn(
                 state = listState,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 310.dp)
+                    .heightIn(max = 260.dp)
                     .verticalFade(listState)
             ) {
                 itemsIndexed(discs, key = { idx, d -> "${d.romUri}#$idx" }) { idx, disc ->
                     val isFocused = idx == focusedIdx
+                    val isDefault = !defaultDiscFileName.isNullOrBlank() && disc.fileName.equals(defaultDiscFileName, ignoreCase = true)
                     val isLast = lastPlayedDiscUri != null && disc.romUri == lastPlayedDiscUri
                     val shape = RoundedCornerShape(16.dp)
                     Surface(
                         shape = shape,
                         color = when {
                             isFocused -> colors.secondaryContainer
-                            isLast -> colors.primaryContainer.copy(alpha = 0.45f)
+                            isDefault || isLast -> colors.primaryContainer.copy(alpha = 0.45f)
                             else -> colors.surfaceContainerHigh.copy(alpha = 0.7f)
                         },
                         border = when {
                             isFocused -> BorderStroke(2.dp, colors.primary)
-                            isLast -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f))
+                            isDefault || isLast -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f))
                             else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f))
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(shape)
-                            .clickable { onSelectDisc(disc) }
+                            .clickable { onSelectDisc(disc, rememberAsDefault) }
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -235,7 +300,20 @@ internal fun GameDiscPickerDialog(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (isLast) {
+                                    if (isDefault) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.primary
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.pocket_hub_disc_default_badge),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.onPrimary,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    } else if (isLast) {
                                         Surface(
                                             shape = CircleShape,
                                             color = colors.primaryContainer
@@ -267,6 +345,7 @@ internal fun GameDiscPickerDialog(
                         }
                     }
                 }
+            }
             }
         },
         footer = {

@@ -296,6 +296,29 @@ object HomeGridRepository {
         saveItems(context, screenKey, updated)
     }
 
+    fun hasSpaceForItem(
+        context: Context,
+        screenKey: String,
+        colSpan: Int,
+        rowSpan: Int,
+        config: GridConfig
+    ): Boolean {
+        if (_itemsByScreen.value[screenKey] == null) {
+            loadItems(context, screenKey)
+        }
+        val current = _itemsByScreen.value[screenKey] ?: emptyList()
+        val pageCount = (_pageCountByScreen.value[screenKey] ?: 1).coerceAtLeast(1)
+        if (pageCount < MAX_PAGES) return true
+        val clampedColSpan = colSpan.coerceIn(1, config.columns)
+        val clampedRowSpan = rowSpan.coerceIn(1, config.rows)
+        for (page in 0 until pageCount) {
+            if (findFreeRect(current, page, clampedColSpan, clampedRowSpan, config) != null) {
+                return true
+            }
+        }
+        return false
+    }
+
     fun addPinnedShortcut(
         context: Context,
         screenKey: String,

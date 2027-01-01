@@ -175,7 +175,7 @@ enum class GameSystem(
     SGB("sgb", "SGB", "Super Game Boy", "sgb", setOf("sgb"), setOf("7z", "gb", "gbc", "sgb", "zip"), 127, "Nintendo - Game Boy", 4, 4, ConsoleFamily.NINTENDO),
     SNESNA("snesna", "SNES", "SNES (NA)", "snesna", setOf("snesna"), setOf("7z", "bin", "bml", "bs", "bsx", "dx2", "fig", "gd3", "gd7", "mgd", "sfc", "smc", "st", "swc", "zip"), 4, "Nintendo - Super Nintendo Entertainment System", 3, 6, ConsoleFamily.NINTENDO),
     SPECTRAVIDEO("spectravideo", "SVI", "Spectravideo", "spectravideo", setOf("spectravideo"), setOf("7z", "cas", "col", "dsk", "m3u", "mx1", "mx2", "ri", "rom", "sc", "sg", "zip"), 218, null, null, 4942, ConsoleFamily.OTHER),
-    STEAM("steam", "STM", "Steam", "steam", setOf("steam"), setOf("steam"), null, null, null, 1, ConsoleFamily.MICROSOFT),
+    STEAM("steam", "PC", "Steam", "steam", setOf("steam"), setOf("steam"), null, null, null, 1, ConsoleFamily.MICROSOFT),
     STV("stv", "STV", "Sega ST-V", "stv", setOf("stv"), setOf("7z", "zip"), 69, null, null, 23, ConsoleFamily.SEGA),
     SUFAMI("sufami", "SUFA", "SuFami Turbo", "sufami", setOf("sufami"), setOf("7z", "bml", "bs", "fig", "sfc", "smc", "st", "zip"), 108, "Nintendo - Sufami Turbo", 3, 6, ConsoleFamily.NINTENDO),
     SUPERGRAFX("supergrafx", "SGX", "SuperGrafx", "supergrafx", setOf("supergrafx", "sgx"), setOf("7z", "ccd", "chd", "cue", "pce", "rom", "sgx", "zip"), 105, "NEC - PC Engine SuperGrafx", 8, 34, ConsoleFamily.NEC),

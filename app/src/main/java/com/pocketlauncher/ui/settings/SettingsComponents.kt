@@ -426,15 +426,37 @@ internal fun SettingsCard(content: @Composable () -> Unit) {
 @Composable
 internal fun IconSizeSliderRow(
     selectedStep: Int,
-    onStepChange: (Int) -> Unit
+    onStepChange: (Int) -> Unit,
+    allowAutoMatchHome: Boolean = false,
+    isAutoMatchHome: Boolean = false,
+    onAutoMatchHomeSelected: () -> Unit = {}
 ) {
-    val preset = IconSizePreset.fromStep(selectedStep)
+    val maxPos = if (allowAutoMatchHome) 5 else 4
+    val sliderPos = when {
+        allowAutoMatchHome && isAutoMatchHome -> 0
+        allowAutoMatchHome -> (selectedStep + 1).coerceIn(1, 5)
+        else -> selectedStep.coerceIn(0, 4)
+    }
+    fun selectPos(pos: Int) {
+        val clamped = pos.coerceIn(0, maxPos)
+        if (allowAutoMatchHome) {
+            if (clamped == 0) onAutoMatchHomeSelected()
+            else onStepChange((clamped - 1).coerceIn(0, 4))
+        } else {
+            onStepChange(clamped)
+        }
+    }
+    val valueLabel = if (allowAutoMatchHome && isAutoMatchHome) {
+        stringResource(R.string.settings_icon_size_auto_home)
+    } else {
+        IconSizePreset.fromStep(selectedStep).label
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .settingsFocusable(
-                onLeft = { if (selectedStep > 0) onStepChange(selectedStep - 1) },
-                onRight = { if (selectedStep < 4) onStepChange(selectedStep + 1) }
+                onLeft = { if (sliderPos > 0) selectPos(sliderPos - 1) },
+                onRight = { if (sliderPos < maxPos) selectPos(sliderPos + 1) }
             )
             .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
@@ -449,7 +471,7 @@ internal fun IconSizeSliderRow(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = preset.label,
+                text = valueLabel,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
@@ -457,10 +479,10 @@ internal fun IconSizeSliderRow(
         }
 
         Slider(
-            value = selectedStep.toFloat(),
-            onValueChange = { onStepChange(it.roundToInt().coerceIn(0, 4)) },
-            valueRange = 0f..4f,
-            steps = 3,
+            value = sliderPos.toFloat(),
+            onValueChange = { selectPos(it.roundToInt()) },
+            valueRange = 0f..maxPos.toFloat(),
+            steps = maxPos - 1,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -470,12 +492,22 @@ internal fun IconSizeSliderRow(
                 .padding(horizontal = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            if (allowAutoMatchHome) {
+                Text(
+                    text = stringResource(R.string.settings_icon_size_auto),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (sliderPos == 0) FontWeight.Bold else FontWeight.Normal,
+                    color = if (sliderPos == 0) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             IconSizePreset.entries.forEachIndexed { index, item ->
+                val tickPos = if (allowAutoMatchHome) index + 1 else index
                 Text(
                     text = item.label,
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (index == selectedStep) FontWeight.Bold else FontWeight.Normal,
-                    color = if (index == selectedStep) MaterialTheme.colorScheme.primary
+                    fontWeight = if (tickPos == sliderPos) FontWeight.Bold else FontWeight.Normal,
+                    color = if (tickPos == sliderPos) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -490,7 +522,11 @@ internal fun IconPackPickerDialog(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(decorFitsSystemWindows = false)
+    ) {
+        com.pocketlauncher.ui.components.ConfigureDialogWindow(dimBehind = true)
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,

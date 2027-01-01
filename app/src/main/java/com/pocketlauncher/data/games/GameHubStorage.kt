@@ -13,9 +13,12 @@ object GameHubStorage {
     const val LEGACY_FOLDER_NAME = "GameHub"
     const val MEDIA_ROOT_FOLDER = "downloaded_media"
     const val LEGACY_MEDIA_ROOT_FOLDER = "media"
+    const val DELETED_BACKUP_FOLDER = "deleted"
     private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp")
     private val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mkv")
     private val MANUAL_EXTENSIONS = setOf("pdf")
+    private val JUNK_MEDIA_EXTENSIONS = setOf("json", "xml", "txt", "nfo", "ini", "cfg", "db", "ds_store")
+    private val JUNK_MEDIA_FILENAMES = setOf("metadata.txt", "systeminfo.txt", "gamelist.xml", "thumbs.db", ".ds_store")
 
     const val MEDIA_COVERS = "covers"
     const val MEDIA_BACKCOVERS = "backcovers"
@@ -71,21 +74,67 @@ object GameHubStorage {
 
     fun defaultDisplayPath(context: Context): String {
         val abs = defaultRootDir(context).absolutePath
-        return formatDisplayPath(abs, null)
+        return formatDisplayPath(abs, null, context)
     }
 
-    fun formatDisplayPath(defaultAbsolutePath: String, customTreeUri: String?): String {
+    private fun resolveVolumeLabel(context: Context?, rawVolume: String): String {
+        val isPrimary = rawVolume.equals("primary", ignoreCase = true)
+        if (context != null) {
+            val sm = runCatching {
+                context.getSystemService(Context.STORAGE_SERVICE) as? android.os.storage.StorageManager
+            }.getOrNull()
+            if (sm != null) {
+                val vol = if (isPrimary) {
+                    runCatching { sm.primaryStorageVolume }.getOrNull()
+                } else {
+                    runCatching {
+                        sm.storageVolumes.firstOrNull { v ->
+                            v.uuid?.equals(rawVolume, ignoreCase = true) == true
+                        }
+                    }.getOrNull()
+                }
+                val desc = vol?.let { runCatching { it.getDescription(context) }.getOrNull() }
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                if (desc != null) return desc
+            }
+        }
+        return when {
+            isPrimary -> "Internal"
+            rawVolume.isNotBlank() -> rawVolume
+            else -> ""
+        }
+    }
+
+    fun formatDisplayPath(
+        defaultAbsolutePath: String,
+        customTreeUri: String?,
+        context: Context? = null
+    ): String {
         if (!customTreeUri.isNullOrBlank()) {
             val decoded = runCatching {
                 java.net.URLDecoder.decode(customTreeUri, "UTF-8")
             }.getOrDefault(customTreeUri)
-            val afterColon = decoded.substringAfterLast(':', decoded)
-            return afterColon.ifBlank { decoded }
+            val treePart = decoded.substringAfter("/tree/", decoded).substringBefore("/document/")
+            val colonIdx = treePart.indexOf(':')
+            if (colonIdx >= 0) {
+                val rawVolume = treePart.substring(0, colonIdx).trim('/')
+                val relPath = treePart.substring(colonIdx + 1).trim('/')
+                val volumeLabel = resolveVolumeLabel(context, rawVolume)
+                return when {
+                    volumeLabel.isNotBlank() && relPath.isNotBlank() -> "$volumeLabel/$relPath"
+                    volumeLabel.isNotBlank() -> "$volumeLabel/"
+                    relPath.isNotBlank() -> relPath
+                    else -> decoded
+                }
+            }
+            return treePart.ifBlank { decoded }
         }
         val marker = "/Android/data/"
         val idx = defaultAbsolutePath.indexOf(marker)
         return if (idx >= 0) {
-            defaultAbsolutePath.substring(idx + 1)
+            val primaryLabel = resolveVolumeLabel(context, "primary")
+            "$primaryLabel/${defaultAbsolutePath.substring(idx + 1)}"
         } else {
             defaultAbsolutePath
         }
@@ -113,6 +162,45 @@ object GameHubStorage {
         val rootCanonical = root.canonicalPath + File.separator
         target.canonicalPath.startsWith(rootCanonical)
     }.getOrDefault(false)
+
+    fun saveMediaFile(
+        context: Context,
+        customTreeUri: String?,
+        systemId: String,
+        mediaType: String,
+        baseName: String,
+        extension: String,
+        sourceFile: File
+    ): String? {
+        if (!sourceFile.isFile) return null
+        val safeSystem = systemStorageFolderName(systemId)
+        val safeMediaType = sanitizeFileName(mediaType)
+        val safeBase = sanitizeFileName(baseName)
+        val safeExt = sanitizeExt(extension)
+        val fileName = "$safeBase.$safeExt"
+        if (!customTreeUri.isNullOrBlank()) {
+            val saved = saveToSafTree(
+                context = context,
+                treeUri = Uri.parse(customTreeUri),
+                segments = listOf(MEDIA_ROOT_FOLDER, safeSystem, safeMediaType),
+                fileName = fileName,
+                mimeType = mimeForExtension(safeExt),
+                writePayload = { out -> sourceFile.inputStream().use { inp -> inp.copyTo(out, 64 * 1024) } }
+            )
+            if (saved != null) return saved
+        }
+        return runCatching {
+            val root = defaultRootDir(context)
+            val dir = File(root, "$MEDIA_ROOT_FOLDER/$safeSystem/$safeMediaType")
+            val outFile = File(dir, fileName)
+            if (!isInsideRoot(root, outFile)) return@runCatching null
+            if (!dir.exists()) dir.mkdirs()
+            sourceFile.inputStream().use { inp ->
+                outFile.outputStream().use { out -> inp.copyTo(out, 64 * 1024) }
+            }
+            Uri.fromFile(outFile).toString()
+        }.getOrNull()
+    }
 
     fun saveMediaBytes(
         context: Context,
@@ -200,13 +288,32 @@ object GameHubStorage {
         return combined
     }
 
+    private fun resolveSafMediaRootDocIds(context: Context, treeUri: Uri): List<String> {
+        val cacheKey = treeUri.toString()
+        synchronized(safDirLock) {
+            safMediaRootDocIdsCache[cacheKey]?.let { return it }
+        }
+        val treeRootId = DocumentsContract.getTreeDocumentId(treeUri)
+        val rootDirs = queryChildren(context, treeUri, treeRootId).filter { it.isDirectory }
+        // Read legacy `media/` first (only if it actually exists), then canonical `downloaded_media/`.
+        val resolved = buildList {
+            rootDirs.firstOrNull { it.name.equals(LEGACY_MEDIA_ROOT_FOLDER, ignoreCase = true) }
+                ?.let { add(it.docId) }
+            rootDirs.firstOrNull { it.name.equals(MEDIA_ROOT_FOLDER, ignoreCase = true) }
+                ?.let { add(it.docId) }
+        }
+        synchronized(safDirLock) {
+            safMediaRootDocIdsCache[cacheKey] = resolved
+        }
+        return resolved
+    }
+
     private fun scanSafSystemMedia(context: Context, treeUri: Uri, systemId: String): SystemMediaIndex {
         var combined = SystemMediaIndex()
-        val treeRootId = DocumentsContract.getTreeDocumentId(treeUri)
-        val roots = listOf(LEGACY_MEDIA_ROOT_FOLDER, MEDIA_ROOT_FOLDER)
+        val mediaRootDocIds = resolveSafMediaRootDocIds(context, treeUri)
+        if (mediaRootDocIds.isEmpty()) return combined
         val sysNames = systemReadFolderNames(systemId)
-        for (mediaRootName in roots) {
-            val mediaDocId = findChildDir(context, treeUri, treeRootId, mediaRootName) ?: continue
+        for (mediaDocId in mediaRootDocIds) {
             for (sysFolder in sysNames) {
                 val sysDocId = findChildDir(context, treeUri, mediaDocId, sysFolder) ?: continue
                 val mediaTypeDirs = queryChildren(context, treeUri, sysDocId).filter { it.isDirectory }
@@ -238,16 +345,25 @@ object GameHubStorage {
         return combined
     }
 
+    data class VideoCleanupPlan(
+        val localFiles: List<File> = emptyList(),
+        val safVideos: List<SafChild> = emptyList()
+    ) {
+        val totalFiles: Int get() = localFiles.size + safVideos.size
+        val totalBytes: Long get() = localFiles.sumOf { it.length().coerceAtLeast(0L) } + safVideos.sumOf { it.sizeBytes }
+        val isEmpty: Boolean get() = totalFiles == 0
+    }
+
     /**
-     * Deletes all downloaded videos in default PocketHub storage (and custom SAF storage if set).
-     * Returns the number of deleted video files.
+     * Scans default storage and optional custom SAF tree for downloaded video previews without deleting anything.
      */
-    fun deleteAllVideos(
+    fun scanDownloadedVideos(
         context: Context,
         customTreeUri: String?,
         onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
-    ): Int {
+    ): VideoCleanupPlan {
         val localFiles = mutableListOf<File>()
+        var scanned = 0
         runCatching {
             listOf(LEGACY_MEDIA_ROOT_FOLDER, MEDIA_ROOT_FOLDER).forEach { rootName ->
                 val mediaRoot = File(defaultRootDir(context), rootName)
@@ -255,7 +371,11 @@ object GameHubStorage {
                     mediaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
                         val videoDir = File(sysDir, MEDIA_VIDEOS)
                         if (videoDir.isDirectory) {
-                            videoDir.listFiles()?.filter { it.isFile }?.let { localFiles += it }
+                            videoDir.listFiles()?.filter { it.isFile }?.forEach { f ->
+                                localFiles += f
+                                scanned++
+                                if (scanned % 25 == 0) onProgress?.invoke(scanned, 0, f.name)
+                            }
                         }
                     }
                 }
@@ -270,22 +390,37 @@ object GameHubStorage {
                     val mediaDocId = findChildDir(context, treeUri, treeRootId, rootName) ?: return@forEach
                     queryChildren(context, treeUri, mediaDocId).filter { it.isDirectory }.forEach { sysDir ->
                         val videosDocId = findChildDir(context, treeUri, sysDir.docId, MEDIA_VIDEOS) ?: return@forEach
-                        safVideos += queryChildren(context, treeUri, videosDocId).filter { !it.isDirectory }
+                        queryChildren(context, treeUri, videosDocId).filter { !it.isDirectory }.forEach { child ->
+                            safVideos += child
+                            scanned++
+                            if (scanned % 25 == 0) onProgress?.invoke(scanned, 0, child.name)
+                        }
                     }
                 }
             }
         }
-        val total = localFiles.size + safVideos.size
+        return VideoCleanupPlan(localFiles = localFiles, safVideos = safVideos)
+    }
+
+    /**
+     * Deletes all video files collected in [plan] and returns the number of deleted files.
+     */
+    fun executeDeleteVideos(
+        context: Context,
+        plan: VideoCleanupPlan,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
+    ): Int {
+        val total = plan.totalFiles
         var processed = 0
         var deleted = 0
-        localFiles.forEach { f ->
+        plan.localFiles.forEach { f ->
             processed++
             onProgress?.invoke(processed, total, f.name)
             if (runCatching { f.delete() }.getOrDefault(false)) deleted++
             val parent = f.parentFile
             if (parent != null && parent.list()?.isEmpty() == true) runCatching { parent.delete() }
         }
-        safVideos.forEach { child ->
+        plan.safVideos.forEach { child ->
             processed++
             onProgress?.invoke(processed, total, child.name)
             if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, child.uri) }.getOrDefault(false)) {
@@ -293,6 +428,569 @@ object GameHubStorage {
             }
         }
         return deleted
+    }
+
+    /**
+     * Deletes all downloaded videos in default PocketHub storage (and custom SAF storage if set).
+     * Returns the number of deleted video files.
+     */
+    fun deleteAllVideos(
+        context: Context,
+        customTreeUri: String?,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
+    ): Int {
+        val plan = scanDownloadedVideos(context, customTreeUri, onProgress)
+        if (plan.isEmpty) return 0
+        return executeDeleteVideos(context, plan, onProgress)
+    }
+
+    data class OrphanFileItem(
+        val file: File,
+        val relativePath: String,
+        val sizeBytes: Long
+    )
+
+    data class OrphanSafItem(
+        val treeUri: Uri,
+        val parentDocId: String,
+        val child: SafChild,
+        val relativeSegments: List<String>
+    )
+
+    data class OrphanWholeLocalDir(
+        val dir: File,
+        val relativePath: String,
+        val fileCount: Int,
+        val dirCount: Int,
+        val totalBytes: Long
+    )
+
+    data class OrphanWholeSafDir(
+        val treeUri: Uri,
+        val mediaDocId: String,
+        val sysDir: SafChild,
+        val mediaFolderName: String,
+        val fileCount: Int,
+        val dirCount: Int,
+        val totalBytes: Long
+    )
+
+    data class OrphanMetadataCleanup(
+        val systemId: String,
+        val removedCount: Int,
+        val filteredMetadata: Map<String, LocalGameMetadata>
+    )
+
+    data class OrphanCleanupPlan(
+        val fileItems: List<OrphanFileItem> = emptyList(),
+        val wholeLocalDirs: List<OrphanWholeLocalDir> = emptyList(),
+        val emptyDirCount: Int = 0,
+        val safItems: List<OrphanSafItem> = emptyList(),
+        val wholeSafDirs: List<OrphanWholeSafDir> = emptyList(),
+        val safMediaRootIds: List<Pair<Uri, String>> = emptyList(),
+        val safEmptyDirCount: Int = 0,
+        val metadataCleanups: List<OrphanMetadataCleanup> = emptyList(),
+        val customTreeUri: String? = null
+    ) {
+        val totalFiles: Int
+            get() = fileItems.size + safItems.size +
+                wholeLocalDirs.sumOf { it.fileCount } + wholeSafDirs.sumOf { it.fileCount }
+        val totalMetadataEntries: Int get() = metadataCleanups.sumOf { it.removedCount }
+        val totalEmptyDirs: Int
+            get() = emptyDirCount + safEmptyDirCount +
+                wholeLocalDirs.sumOf { it.dirCount } + wholeSafDirs.sumOf { it.dirCount }
+        val totalBytes: Long
+            get() = fileItems.sumOf { it.sizeBytes } + safItems.sumOf { it.child.sizeBytes } +
+                wholeLocalDirs.sumOf { it.totalBytes } + wholeSafDirs.sumOf { it.totalBytes }
+        val isEmpty: Boolean get() = totalFiles == 0 && totalMetadataEntries == 0 && totalEmptyDirs == 0
+    }
+
+    data class OrphanCleanupResult(
+        val cleanedFiles: Int,
+        val prunedDirs: Int,
+        val cleanedMetadata: Int,
+        val movedToBackup: Boolean
+    ) {
+        val totalCleaned: Int get() = cleanedFiles + prunedDirs + cleanedMetadata
+    }
+
+    internal fun isOrphanedMediaFile(
+        fileName: String,
+        depthFromSystemDir: Int,
+        validKeysForSystem: Set<String>
+    ): Boolean {
+        val lowerName = fileName.lowercase(Locale.ROOT)
+        if (lowerName == ".nomedia") return false
+        if (validKeysForSystem.isEmpty()) return true
+        if (lowerName in JUNK_MEDIA_FILENAMES) return true
+        val ext = lowerName.substringAfterLast('.', "")
+        if (ext in JUNK_MEDIA_EXTENSIONS) return true
+        // Loose files directly inside <mediaRoot>/<sysDir>/ (depth 1 from system dir) are not PocketLauncher media.
+        if (depthFromSystemDir <= 1) return true
+        val key = GameLibraryUtils.romBaseName(fileName).lowercase(Locale.ROOT)
+        return key !in validKeysForSystem
+    }
+
+    /**
+     * Scans default storage and optional custom SAF tree for orphaned media files,
+     * ES-DE leftover sidecars (json/xml/txt), empty directories, and stale metadata entries
+     * without modifying anything on disk.
+     */
+    fun scanOrphanedMedia(
+        context: Context,
+        customTreeUri: String?,
+        validBaseKeysBySystem: Map<String, Set<String>>,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
+    ): OrphanCleanupPlan {
+        val expandedValidKeys = buildMap<String, Set<String>> {
+            validBaseKeysBySystem.forEach { (sysId, keys) ->
+                put(sysId.lowercase(Locale.ROOT), keys)
+                put(systemStorageFolderName(sysId).lowercase(Locale.ROOT), keys)
+            }
+        }
+        val fileItems = mutableListOf<OrphanFileItem>()
+        val wholeLocalDirs = mutableListOf<OrphanWholeLocalDir>()
+        var localEmptyDirs = 0
+        val metadataCleanups = mutableListOf<OrphanMetadataCleanup>()
+
+        // 1. Default file system storage
+        runCatching {
+            val root = defaultRootDir(context)
+            listOf(LEGACY_MEDIA_ROOT_FOLDER, MEDIA_ROOT_FOLDER).forEach { folderName ->
+                val mediaRoot = File(root, folderName)
+                if (mediaRoot.isDirectory) {
+                    mediaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
+                        val sysNameLower = sysDir.name.lowercase(Locale.ROOT)
+                        val validKeys = expandedValidKeys[sysNameLower].orEmpty()
+                        if (validKeys.isEmpty()) {
+                            var fCount = 0
+                            var dCount = 1
+                            var bytes = 0L
+                            fun countAll(dir: File) {
+                                dir.listFiles()?.forEach { child ->
+                                    if (child.isDirectory) {
+                                        dCount++
+                                        countAll(child)
+                                    } else if (child.isFile) {
+                                        fCount++
+                                        bytes += child.length().coerceAtLeast(0L)
+                                    }
+                                }
+                            }
+                            countAll(sysDir)
+                            wholeLocalDirs += OrphanWholeLocalDir(
+                                dir = sysDir,
+                                relativePath = "$folderName/${sysDir.name}",
+                                fileCount = fCount,
+                                dirCount = dCount,
+                                totalBytes = bytes
+                            )
+                        } else {
+                            val (items, emptyDirs) = scanSingleLocalSystemDir(sysDir, "$folderName/${sysDir.name}", validKeys, onProgress)
+                            fileItems += items
+                            localEmptyDirs += emptyDirs
+                        }
+                    }
+                }
+            }
+            val metaRoot = File(root, "metadata")
+            if (metaRoot.isDirectory) {
+                metaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
+                    val sysId = sysDir.name
+                    val validKeys = validBaseKeysBySystem[sysId]
+                    val existing = readSystemMetadata(context, null, sysId)
+                    if (existing.isNotEmpty()) {
+                        val filtered = if (validKeys.isNullOrEmpty()) emptyMap()
+                        else existing.filterKeys { k -> k in validKeys }
+                        val removed = existing.size - filtered.size
+                        if (removed > 0) {
+                            metadataCleanups += OrphanMetadataCleanup(sysId, removed, filtered)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Custom SAF data tree if configured
+        val safItems = mutableListOf<OrphanSafItem>()
+        val wholeSafDirs = mutableListOf<OrphanWholeSafDir>()
+        val safMediaRootIds = mutableListOf<Pair<Uri, String>>()
+        var safEmptyDirs = 0
+        if (!customTreeUri.isNullOrBlank()) {
+            runCatching {
+                val treeUri = Uri.parse(customTreeUri)
+                val treeRootId = DocumentsContract.getTreeDocumentId(treeUri)
+                var scannedCount = 0
+                listOf(LEGACY_MEDIA_ROOT_FOLDER, MEDIA_ROOT_FOLDER).forEach { mediaFolderName ->
+                    val mediaDocId = findChildDir(context, treeUri, treeRootId, mediaFolderName) ?: return@forEach
+                    safMediaRootIds += treeUri to mediaDocId
+                    val sysDirs = queryChildren(context, treeUri, mediaDocId).filter { it.isDirectory }
+                    sysDirs.forEach { sysDir ->
+                        val sysNameLower = sysDir.name.lowercase(Locale.ROOT)
+                        val validKeys = expandedValidKeys[sysNameLower].orEmpty()
+                        if (validKeys.isEmpty()) {
+                            var fCount = 0
+                            var dCount = 1
+                            var bytes = 0L
+                            fun countSafAll(parentDocId: String) {
+                                val children = queryChildrenStrict(context, treeUri, parentDocId) ?: return
+                                children.forEach { child ->
+                                    if (child.isDirectory) {
+                                        dCount++
+                                        countSafAll(child.docId)
+                                    } else {
+                                        fCount++
+                                        bytes += child.sizeBytes
+                                        scannedCount++
+                                        if (scannedCount % 25 == 0) {
+                                            onProgress?.invoke(scannedCount, 0, child.name)
+                                        }
+                                    }
+                                }
+                            }
+                            countSafAll(sysDir.docId)
+                            wholeSafDirs += OrphanWholeSafDir(
+                                treeUri = treeUri,
+                                mediaDocId = mediaDocId,
+                                sysDir = sysDir,
+                                mediaFolderName = mediaFolderName,
+                                fileCount = fCount,
+                                dirCount = dCount,
+                                totalBytes = bytes
+                            )
+                        } else {
+                            fun walkSafDir(parentDocId: String, depth: Int, relSegments: List<String>): Boolean {
+                                val children = queryChildrenStrict(context, treeUri, parentDocId) ?: return true
+                                var hasKeptContent = false
+                                children.forEach { child ->
+                                    if (child.isDirectory) {
+                                        val subHasKept = walkSafDir(child.docId, depth + 1, relSegments + child.name)
+                                        if (subHasKept) {
+                                            hasKeptContent = true
+                                        } else {
+                                            safEmptyDirs++
+                                        }
+                                    } else {
+                                        scannedCount++
+                                        if (scannedCount % 25 == 0) {
+                                            onProgress?.invoke(scannedCount, 0, child.name)
+                                        }
+                                        if (isOrphanedMediaFile(child.name, depth, validKeys)) {
+                                            safItems += OrphanSafItem(
+                                                treeUri = treeUri,
+                                                parentDocId = parentDocId,
+                                                child = child,
+                                                relativeSegments = relSegments
+                                            )
+                                        } else {
+                                            hasKeptContent = true
+                                        }
+                                    }
+                                }
+                                return hasKeptContent
+                            }
+                            val sysHasKept = walkSafDir(sysDir.docId, 1, listOf(mediaFolderName, sysDir.name))
+                            if (!sysHasKept) {
+                                safEmptyDirs++
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return OrphanCleanupPlan(
+            fileItems = fileItems,
+            wholeLocalDirs = wholeLocalDirs,
+            emptyDirCount = localEmptyDirs,
+            safItems = safItems,
+            wholeSafDirs = wholeSafDirs,
+            safMediaRootIds = safMediaRootIds,
+            safEmptyDirCount = safEmptyDirs,
+            metadataCleanups = metadataCleanups,
+            customTreeUri = customTreeUri
+        )
+    }
+
+    /**
+     * Executes a previously scanned [OrphanCleanupPlan].
+     * Always wipes any previous `deleted/` backup folder first, then either deletes orphaned files
+     * directly or moves them into `deleted/` for safekeeping until the next cleanup run.
+     */
+    fun executeOrphanCleanup(
+        context: Context,
+        plan: OrphanCleanupPlan,
+        backupToDeletedFolder: Boolean,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
+    ): OrphanCleanupResult {
+        val defaultRoot = defaultRootDir(context)
+        // Always wipe previous backup folder on every cleanup pass
+        runCatching {
+            val prevLocalDeleted = File(defaultRoot, DELETED_BACKUP_FOLDER)
+            if (prevLocalDeleted.exists()) prevLocalDeleted.deleteRecursively()
+        }
+        if (!plan.customTreeUri.isNullOrBlank()) {
+            runCatching {
+                val treeUri = Uri.parse(plan.customTreeUri)
+                val treeRootId = DocumentsContract.getTreeDocumentId(treeUri)
+                val prevSafDeleted = findChildDir(context, treeUri, treeRootId, DELETED_BACKUP_FOLDER)
+                if (prevSafDeleted != null) {
+                    val prevUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, prevSafDeleted)
+                    DocumentsContract.deleteDocument(context.contentResolver, prevUri)
+                    evictSafDirCache(treeUri)
+                }
+            }
+        }
+
+        val totalWork = plan.fileItems.size + plan.safItems.size + plan.wholeLocalDirs.size + plan.wholeSafDirs.size
+        var processed = 0
+        var cleanedFiles = 0
+        var prunedDirs = 0
+
+        // 1a. Whole unused local system directories (fast single rename or recursive delete)
+        val localBackupRoot = File(defaultRoot, DELETED_BACKUP_FOLDER)
+        plan.wholeLocalDirs.forEach { item ->
+            processed++
+            onProgress?.invoke(processed, totalWork, item.dir.name)
+            val ok = if (backupToDeletedFolder) {
+                moveLocalDirToBackup(item.dir, File(localBackupRoot, item.relativePath))
+            } else {
+                item.dir.deleteRecursively()
+            }
+            if (ok) {
+                cleanedFiles += item.fileCount
+                prunedDirs += item.dirCount
+            }
+        }
+
+        // 1b. Individual local file items
+        plan.fileItems.forEach { item ->
+            processed++
+            onProgress?.invoke(processed, totalWork, item.file.name)
+            val ok = if (backupToDeletedFolder) {
+                moveLocalFileToBackup(item.file, File(localBackupRoot, item.relativePath))
+            } else {
+                item.file.delete()
+            }
+            if (ok) cleanedFiles++
+        }
+
+        // 2a. Whole unused SAF system directories (single deleteDocument or moveDocument per system!)
+        plan.wholeSafDirs.forEach { item ->
+            processed++
+            onProgress?.invoke(processed, totalWork, item.sysDir.name)
+            val ok = if (backupToDeletedFolder) {
+                moveSafDirToBackup(context, item)
+            } else {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, item.sysDir.uri) }.getOrDefault(false)
+            }
+            if (ok) {
+                cleanedFiles += item.fileCount
+                prunedDirs += item.dirCount
+            }
+        }
+
+        // 2b. Individual SAF items
+        plan.safItems.forEach { item ->
+            processed++
+            onProgress?.invoke(processed, totalWork, item.child.name)
+            val ok = if (backupToDeletedFolder) {
+                moveSafFileToBackup(context, item)
+            } else {
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, item.child.uri) }.getOrDefault(false)
+            }
+            if (ok) cleanedFiles++
+        }
+
+        // 3. Metadata cleanups
+        var cleanedMetadata = 0
+        plan.metadataCleanups.forEach { mc ->
+            runCatching {
+                writeSystemMetadata(context, null, mc.systemId, mc.filteredMetadata)
+                cleanedMetadata += mc.removedCount
+            }
+        }
+
+        // 4. Prune remaining empty directories bottom-up on local storage and SAF
+        runCatching {
+            listOf(LEGACY_MEDIA_ROOT_FOLDER, MEDIA_ROOT_FOLDER).forEach { folderName ->
+                prunedDirs += pruneEmptyDirsBottomUp(File(defaultRoot, folderName))
+            }
+        }
+        plan.safMediaRootIds.forEach { (treeUri, mediaDocId) ->
+            runCatching {
+                prunedDirs += pruneEmptySafDirsBottomUp(context, treeUri, mediaDocId)
+                prunedDirs += pruneEmptyDuplicateSafDirs(context, treeUri, mediaDocId)
+                evictSafDirCache(treeUri)
+            }
+        }
+
+        return OrphanCleanupResult(
+            cleanedFiles = cleanedFiles,
+            prunedDirs = prunedDirs,
+            cleanedMetadata = cleanedMetadata,
+            movedToBackup = backupToDeletedFolder
+        )
+    }
+
+    private fun moveLocalDirToBackup(srcDir: File, destDir: File): Boolean = runCatching {
+        destDir.parentFile?.mkdirs()
+        if (destDir.exists()) destDir.deleteRecursively()
+        if (srcDir.renameTo(destDir)) return@runCatching true
+        srcDir.copyRecursively(destDir, overwrite = true) && srcDir.deleteRecursively()
+    }.getOrDefault(false)
+
+    private fun moveSafDirToBackup(context: Context, item: OrphanWholeSafDir): Boolean = runCatching {
+        val treeRootId = DocumentsContract.getTreeDocumentId(item.treeUri)
+        val deletedRootId = findOrCreateChildDir(context, item.treeUri, treeRootId, DELETED_BACKUP_FOLDER)
+            ?: return@runCatching false
+        val targetMediaDocId = findOrCreateChildDir(context, item.treeUri, deletedRootId, item.mediaFolderName)
+            ?: return@runCatching false
+        val sourceParentUri = DocumentsContract.buildDocumentUriUsingTree(item.treeUri, item.mediaDocId)
+        val targetParentUri = DocumentsContract.buildDocumentUriUsingTree(item.treeUri, targetMediaDocId)
+        val moved = runCatching {
+            DocumentsContract.moveDocument(context.contentResolver, item.sysDir.uri, sourceParentUri, targetParentUri)
+        }.getOrNull()
+        if (moved != null) return@runCatching true
+        // Fallback: delete whole dir if provider cannot move directories
+        DocumentsContract.deleteDocument(context.contentResolver, item.sysDir.uri)
+    }.getOrDefault(false)
+
+    private fun scanSingleLocalSystemDir(
+        sysDir: File,
+        relPrefix: String,
+        validKeys: Set<String>,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)?
+    ): Pair<List<OrphanFileItem>, Int> {
+        val orphanFiles = mutableListOf<OrphanFileItem>()
+        var emptyDirCount = 0
+        var scannedCount = 0
+        fun walk(dir: File, depth: Int, prefix: String): Boolean {
+            val children = dir.listFiles() ?: return true
+            var hasKeptContent = false
+            children.forEach { child ->
+                if (child.isDirectory) {
+                    val subHasKept = walk(child, depth + 1, "$prefix/${child.name}")
+                    if (subHasKept) hasKeptContent = true else emptyDirCount++
+                } else if (child.isFile) {
+                    scannedCount++
+                    if (scannedCount % 25 == 0) onProgress?.invoke(scannedCount, 0, child.name)
+                    if (isOrphanedMediaFile(child.name, depth, validKeys)) {
+                        orphanFiles += OrphanFileItem(
+                            file = child,
+                            relativePath = "$prefix/${child.name}",
+                            sizeBytes = child.length().coerceAtLeast(0L)
+                        )
+                    } else {
+                        hasKeptContent = true
+                    }
+                }
+            }
+            return hasKeptContent
+        }
+        val sysHasKept = walk(sysDir, 1, relPrefix)
+        if (!sysHasKept) emptyDirCount++
+        return orphanFiles to emptyDirCount
+    }
+
+    private fun moveLocalFileToBackup(src: File, dest: File): Boolean = runCatching {
+        dest.parentFile?.mkdirs()
+        if (dest.exists()) dest.delete()
+        if (src.renameTo(dest)) return@runCatching true
+        src.inputStream().use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        }
+        src.delete()
+    }.getOrDefault(false)
+
+    private fun moveSafFileToBackup(context: Context, item: OrphanSafItem): Boolean = runCatching {
+        val treeRootId = DocumentsContract.getTreeDocumentId(item.treeUri)
+        var targetParentDocId = findOrCreateChildDir(context, item.treeUri, treeRootId, DELETED_BACKUP_FOLDER)
+            ?: return@runCatching false
+        for (segment in item.relativeSegments) {
+            targetParentDocId = findOrCreateChildDir(context, item.treeUri, targetParentDocId, segment)
+                ?: return@runCatching false
+        }
+        val sourceParentUri = DocumentsContract.buildDocumentUriUsingTree(item.treeUri, item.parentDocId)
+        val targetParentUri = DocumentsContract.buildDocumentUriUsingTree(item.treeUri, targetParentDocId)
+        val moved = runCatching {
+            DocumentsContract.moveDocument(context.contentResolver, item.child.uri, sourceParentUri, targetParentUri)
+        }.getOrNull()
+        if (moved != null) return@runCatching true
+        // Fallback: copy + delete if provider doesn't support moveDocument
+        val ext = item.child.name.substringAfterLast('.', "")
+        val created = DocumentsContract.createDocument(
+            context.contentResolver,
+            targetParentUri,
+            mimeForExtension(ext),
+            item.child.name
+        ) ?: return@runCatching false
+        val copied = runCatching {
+            context.contentResolver.openInputStream(item.child.uri)?.use { input ->
+                context.contentResolver.openOutputStream(created, "wt")?.use { output ->
+                    input.copyTo(output)
+                }
+            } != null
+        }.getOrDefault(false)
+        if (copied) {
+            DocumentsContract.deleteDocument(context.contentResolver, item.child.uri)
+        } else {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, created) }
+            false
+        }
+    }.getOrDefault(false)
+
+    internal fun pruneEmptyDirsBottomUp(mediaRoot: File): Int {
+        if (!mediaRoot.isDirectory) return 0
+        var pruned = 0
+        fun walk(dir: File, isRoot: Boolean): Boolean {
+            val children = dir.listFiles() ?: return false
+            var hasRemaining = false
+            children.forEach { child ->
+                if (child.isDirectory) {
+                    if (walk(child, isRoot = false)) {
+                        hasRemaining = true
+                    }
+                } else {
+                    hasRemaining = true
+                }
+            }
+            if (!isRoot && !hasRemaining) {
+                if (dir.delete()) {
+                    pruned++
+                    return false
+                }
+            }
+            return hasRemaining || isRoot
+        }
+        walk(mediaRoot, isRoot = true)
+        return pruned
+    }
+
+    private fun pruneEmptySafDirsBottomUp(context: Context, treeUri: Uri, mediaDocId: String): Int {
+        var pruned = 0
+        fun walk(docId: String, docUri: Uri?, isRoot: Boolean): Boolean {
+            val children = queryChildrenStrict(context, treeUri, docId) ?: return true
+            var hasRemaining = false
+            children.forEach { child ->
+                if (child.isDirectory) {
+                    if (walk(child.docId, child.uri, isRoot = false)) {
+                        hasRemaining = true
+                    }
+                } else {
+                    hasRemaining = true
+                }
+            }
+            if (!isRoot && !hasRemaining && docUri != null) {
+                if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, docUri) }.getOrDefault(false)) {
+                    pruned++
+                    return false
+                }
+            }
+            return hasRemaining || isRoot
+        }
+        walk(mediaDocId, null, isRoot = true)
+        return pruned
     }
 
     /**
@@ -305,71 +1003,61 @@ object GameHubStorage {
         validBaseKeysBySystem: Map<String, Set<String>>,
         onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
     ): Int {
-        var deleted = 0
-        // Map both systemId and canonical ES-DE folder name to valid keys so cleanup handles `androidgames` etc.
-        val expandedValidKeys = buildMap<String, Set<String>> {
-            validBaseKeysBySystem.forEach { (sysId, keys) ->
-                put(sysId.lowercase(Locale.ROOT), keys)
-                put(systemStorageFolderName(sysId).lowercase(Locale.ROOT), keys)
-            }
-        }
-        // 1. Default file system storage
-        runCatching {
-            val root = defaultRootDir(context)
-            deleted += cleanOrphanedMediaInDir(File(root, LEGACY_MEDIA_ROOT_FOLDER), expandedValidKeys, onProgress)
-            deleted += cleanOrphanedMediaInDir(File(root, MEDIA_ROOT_FOLDER), expandedValidKeys, onProgress)
-            val metaRoot = File(root, "metadata")
-            if (metaRoot.isDirectory) {
-                metaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
-                    val sysId = sysDir.name
-                    val validKeys = validBaseKeysBySystem[sysId]
-                    val existing = readSystemMetadata(context, null, sysId)
-                    if (existing.isNotEmpty()) {
-                        val filtered = if (validKeys.isNullOrEmpty()) emptyMap()
-                        else existing.filterKeys { k -> k in validKeys }
-                        val removed = existing.size - filtered.size
-                        if (removed > 0) {
-                            deleted += removed
-                            writeSystemMetadata(context, null, sysId, filtered)
+        val plan = scanOrphanedMedia(context, customTreeUri, validBaseKeysBySystem, onProgress)
+        if (plan.isEmpty) return 0
+        return executeOrphanCleanup(context, plan, backupToDeletedFolder = false, onProgress = onProgress).totalCleaned
+    }
+
+    internal fun scanOrphanedMediaInDir(
+        mediaRoot: File,
+        mediaFolderName: String,
+        validBaseKeysBySystem: Map<String, Set<String>>,
+        onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
+    ): Pair<List<OrphanFileItem>, Int> {
+        if (!mediaRoot.isDirectory) return emptyList<OrphanFileItem>() to 0
+        val orphanFiles = mutableListOf<OrphanFileItem>()
+        var emptyDirCount = 0
+        var scannedCount = 0
+        mediaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
+            val sysNameLower = sysDir.name.lowercase(Locale.ROOT)
+            val validKeys = validBaseKeysBySystem[sysNameLower]
+                ?: validBaseKeysBySystem[sysDir.name]
+                ?: emptySet()
+            fun walk(dir: File, depth: Int, relPrefix: String): Boolean {
+                val children = dir.listFiles() ?: return true
+                var hasKeptContent = false
+                children.forEach { child ->
+                    if (child.isDirectory) {
+                        val subHasKept = walk(child, depth + 1, "$relPrefix/${child.name}")
+                        if (subHasKept) {
+                            hasKeptContent = true
+                        } else {
+                            emptyDirCount++
+                        }
+                    } else if (child.isFile) {
+                        scannedCount++
+                        if (scannedCount % 25 == 0) {
+                            onProgress?.invoke(scannedCount, 0, child.name)
+                        }
+                        if (isOrphanedMediaFile(child.name, depth, validKeys)) {
+                            orphanFiles += OrphanFileItem(
+                                file = child,
+                                relativePath = "$relPrefix/${child.name}",
+                                sizeBytes = child.length().coerceAtLeast(0L)
+                            )
+                        } else {
+                            hasKeptContent = true
                         }
                     }
                 }
+                return hasKeptContent
+            }
+            val sysHasKept = walk(sysDir, 1, "$mediaFolderName/${sysDir.name}")
+            if (!sysHasKept) {
+                emptyDirCount++
             }
         }
-        // 2. Custom SAF data tree if configured
-        if (!customTreeUri.isNullOrBlank()) {
-            runCatching {
-                val treeUri = Uri.parse(customTreeUri)
-                val treeRootId = DocumentsContract.getTreeDocumentId(treeUri)
-                val safEntries = mutableListOf<Pair<String, SafChild>>()
-                val mediaRootIds = listOf(LEGACY_MEDIA_ROOT_FOLDER, MEDIA_ROOT_FOLDER)
-                    .mapNotNull { findChildDir(context, treeUri, treeRootId, it) }
-                mediaRootIds.forEach { mediaDocId ->
-                    queryChildren(context, treeUri, mediaDocId).filter { it.isDirectory }.forEach { sysDir ->
-                        queryChildren(context, treeUri, sysDir.docId).filter { it.isDirectory }.forEach { typeDir ->
-                            queryChildren(context, treeUri, typeDir.docId).filter { !it.isDirectory }.forEach { file ->
-                                safEntries += sysDir.name.lowercase(Locale.ROOT) to file
-                            }
-                        }
-                    }
-                }
-                val total = safEntries.size
-                safEntries.forEachIndexed { idx, (sysName, file) ->
-                    onProgress?.invoke(idx + 1, total, file.name)
-                    val validKeys = expandedValidKeys[sysName].orEmpty()
-                    val key = GameLibraryUtils.romBaseName(file.name).lowercase(Locale.ROOT)
-                    if (key !in validKeys) {
-                        if (runCatching { DocumentsContract.deleteDocument(context.contentResolver, file.uri) }.getOrDefault(false)) {
-                            deleted++
-                        }
-                    }
-                }
-                mediaRootIds.forEach { mediaDocId ->
-                    deleted += pruneEmptyDuplicateSafDirs(context, treeUri, mediaDocId)
-                }
-            }
-        }
-        return deleted
+        return orphanFiles to emptyDirCount
     }
 
     internal fun cleanOrphanedMediaInDir(
@@ -377,31 +1065,16 @@ object GameHubStorage {
         validBaseKeysBySystem: Map<String, Set<String>>,
         onProgress: ((processed: Int, total: Int, currentName: String) -> Unit)? = null
     ): Int {
-        if (!mediaRoot.isDirectory) return 0
-        val allFiles = mutableListOf<Pair<String, File>>()
-        mediaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
-            sysDir.listFiles()?.filter { it.isDirectory }?.forEach { typeDir ->
-                typeDir.listFiles()?.filter { it.isFile }?.forEach { file ->
-                    allFiles += sysDir.name to file
-                }
-            }
-        }
-        val total = allFiles.size
+        val (orphans, _) = scanOrphanedMediaInDir(mediaRoot, mediaRoot.name, validBaseKeysBySystem, onProgress)
+        val total = orphans.size
         var deleted = 0
-        allFiles.forEachIndexed { idx, (sysName, file) ->
-            onProgress?.invoke(idx + 1, total, file.name)
-            val validKeys = validBaseKeysBySystem[sysName].orEmpty()
-            val key = GameLibraryUtils.romBaseName(file.name).lowercase(Locale.ROOT)
-            if (key !in validKeys && file.delete()) {
+        orphans.forEachIndexed { idx, item ->
+            onProgress?.invoke(idx + 1, total, item.file.name)
+            if (item.file.delete()) {
                 deleted++
             }
         }
-        mediaRoot.listFiles()?.filter { it.isDirectory }?.forEach { sysDir ->
-            sysDir.listFiles()?.filter { it.isDirectory }?.forEach { typeDir ->
-                if (typeDir.list()?.isEmpty() == true) typeDir.delete()
-            }
-            if (sysDir.list()?.isEmpty() == true) sysDir.delete()
-        }
+        pruneEmptyDirsBottomUp(mediaRoot)
         return deleted
     }
 
@@ -529,35 +1202,66 @@ object GameHubStorage {
         mimeType: String,
         bytes: ByteArray,
         allowRetryOnStaleCache: Boolean = true
+    ): String? = saveToSafTree(
+        context = context,
+        treeUri = treeUri,
+        segments = segments,
+        fileName = fileName,
+        mimeType = mimeType,
+        writePayload = { out -> out.write(bytes) },
+        allowRetryOnStaleCache = allowRetryOnStaleCache
+    )
+
+    private fun saveToSafTree(
+        context: Context,
+        treeUri: Uri,
+        segments: List<String>,
+        fileName: String,
+        mimeType: String,
+        writePayload: (java.io.OutputStream) -> Unit,
+        allowRetryOnStaleCache: Boolean = true
     ): String? {
         val result = runCatching {
             var currentDocId = DocumentsContract.getTreeDocumentId(treeUri)
             for (segment in segments) {
                 currentDocId = findOrCreateChildDir(context, treeUri, currentDocId, segment) ?: return null
             }
+            val dirCacheKey = "$treeUri|$currentDocId"
+            val nameLower = fileName.lowercase(Locale.ROOT)
             val targetUri = synchronized(safDirLock) {
-                val children = queryChildrenStrict(context, treeUri, currentDocId)
-                    ?: run {
-                        Thread.sleep(40L)
-                        queryChildrenStrict(context, treeUri, currentDocId)
+                val cachedFiles = safFileUriCache[dirCacheKey] ?: run {
+                    val children = queryChildrenStrict(context, treeUri, currentDocId)
+                        ?: run {
+                            Thread.sleep(40L)
+                            queryChildrenStrict(context, treeUri, currentDocId)
+                        }
+                        ?: return@synchronized null
+                    HashMap<String, Uri>(children.size).also { map ->
+                        children.forEach { child ->
+                            if (!child.isDirectory) {
+                                map[child.name.lowercase(Locale.ROOT)] = child.uri
+                            }
+                        }
+                        safFileUriCache[dirCacheKey] = map
                     }
-                    ?: return@synchronized null
-                val existing = children.firstOrNull { !it.isDirectory && it.name.equals(fileName, ignoreCase = true) }
-                existing?.uri ?: DocumentsContract.createDocument(
+                }
+                cachedFiles[nameLower] ?: DocumentsContract.createDocument(
                     context.contentResolver,
                     DocumentsContract.buildDocumentUriUsingTree(treeUri, currentDocId),
                     mimeType,
                     fileName
-                )
+                )?.also { createdUri ->
+                    cachedFiles[nameLower] = createdUri
+                }
             } ?: return null
             context.contentResolver.openOutputStream(targetUri, "wt")?.use { out ->
-                out.write(bytes)
+                writePayload(out)
             } ?: return null
             targetUri.toString()
         }.getOrNull()
         if (result == null && allowRetryOnStaleCache) {
             evictSafDirCache(treeUri)
-            return saveToSafTree(context, treeUri, segments, fileName, mimeType, bytes, allowRetryOnStaleCache = false)
+            return saveToSafTree(context, treeUri, segments, fileName, mimeType, writePayload, allowRetryOnStaleCache = false)
         }
         return result
     }
@@ -578,54 +1282,11 @@ object GameHubStorage {
         context.contentResolver.openInputStream(fileDoc.uri)?.bufferedReader()?.use { it.readText() }
     }.getOrNull()
 
-    private data class SafChild(
-        val docId: String,
-        val name: String,
-        val isDirectory: Boolean,
-        val uri: Uri
-    )
-
     private fun queryChildren(context: Context, treeUri: Uri, parentDocId: String): List<SafChild> =
-        queryChildrenStrict(context, treeUri, parentDocId).orEmpty()
+        SafUtils.queryChildren(context, treeUri, parentDocId, includeSize = true)
 
-    /**
-     * Queries direct children of [parentDocId]. Returns `null` (instead of an empty list) if the
-     * ContentResolver query failed or returned a null cursor, so callers never mistake a transient
-     * SAF error for a missing directory and create duplicate `"foo (1)"` folders.
-     */
-    private fun queryChildrenStrict(context: Context, treeUri: Uri, parentDocId: String): List<SafChild>? {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
-        )
-        return runCatching {
-            val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
-                ?: return@runCatching null
-            cursor.use { c ->
-                val result = mutableListOf<SafChild>()
-                val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                if (idIdx < 0 || nameIdx < 0) return@use null
-                while (c.moveToNext()) {
-                    val docId = c.getString(idIdx) ?: continue
-                    val name = c.getString(nameIdx) ?: continue
-                    val mime = if (mimeIdx >= 0) c.getString(mimeIdx) ?: "" else ""
-                    result.add(
-                        SafChild(
-                            docId = docId,
-                            name = name,
-                            isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR,
-                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                        )
-                    )
-                }
-                result
-            }
-        }.getOrNull()
-    }
+    private fun queryChildrenStrict(context: Context, treeUri: Uri, parentDocId: String): List<SafChild>? =
+        SafUtils.queryChildrenStrict(context, treeUri, parentDocId, includeSize = true)
 
     private fun queryDisplayName(context: Context, docUri: Uri): String? = runCatching {
         context.contentResolver.query(
@@ -647,6 +1308,8 @@ object GameHubStorage {
 
     private val safDirLock = Any()
     private val safDirDocIdCache = HashMap<String, String>()
+    private val safFileUriCache = HashMap<String, HashMap<String, Uri>>()
+    private val safMediaRootDocIdsCache = HashMap<String, List<String>>()
     private val DUPLICATE_DIR_REGEX = Regex("""^(.+?)\s*\(\d+\)$""")
 
     internal fun isAutoRenamedDuplicateDir(dirName: String, siblingDirNamesLower: Set<String>): Boolean {
@@ -659,6 +1322,8 @@ object GameHubStorage {
         val prefix = "$treeUri|"
         synchronized(safDirLock) {
             safDirDocIdCache.keys.removeAll { it.startsWith(prefix) }
+            safFileUriCache.keys.removeAll { it.startsWith(prefix) }
+            safMediaRootDocIdsCache.remove(treeUri.toString())
         }
     }
 

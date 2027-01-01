@@ -33,13 +33,15 @@ internal object PlaytimeSessionTracker {
     private var registeredAppContext: Context? = null
     private val lock = Any()
 
+    internal fun hasActiveSession(): Boolean = session != null
+
     fun startSession(
-        context: Context,
+        context: Context?,
         gameId: String,
         launchedPackage: String? = null,
         nowMs: Long = System.currentTimeMillis()
     ) {
-        val appContext = context.applicationContext
+        val appContext = context?.applicationContext
         synchronized(lock) {
             unregisterReceiverLocked()
             session = ActiveSession(
@@ -48,7 +50,9 @@ internal object PlaytimeSessionTracker {
                 startedWallMs = nowMs,
                 resumedAtMs = nowMs
             )
-            registerScreenReceiverLocked(appContext)
+            if (appContext != null) {
+                registerScreenReceiverLocked(appContext)
+            }
         }
     }
 
@@ -77,20 +81,21 @@ internal object PlaytimeSessionTracker {
      * or null if no session was running or duration is shorter than [minSessionSeconds].
      */
     fun finishSession(
-        context: Context,
+        context: Context?,
         minSessionSeconds: Long,
         maxSessionSeconds: Long,
         nowMs: Long = System.currentTimeMillis()
     ): Pair<String, Long>? {
         val finished = synchronized(lock) {
             val s = session ?: return null
+            // Always clear the active session and unregister the screen receiver, even for short sessions.
+            session = null
+            unregisterReceiverLocked()
             val activeMs = computeActiveElapsedMs(s, nowMs)
             val wallElapsedSec = activeMs / 1000L
             if (wallElapsedSec < minSessionSeconds) {
                 return null
             }
-            session = null
-            unregisterReceiverLocked()
             s to activeMs
         }
 
@@ -98,7 +103,7 @@ internal object PlaytimeSessionTracker {
         val fallbackSec = (activeMs / 1000L).coerceAtMost(maxSessionSeconds)
         val pkg = s.launchedPackage
         val useUsageStats = LauncherSettings.prefs.value.gameHubUseUsageStatsPlaytime
-        val measuredSec = if (useUsageStats && !pkg.isNullOrBlank() && hasUsageStatsPermission(context)) {
+        val measuredSec = if (context != null && useUsageStats && !pkg.isNullOrBlank() && hasUsageStatsPermission(context)) {
             queryPackageForegroundSeconds(context, pkg, s.startedWallMs, nowMs)
                 ?.takeIf { it >= minSessionSeconds }
                 ?.coerceAtMost(fallbackSec)

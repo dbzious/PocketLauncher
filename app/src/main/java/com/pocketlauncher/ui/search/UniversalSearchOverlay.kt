@@ -100,6 +100,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -388,6 +390,8 @@ fun UniversalSearchOverlay(
 
     val aHoldJob = remember { arrayOf<Job?>(null) }
     val aHoldTriggered = remember { booleanArrayOf(false) }
+    val xDownInOverlay = remember { booleanArrayOf(false) }
+    val startDownInOverlay = remember { booleanArrayOf(false) }
 
     DisposableEffect(standaloneGamepadDispatcher) {
         GameLibraryRepository.activeSearchGamepadDispatcher = standaloneGamepadDispatcher
@@ -488,12 +492,31 @@ fun UniversalSearchOverlay(
         standaloneGamepadDispatcher.rawKeyHandler = { event ->
             when {
                 event.keyCode == KeyEvent.KEYCODE_BUTTON_X -> {
-                    if (event.action == KeyEvent.ACTION_UP) onDismiss()
+                    when (event.action) {
+                        KeyEvent.ACTION_DOWN -> {
+                            if (event.repeatCount == 0) xDownInOverlay[0] = true
+                        }
+                        KeyEvent.ACTION_UP -> {
+                            // Ignore the matching ACTION_UP from the X press that just opened Spotlight.
+                            if (xDownInOverlay[0]) {
+                                xDownInOverlay[0] = false
+                                onDismiss()
+                            }
+                        }
+                    }
                     true
                 }
                 event.keyCode == KeyEvent.KEYCODE_BUTTON_START -> {
-                    if (event.action == KeyEvent.ACTION_UP) {
-                        (focusedItem as? UniversalSearchItem.Game)?.let { onOpenGameOptions(it.entry) }
+                    when (event.action) {
+                        KeyEvent.ACTION_DOWN -> {
+                            if (event.repeatCount == 0) startDownInOverlay[0] = true
+                        }
+                        KeyEvent.ACTION_UP -> {
+                            if (startDownInOverlay[0]) {
+                                startDownInOverlay[0] = false
+                                (focusedItem as? UniversalSearchItem.Game)?.let { onOpenGameOptions(it.entry) }
+                            }
+                        }
                     }
                     true
                 }
@@ -691,7 +714,7 @@ fun UniversalSearchOverlay(
                         onDismiss()
                     }
                 )
-                .windowInsetsPadding(WindowInsets.systemBars)
+                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(
                     start = 16.dp,
                     end = 16.dp,

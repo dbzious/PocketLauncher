@@ -177,6 +177,14 @@ object EsDeThemeLoader {
     private const val MAX_ZIP_ENTRY_BYTES = 100L * 1024L * 1024L
     private const val MAX_ZIP_TOTAL_BYTES = 1_024L * 1024L * 1024L
 
+    fun hasLocalTheme(context: Context, themeName: String?): Boolean {
+        if (themeName.isNullOrBlank()) return false
+        val localRoot = localThemesRoot(context)
+        return localRoot.listFiles()?.any {
+            it.isDirectory && !it.name.startsWith(".") && it.name.equals(themeName, ignoreCase = true)
+        } == true
+    }
+
     fun localThemesRoot(context: Context): File =
         File(GameHubStorage.defaultRootDir(context), "themes").also { if (!it.exists()) it.mkdirs() }
 
@@ -430,7 +438,9 @@ object EsDeThemeLoader {
                 return@withContext
             }
 
-            _activeAssets.value = EsDeThemeAssets()
+            // Selected external theme is not installed on this device: fall back to the default built-in theme
+            // (Monochrome Classics) rather than dropping to Pocket Type.
+            _activeAssets.value = loadBuiltInAssetLogos(context, "hub_themes/monochrome")
         }
         lastLoadedKey = key
     }
@@ -959,42 +969,6 @@ object EsDeThemeLoader {
         } ?: (null to -1L)
     }.getOrDefault(null to -1L)
 
-    private data class SafChild(
-        val docId: String,
-        val name: String,
-        val isDirectory: Boolean,
-        val uri: Uri
-    )
-
-    private fun queryChildren(context: Context, treeUri: Uri, parentDocId: String): List<SafChild> {
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
-        val projection = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
-        )
-        val result = mutableListOf<SafChild>()
-        runCatching {
-            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                if (idIdx < 0 || nameIdx < 0) return@use
-                while (cursor.moveToNext()) {
-                    val docId = cursor.getString(idIdx) ?: continue
-                    val name = cursor.getString(nameIdx) ?: continue
-                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) ?: "" else ""
-                    result.add(
-                        SafChild(
-                            docId = docId,
-                            name = name,
-                            isDirectory = mime == DocumentsContract.Document.MIME_TYPE_DIR,
-                            uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                        )
-                    )
-                }
-            }
-        }
-        return result
-    }
+    private fun queryChildren(context: Context, treeUri: Uri, parentDocId: String): List<SafChild> =
+        SafUtils.queryChildren(context, treeUri, parentDocId, includeSize = false)
 }

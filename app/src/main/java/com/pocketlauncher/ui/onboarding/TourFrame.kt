@@ -63,7 +63,7 @@ internal fun TourFrame(
     content: @Composable ColumnScope.(Int) -> Unit,
     footer: @Composable RowScope.() -> Unit
 ) {
-    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             dialogWindow?.let { window ->
@@ -81,6 +81,15 @@ internal fun TourFrame(
                     window.attributes = window.attributes.apply { blurBehindRadius = blurRadius }
                     window.setBackgroundBlurRadius(blurRadius)
                 } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    window.attributes = window.attributes.apply { blurBehindRadius = 0 }
+                    window.setBackgroundBlurRadius(0)
+                }
+            }
+        }
+        androidx.compose.runtime.DisposableEffect(dialogWindow) {
+            onDispose {
+                dialogWindow?.let { window ->
                     window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                     window.attributes = window.attributes.apply { blurBehindRadius = 0 }
                     window.setBackgroundBlurRadius(0)

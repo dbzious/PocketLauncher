@@ -1,10 +1,14 @@
 package com.pocketlauncher.ui.widgets
 
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -58,9 +62,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -114,9 +122,20 @@ fun WidgetPickerSheet(
 
     var groups by remember { mutableStateOf<List<AppWidgetGroup>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
+    val initialCardFocus = remember { FocusRequester() }
+    var initialFocusRequested by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = !isDraggingWidgetOut) { onDismiss() }
 
     LaunchedEffect(gridConfig) {
         groups = widgetHostManager.loadGroupedWidgets(gridConfig)
+    }
+
+    LaunchedEffect(groups.isNotEmpty(), onSelectHubWidget != null) {
+        if (!initialFocusRequested && (onSelectHubWidget != null || groups.isNotEmpty())) {
+            initialFocusRequested = true
+            runCatching { initialCardFocus.requestFocus() }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -207,6 +226,15 @@ fun WidgetPickerSheet(
                     translationY = pullAnim.value
                 }
                 .drawerBottomBleed(pickerColor)
+                .onPreviewKeyEvent { ev ->
+                    val native = ev.nativeKeyEvent
+                    if (native.action == KeyEvent.ACTION_DOWN &&
+                        (native.keyCode == KeyEvent.KEYCODE_BUTTON_B || native.keyCode == KeyEvent.KEYCODE_BACK)
+                    ) {
+                        onDismiss()
+                        true
+                    } else false
+                }
                 .clickable(
                     enabled = !isDraggingWidgetOut,
                     interactionSource = remember { MutableInteractionSource() },
@@ -349,13 +377,34 @@ fun WidgetPickerSheet(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         items(visibleHub, key = { it.first.name }) { (type, titleRes, icon) ->
+                                            var hubCardFocused by remember { mutableStateOf(false) }
+                                            val isFirstHubCard = visibleHub.firstOrNull()?.first == type
                                             Surface(
                                                 shape = RoundedCornerShape(18.dp),
-                                                color = colors.surfaceContainerHigh.copy(alpha = 0.92f),
+                                                color = if (hubCardFocused) {
+                                                    colors.primaryContainer.copy(alpha = 0.35f)
+                                                } else {
+                                                    colors.surfaceContainerHigh.copy(alpha = 0.92f)
+                                                },
+                                                border = if (hubCardFocused) {
+                                                    BorderStroke(2.5.dp, colors.primary)
+                                                } else null,
                                                 modifier = Modifier
                                                     .width(142.dp)
                                                     .height(102.dp)
                                                     .clip(RoundedCornerShape(18.dp))
+                                                    .then(if (isFirstHubCard) Modifier.focusRequester(initialCardFocus) else Modifier)
+                                                    .onFocusChanged { hubCardFocused = it.isFocused }
+                                                    .onPreviewKeyEvent { ev ->
+                                                        val native = ev.nativeKeyEvent
+                                                        if (native.action == KeyEvent.ACTION_DOWN &&
+                                                            (native.keyCode == KeyEvent.KEYCODE_BUTTON_A || native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || native.keyCode == KeyEvent.KEYCODE_ENTER)
+                                                        ) {
+                                                            onSelectHubWidget(type)
+                                                            true
+                                                        } else false
+                                                    }
+                                                    .focusable()
                                                     .clickable { onSelectHubWidget(type) }
                                             ) {
                                                 Column(
@@ -446,13 +495,33 @@ fun WidgetPickerSheet(
                                     key = { it.providerInfo.provider.flattenToShortString() }
                                 ) { widget ->
                                     var cardOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+                                    var widgetCardFocused by remember { mutableStateOf(false) }
+                                    val isFirstSystemWidget = onSelectHubWidget == null &&
+                                        filteredGroups.firstOrNull()?.packageName == group.packageName &&
+                                        group.widgets.firstOrNull()?.providerInfo?.provider == widget.providerInfo.provider
                                     Surface(
                                         shape = RoundedCornerShape(24.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        tonalElevation = 2.dp,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                        tonalElevation = if (widgetCardFocused) 6.dp else 2.dp,
+                                        border = if (widgetCardFocused) {
+                                            BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                        },
                                         modifier = Modifier
                                             .width(152.dp)
+                                            .then(if (isFirstSystemWidget) Modifier.focusRequester(initialCardFocus) else Modifier)
+                                            .onFocusChanged { widgetCardFocused = it.isFocused }
+                                            .onPreviewKeyEvent { ev ->
+                                                val native = ev.nativeKeyEvent
+                                                if (native.action == KeyEvent.ACTION_DOWN &&
+                                                    (native.keyCode == KeyEvent.KEYCODE_BUTTON_A || native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || native.keyCode == KeyEvent.KEYCODE_ENTER)
+                                                ) {
+                                                    onSelectWidgetAuto(widget)
+                                                    true
+                                                } else false
+                                            }
+                                            .focusable()
                                             .onGloballyPositioned { coords ->
                                                 cardOriginInRoot = coords.positionInRoot()
                                             }

@@ -65,6 +65,39 @@ internal object GameArtCache {
         val targetKb = (maxKb * fraction.coerceIn(0f, 1f)).toInt().coerceAtLeast(0)
         cache.trimToSize(targetKb)
     }
+    fun evictUri(uri: String?) {
+        if (uri.isNullOrBlank()) return
+        val prefix = "$uri@"
+        cache.snapshot().keys.forEach { key ->
+            if (key == uri || key.startsWith(prefix)) {
+                cache.remove(key)
+            }
+        }
+    }
+    fun evictUris(uris: Iterable<String?>) {
+        val prefixes = uris.mapNotNull { it?.takeIf { s -> s.isNotBlank() } }.distinct()
+        if (prefixes.isEmpty()) return
+        cache.snapshot().keys.forEach { key ->
+            if (prefixes.any { u -> key == u || key.startsWith("$u@") }) {
+                cache.remove(key)
+            }
+        }
+    }
+    fun evictForGame(game: GameEntry) {
+        evictUris(
+            listOf(
+                game.coverUri,
+                game.backcoverUri,
+                game.screenshotUri,
+                game.marqueeUri,
+                game.fanartUri,
+                game.titlescreenUri,
+                game.physicalMediaUri,
+                game.box3dUri,
+                game.miximageUri
+            )
+        )
+    }
     fun clear() {
         cache.evictAll()
         packageIconCache.evictAll()
@@ -108,30 +141,42 @@ private suspend fun loadUriImageBitmap(
     GameArtCache.get(cacheKey)?.let { return@withContext it }
     runCatching {
         if (uriString.startsWith("https://")) {
-            val conn = (URL(uriString).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8_000
-                readTimeout = 10_000
-                instanceFollowRedirects = true
-            }
-            val bytes = try {
-                val maxImgBytes = 8 * 1024 * 1024
-                if (conn.responseCode in 200..299 && conn.contentLengthLong <= maxImgBytes) {
-                    conn.inputStream.use { stream ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val buf = ByteArray(8 * 1024)
-                        var total = 0
-                        while (true) {
-                            val n = stream.read(buf)
-                            if (n <= 0) break
-                            total += n
-                            if (total > maxImgBytes) return@use null
-                            out.write(buf, 0, n)
+            val diskFile = httpArtDiskCacheFile(context, uriString)
+            val bytes = if (diskFile.isFile && diskFile.length() > 0L) {
+                runCatching { diskFile.readBytes() }.getOrNull()
+            } else {
+                val conn = (URL(uriString).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8_000
+                    readTimeout = 10_000
+                    instanceFollowRedirects = true
+                }
+                val fetched = try {
+                    val maxImgBytes = 8 * 1024 * 1024
+                    if (conn.responseCode in 200..299 && conn.contentLengthLong <= maxImgBytes) {
+                        conn.inputStream.use { stream ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(8 * 1024)
+                            var total = 0
+                            while (true) {
+                                val n = stream.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > maxImgBytes) return@use null
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
                         }
-                        out.toByteArray()
+                    } else null
+                } finally {
+                    conn.disconnect()
+                }
+                if (fetched != null) {
+                    runCatching {
+                        diskFile.parentFile?.mkdirs()
+                        diskFile.writeBytes(fetched)
                     }
-                } else null
-            } finally {
-                conn.disconnect()
+                }
+                fetched
             } ?: return@withContext null
             val bmp = decodeSampledBytes(bytes, maxDimension) ?: return@withContext null
             val img = bmp.asImageBitmap()
@@ -163,21 +208,46 @@ private suspend fun loadUriImageBitmap(
             return@withContext img
         }
 
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        }
-        val opts = BitmapFactory.Options().apply {
-            inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, opts)
+        // Single-pass SAF decode via Android 12+ ImageDecoder (avoids opening InputStream twice)
+        val bmp = runCatching {
+            val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+            android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width
+                val h = info.size.height
+                val largest = maxOf(w, h)
+                if (largest > maxDimension && maxDimension > 0) {
+                    val scale = maxDimension.toFloat() / largest.toFloat()
+                    decoder.setTargetSize(
+                        (w * scale).toInt().coerceAtLeast(1),
+                        (h * scale).toInt().coerceAtLeast(1)
+                    )
+                }
+            }
+        }.getOrNull() ?: run {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
+            }
         } ?: return@withContext null
         val img = bmp.asImageBitmap()
         GameArtCache.put(cacheKey, img)
         img
     }.getOrNull()
+}
+
+private fun httpArtDiskCacheFile(context: Context, url: String): File {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(url.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+    return File(File(context.cacheDir, "art_http_cache"), "$digest.img")
 }
 
 private fun decodeSvgUri(context: Context, uri: Uri, maxDimension: Int): Bitmap? = runCatching {

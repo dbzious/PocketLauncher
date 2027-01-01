@@ -69,13 +69,54 @@ class GameHubFeaturesTest {
     fun gameHubStorage_formatsDefaultAndCustomPaths() {
         val defaultAbs = "/storage/emulated/0/Android/data/com.pocketlauncher/files/GameHub"
         assertEquals(
-            "Android/data/com.pocketlauncher/files/GameHub",
+            "Internal/Android/data/com.pocketlauncher/files/GameHub",
             GameHubStorage.formatDisplayPath(defaultAbs, null)
         )
         assertEquals(
-            "Games/PocketGameHub",
+            "Internal/Games/PocketGameHub",
             GameHubStorage.formatDisplayPath(defaultAbs, "content://com.android.externalstorage.documents/tree/primary%3AGames%2FPocketGameHub")
         )
+        assertEquals(
+            "6945-78DB/ROMs",
+            GameHubStorage.formatDisplayPath("", "content://com.android.externalstorage.documents/tree/6945-78DB%3AROMs")
+        )
+        val variants = GameScraper.buildSearchQueryVariants("Dragon Ball Z: Sparking! Zero", "Dragon Ball Z - Sparking! Zero")
+        assertEquals("Dragon Ball Z: Sparking! Zero", variants[0])
+        assertEquals("Dragon Ball Z Sparking Zero", variants[1])
+
+        val multiJson = """
+            {"response":{"jeux":[
+              {"id":"1","noms":[{"region":"us","text":"Dragon Ball FighterZ"}]},
+              {"id":"2","noms":[{"region":"us","text":"Dragon Ball: Sparking! ZERO"}]}
+            ]}}
+        """.trimIndent()
+        val ambiguous = GameScraper.parseScreenScraperSearchCandidates(multiJson, "dragon ball")
+        assertEquals(2, ambiguous.size)
+        assertFalse(GameScraper.isUnmistakableCandidate(ambiguous))
+
+        val exact = GameScraper.parseScreenScraperSearchCandidates(multiJson, "Dragon Ball: Sparking! ZERO")
+        assertTrue(GameScraper.isUnmistakableCandidate(exact))
+        assertEquals("Dragon Ball: Sparking! ZERO", exact.first().second.title)
+
+        val sgdbAmbiguous = GameScraperSearchHelpers.rankSteamGridDbHits(
+            listOf(
+                SteamGridDbClient.SgdbSearchHit(10, "Dragon Ball FighterZ", "2018"),
+                SteamGridDbClient.SgdbSearchHit(20, "DRAGON BALL: Sparking! ZERO", "2024")
+            ),
+            "dragon ball"
+        )
+        assertEquals(2, sgdbAmbiguous.size)
+        assertFalse(GameScraperSearchHelpers.isUnmistakableCandidate(sgdbAmbiguous))
+
+        val tgdbJson = """
+            {"data":{"games":[
+              {"id":101,"game_title":"Dragon Ball FighterZ","release_date":"2018-09-28"},
+              {"id":102,"game_title":"Dragon Ball: Sparking! ZERO","release_date":"2024-10-11"}
+            ]}}
+        """.trimIndent()
+        val tgdbAmbiguous = GameScraperSearchHelpers.parseTheGamesDbSearchCandidates(tgdbJson, "dragon ball") { _, _ -> ScrapedGameData() }
+        assertEquals(2, tgdbAmbiguous.size)
+        assertFalse(GameScraperSearchHelpers.isUnmistakableCandidate(tgdbAmbiguous))
         assertEquals(
             "downloaded_media/snes/covers/Super_Metroid.png",
             GameHubStorage.resolveMediaRelativePath("snes", GameHubStorage.MEDIA_COVERS, "Super:Metroid", ".PNG")
@@ -1029,6 +1070,57 @@ class GameHubFeaturesTest {
     }
 
     @Test
+    fun scanOrphanedMediaDetectsEsDeSidecarsNestedSubfoldersAndEmptyDirs() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("pockethub_orphans_esde_test").toFile()
+        try {
+            val snesDir = java.io.File(tempRoot, "snes").apply { mkdirs() }
+            val snesCovers = java.io.File(snesDir, "covers").apply { mkdirs() }
+            val snesNested = java.io.File(snesCovers, "Translations").apply { mkdirs() }
+            val emptySysDir = java.io.File(tempRoot, "atarist").apply { mkdirs() }
+            java.io.File(emptySysDir, "covers").mkdirs()
+            java.io.File(emptySysDir, "screenshots").mkdirs()
+
+            java.io.File(tempRoot, ".nomedia").writeText("")
+            val keepCover = java.io.File(snesCovers, "Super Mario World.png").apply { writeText("keep-bytes") }
+            val snesMetaTxt = java.io.File(snesDir, "metadata.txt").apply { writeText("esde") }
+            val snesGamelistXml = java.io.File(snesDir, "gamelist.xml").apply { writeText("<xml/>") }
+            val snesNestedJson = java.io.File(snesNested, "extra.json").apply { writeText("{}") }
+            val snesNestedOrphan = java.io.File(snesNested, "Removed Hack.png").apply { writeText("123456") }
+            val emptySysMeta = java.io.File(emptySysDir, "metadata.txt").apply { writeText("meta") }
+            val emptySysInfo = java.io.File(emptySysDir, "systeminfo.txt").apply { writeText("info") }
+
+            val validKeys = mapOf("snes" to setOf("super mario world"))
+            val (orphans, emptyDirs) = GameHubStorage.scanOrphanedMediaInDir(tempRoot, "downloaded_media", validKeys)
+
+            val orphanPaths = orphans.map { it.relativePath }.toSet()
+            assertEquals(6, orphans.size)
+            assertTrue("downloaded_media/snes/metadata.txt" in orphanPaths)
+            assertTrue("downloaded_media/snes/gamelist.xml" in orphanPaths)
+            assertTrue("downloaded_media/snes/covers/Translations/extra.json" in orphanPaths)
+            assertTrue("downloaded_media/snes/covers/Translations/Removed Hack.png" in orphanPaths)
+            assertTrue("downloaded_media/atarist/metadata.txt" in orphanPaths)
+            assertTrue("downloaded_media/atarist/systeminfo.txt" in orphanPaths)
+            assertFalse(orphans.any { it.file == keepCover })
+            // Translations + atarist/covers + atarist/screenshots + atarist = 4 empty dirs
+            assertEquals(4, emptyDirs)
+            assertEquals(
+                snesMetaTxt.length() + snesGamelistXml.length() + snesNestedJson.length() +
+                    snesNestedOrphan.length() + emptySysMeta.length() + emptySysInfo.length(),
+                orphans.sumOf { it.sizeBytes }
+            )
+
+            val cleaned = GameHubStorage.cleanOrphanedMediaInDir(tempRoot, validKeys)
+            assertEquals(6, cleaned)
+            assertTrue(keepCover.exists())
+            assertFalse(snesNested.exists())
+            assertFalse(emptySysDir.exists())
+            assertTrue(java.io.File(tempRoot, ".nomedia").exists())
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
     fun screenScraperParserExtractsVideoUrl() {
         val sampleJson = """
             {
@@ -1437,15 +1529,15 @@ class GameHubFeaturesTest {
         assertEquals("BOTH", defaults.gameHubDisplayMode)
         assertEquals(0f, defaults.gameHubBackdropBlur, 0.0001f)
         assertEquals(0.80f, defaults.gameHubBackdropDim, 0.0001f)
-        assertEquals(0f, defaults.gameHubCompanionBlur, 0.0001f)
-        assertEquals(0.25f, defaults.gameHubCompanionDim, 0.0001f)
+        assertEquals(0.25f, defaults.gameHubSystemCardBlur, 0.0001f)
+        assertEquals(0.55f, defaults.gameHubSystemCardDim, 0.0001f)
         assertEquals(0.45f, defaults.gameHubHeroDim, 0.0001f)
         assertEquals(0f, defaults.gameHubHeroBlur, 0.0001f)
         listOf(
             defaults.gameHubBackdropBlur,
             defaults.gameHubBackdropDim,
-            defaults.gameHubCompanionBlur,
-            defaults.gameHubCompanionDim,
+            defaults.gameHubSystemCardBlur,
+            defaults.gameHubSystemCardDim,
             defaults.gameHubHeroDim,
             defaults.gameHubHeroBlur
         ).forEach { pct ->
@@ -1741,5 +1833,173 @@ class GameHubFeaturesTest {
         assertEquals("https://cdn.thegamesdb.net/images/original/clearlogo/3513.png", tgdbImgs.marqueeUrl)
         assertEquals(listOf("https://cdn.thegamesdb.net/images/large/graphical/3513-g.jpg"), tgdbImgs.marqueeFallbackUrls)
         assertEquals("https://cdn.thegamesdb.net/images/large/screenshot/3513-1.jpg", tgdbImgs.screenshotUrl)
+    }
+
+    @Test
+    fun looseMultiDiscRoms_inSameFolder_areGroupedIntoSingleMultiDiscEntry() {
+        val files = listOf(
+            "Final Fantasy VII (USA) (Disc 2).chd",
+            "Final Fantasy VII (USA) (Disc 1).chd",
+            "Final Fantasy VII (USA) (Disc 3).chd",
+            "Metal Gear Solid (USA).chd"
+        )
+        val kept = GameLibraryUtils.filterDirectoryRomFileNames(
+            fileNames = files,
+            validExtensions = setOf("chd", "cue", "bin", "m3u"),
+            collapseMultiDisc = false
+        )
+        assertEquals(4, kept.size)
+
+        val entries = kept.map { name ->
+            GameEntry(
+                id = "psx_$name",
+                systemId = GameSystem.PSX.id,
+                title = name.substringBeforeLast('.'),
+                cleanTitle = GameLibraryUtils.cleanRomTitle(name),
+                romUri = "content://roms/psx/$name",
+                fileName = name
+            )
+        }
+        val grouped = GameLibraryUtils.groupMultiDiscEntries(entries)
+        assertEquals(2, grouped.size)
+
+        val ff7 = grouped.firstOrNull { it.cleanTitle.contains("Final Fantasy VII") }
+        assertNotNull(ff7)
+        assertTrue(ff7!!.isMultiDisc)
+        assertEquals(3, ff7.discs.size)
+        assertEquals(
+            listOf(
+                "Final Fantasy VII (USA) (Disc 1).chd",
+                "Final Fantasy VII (USA) (Disc 2).chd",
+                "Final Fantasy VII (USA) (Disc 3).chd"
+            ),
+            ff7.discs.map { it.fileName }
+        )
+        assertEquals("Final Fantasy VII (USA) (Disc 1).chd", ff7.fileName)
+    }
+
+    @Test
+    fun playtimeSessionTracker_clearsSessionEvenWhenShorterThanMinimum() {
+        PlaytimeSessionTracker.clear()
+        val startMs = 10_000L
+        PlaytimeSessionTracker.startSession(
+            context = null,
+            gameId = "psx_ff7",
+            launchedPackage = "com.duckstation",
+            nowMs = startMs
+        )
+        assertTrue(PlaytimeSessionTracker.hasActiveSession())
+
+        val result = PlaytimeSessionTracker.finishSession(
+            context = null,
+            minSessionSeconds = 5L,
+            maxSessionSeconds = 3600L,
+            nowMs = startMs + 2_000L
+        )
+        assertNull(result)
+        assertFalse(PlaytimeSessionTracker.hasActiveSession())
+    }
+
+    @Test
+    fun retroAchievements_snesZipUnknownSize_strips512ByteSmcHeader() {
+        val rawRom = ByteArray(1024) { (it % 251).toByte() }
+        val headeredRom = ByteArray(512 + rawRom.size) { idx ->
+            if (idx < 512) 0xAA.toByte() else rawRom[idx - 512]
+        }
+        val expectedHash = RetroAchievementsService.computeRaCompatibleMd5(
+            ByteArrayInputStream(rawRom),
+            GameSystem.SNES.id,
+            rawRom.size.toLong()
+        )
+        val unknownSizeHash = RetroAchievementsService.computeRaCompatibleMd5(
+            ByteArrayInputStream(headeredRom),
+            GameSystem.SNES.id,
+            -1L
+        )
+        assertEquals(expectedHash, unknownSizeHash)
+    }
+
+    @Test
+    fun smartCollections_raInProgressAlmostMasteredAndSortByCompletion() {
+        val gNone = GameEntry("gba:none.gba", "None", "None", "gba", null, "none.gba")
+        val gZero = GameEntry("gba:zero.gba", "Zero", "Zero", "gba", null, "zero.gba", raGameId = 10)
+        val gLow = GameEntry("gba:low.gba", "Low", "Low", "gba", null, "low.gba", raGameId = 11)
+        val gAlmost = GameEntry("gba:almost.gba", "Almost", "Almost", "gba", null, "almost.gba", raGameId = 12)
+        val gMastered = GameEntry("gba:mastered.gba", "Mastered", "Mastered", "gba", null, "mastered.gba", raGameId = 13)
+        val all = listOf(gNone, gZero, gLow, gAlmost, gMastered)
+        val summaries = mapOf(
+            gZero.id to RetroAchievementsSummary(10, "Zero", null, 0, 0, 20, 0, 100, 0),
+            gLow.id to RetroAchievementsSummary(11, "Low", null, 5, 0, 20, 25, 100, 25),       // 25%, 15 left
+            gAlmost.id to RetroAchievementsSummary(12, "Almost", null, 18, 0, 20, 90, 100, 90), // 90%, 2 left (<=3)
+            gMastered.id to RetroAchievementsSummary(13, "Mastered", null, 20, 20, 20, 100, 100, 100) // 100%, 0 left
+        )
+
+        val inProgress = SmartCollectionEvaluator.evaluate(
+            games = all,
+            rule = SmartCollectionRule(raInProgressOnly = true, sortByRaCompletion = true),
+            raSummaries = summaries
+        )
+        assertEquals(listOf(gAlmost.id, gLow.id), inProgress.map { it.id })
+
+        val almostMastered = SmartCollectionEvaluator.evaluate(
+            games = all,
+            rule = SmartCollectionRule(raAlmostMasteredOnly = true, sortByRaCompletion = true),
+            raSummaries = summaries
+        )
+        assertEquals(listOf(gAlmost.id), almostMastered.map { it.id })
+
+        // Round-trip serialization preserves new RA flags
+        val saved = listOf(
+            SmartGameCollection(
+                id = "sc_ra",
+                name = "Almost",
+                rule = SmartCollectionRule(raAlmostMasteredOnly = true, sortByRaCompletion = true),
+                presetKey = SmartCollectionPreset.RA_ALMOST_MASTERED.key
+            )
+        )
+        val parsed = SmartCollectionEvaluator.parseList(SmartCollectionEvaluator.serializeList(saved))
+        assertEquals(1, parsed.size)
+        assertTrue(parsed[0].rule.raAlmostMasteredOnly)
+        assertTrue(parsed[0].rule.sortByRaCompletion)
+        assertFalse(parsed[0].rule.raInProgressOnly)
+    }
+
+    @Test
+    fun launchScreenOverrideAndDefaultDiscResolution() {
+        val prefs = com.pocketlauncher.data.LauncherPrefs(
+            gameHubSystemPreferredScreens = mapOf("nds" to "secondary"),
+            gameHubGamePreferredScreens = mapOf("nds:special.nds" to "primary")
+        )
+        // Per-game override wins over per-system override
+        assertEquals(
+            "primary",
+            com.pocketlauncher.data.LauncherSettings.resolveGamePreferredScreen(prefs, "nds:special.nds", "nds", isDualScreen = true)
+        )
+        // Per-system override applies to other games in that system
+        assertEquals(
+            "secondary",
+            com.pocketlauncher.data.LauncherSettings.resolveGamePreferredScreen(prefs, "nds:mario.nds", "nds", isDualScreen = true)
+        )
+        // Single-screen ignores dual-screen overrides
+        assertNull(
+            com.pocketlauncher.data.LauncherSettings.resolveGamePreferredScreen(prefs, "nds:mario.nds", "nds", isDualScreen = false)
+        )
+
+        val disc1 = GameDisc("Disc 1", "content://d1", "FF7 (Disc 1).chd")
+        val disc3 = GameDisc("Disc 3", "content://d3", "FF7 (Disc 3).chd")
+        val multi = GameEntry(
+            id = "psx:ff7",
+            title = "FF7",
+            cleanTitle = "FF7",
+            systemId = "psx",
+            romUri = disc1.romUri,
+            fileName = disc1.fileName,
+            discs = listOf(disc1, disc3)
+        )
+        assertNull(com.pocketlauncher.data.LauncherSettings.resolveDefaultDisc(multi, emptyMap()))
+        assertEquals(
+            disc3,
+            com.pocketlauncher.data.LauncherSettings.resolveDefaultDisc(multi, mapOf("psx:ff7" to "ff7 (disc 3).chd"))
+        )
     }
 }

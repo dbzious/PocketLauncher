@@ -49,6 +49,12 @@ object EmulatorCatalog {
             supportedSystems = setOf("ps2")
         ),
         EmulatorDefinition(
+            id = "armsx3",
+            displayName = "ARMSX3",
+            packageNames = listOf("com.armsx3"),
+            supportedSystems = setOf("ps3")
+        ),
+        EmulatorDefinition(
             id = "nethersx2",
             displayName = "NetherSX2 / AetherSX2",
             packageNames = listOf("xyz.aethersx2.android"),
@@ -614,6 +620,12 @@ object EmulatorCatalog {
             val extra = cfg.extraKey?.trim()?.takeIf { it.isNotBlank() }
             if (extra != null) {
                 putExtra(extra, payload)
+                if (intentAction != Intent.ACTION_VIEW && payload.startsWith("content://", ignoreCase = true)) {
+                    if (clipData == null) {
+                        clipData = ClipData.newRawUri(null, uri)
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
         }
     }
@@ -867,11 +879,12 @@ object EmulatorCatalog {
         for (intent in candidates) {
             val resolved = context.packageManager.resolveActivity(intent, 0) ?: continue
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            if (intent.data != null) {
+            val grantUri = intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            if (grantUri != null) {
                 runCatching {
                     context.grantUriPermission(
                         resolved.activityInfo.packageName,
-                        intent.data,
+                        grantUri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 }

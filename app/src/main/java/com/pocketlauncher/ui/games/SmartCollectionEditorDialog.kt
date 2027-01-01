@@ -81,6 +81,9 @@ private sealed class SmartRuleItem(val key: String) {
     data object Favorites : SmartRuleItem("favorites")
     data object Multiplayer : SmartRuleItem("multiplayer")
     data object WithRa : SmartRuleItem("with_ra")
+    data object RaInProgress : SmartRuleItem("ra_in_progress")
+    data object RaAlmostMastered : SmartRuleItem("ra_almost_mastered")
+    data object SortByRaCompletion : SmartRuleItem("sort_ra_pct")
     data object RecentlyAdded : SmartRuleItem("recently_added")
     data object Genre : SmartRuleItem("genre")
     data object MinRating : SmartRuleItem("min_rating")
@@ -143,6 +146,9 @@ internal fun SmartCollectionEditorDialog(
             add(SmartRuleItem.Favorites)
             add(SmartRuleItem.Multiplayer)
             add(SmartRuleItem.WithRa)
+            add(SmartRuleItem.RaInProgress)
+            add(SmartRuleItem.RaAlmostMastered)
+            add(SmartRuleItem.SortByRaCompletion)
             add(SmartRuleItem.RecentlyAdded)
             if (availableGenres.isNotEmpty()) add(SmartRuleItem.Genre)
             add(SmartRuleItem.MinRating)
@@ -230,6 +236,21 @@ internal fun SmartCollectionEditorDialog(
             SmartRuleItem.Favorites -> rule = rule.copy(favoritesOnly = !rule.favoritesOnly)
             SmartRuleItem.Multiplayer -> rule = rule.copy(multiplayerOnly = !rule.multiplayerOnly)
             SmartRuleItem.WithRa -> rule = rule.copy(withRetroAchievementsOnly = !rule.withRetroAchievementsOnly)
+            SmartRuleItem.RaInProgress -> {
+                val next = !rule.raInProgressOnly
+                rule = rule.copy(
+                    raInProgressOnly = next,
+                    raAlmostMasteredOnly = if (next) false else rule.raAlmostMasteredOnly
+                )
+            }
+            SmartRuleItem.RaAlmostMastered -> {
+                val next = !rule.raAlmostMasteredOnly
+                rule = rule.copy(
+                    raAlmostMasteredOnly = next,
+                    raInProgressOnly = if (next) false else rule.raInProgressOnly
+                )
+            }
+            SmartRuleItem.SortByRaCompletion -> rule = rule.copy(sortByRaCompletion = !rule.sortByRaCompletion)
             SmartRuleItem.RecentlyAdded -> rule = rule.copy(recentlyAddedDays = if (rule.recentlyAddedDays == null) 14 else null)
             SmartRuleItem.Genre -> {
                 if (availableGenres.isNotEmpty()) {
@@ -598,6 +619,9 @@ internal fun SmartCollectionEditorDialog(
                                 SmartRuleItem.Favorites -> stringResource(R.string.game_hub_collection_favorites) to rule.favoritesOnly
                                 SmartRuleItem.Multiplayer -> stringResource(R.string.smart_col_preset_multiplayer) to rule.multiplayerOnly
                                 SmartRuleItem.WithRa -> stringResource(R.string.smart_col_preset_with_ra) to rule.withRetroAchievementsOnly
+                                SmartRuleItem.RaInProgress -> stringResource(R.string.smart_col_rule_ra_in_progress) to rule.raInProgressOnly
+                                SmartRuleItem.RaAlmostMastered -> stringResource(R.string.smart_col_rule_ra_almost_mastered) to rule.raAlmostMasteredOnly
+                                SmartRuleItem.SortByRaCompletion -> stringResource(R.string.smart_col_rule_sort_ra_pct) to rule.sortByRaCompletion
                                 SmartRuleItem.RecentlyAdded -> stringResource(R.string.smart_col_preset_recently_added) to (rule.recentlyAddedDays != null)
                                 SmartRuleItem.Genre -> (rule.genreFilter ?: stringResource(R.string.surprise_me_filter_genre_any)) to !rule.genreFilter.isNullOrBlank()
                                 SmartRuleItem.MinRating -> {

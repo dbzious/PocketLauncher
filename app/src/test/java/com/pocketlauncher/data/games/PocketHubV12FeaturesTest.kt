@@ -669,11 +669,13 @@ class PocketHubV12FeaturesTest {
 
     @Test
     fun backupExportExcludesCredentialsUnlessExplicitlyEnabled() {
-        assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_screenscraper_password", includeCredentials = false))
+        assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_ss_password", includeCredentials = false))
         assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_ra_api_key", includeCredentials = false))
+        assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_tgdb_api_key", includeCredentials = false))
         assertFalse(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_sgdb_api_key", includeCredentials = false))
-        assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_screenscraper_password", includeCredentials = true))
+        assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_ss_password", includeCredentials = true))
         assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_ra_api_key", includeCredentials = true))
+        assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_tgdb_api_key", includeCredentials = true))
         assertTrue(com.pocketlauncher.data.BackupManager.isTransferableSetting("game_hub_sgdb_api_key", includeCredentials = true))
     }
 }

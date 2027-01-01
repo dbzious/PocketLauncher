@@ -7,6 +7,14 @@ import com.pocketlauncher.ui.games.GameArtCache
 
 class PocketLauncherApp : Application() {
 
+    override fun onCreate() {
+        super.onCreate()
+        val stageDir = java.io.File(cacheDir, "scrape_review_stage")
+        if (stageDir.exists()) {
+            Thread({ runCatching { stageDir.deleteRecursively() } }, "PocketLauncherStageSweep").start()
+        }
+    }
+
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

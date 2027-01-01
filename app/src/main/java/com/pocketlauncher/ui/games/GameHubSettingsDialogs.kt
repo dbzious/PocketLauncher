@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Key
@@ -82,6 +83,7 @@ import com.pocketlauncher.data.LauncherSettings
 import com.pocketlauncher.data.games.EmulatorCatalog
 import com.pocketlauncher.data.games.EsDeThemeAssets
 import com.pocketlauncher.data.games.GameCollection
+import com.pocketlauncher.data.games.GameHubStorage
 import com.pocketlauncher.data.games.GameLibraryRepository
 import com.pocketlauncher.data.games.GameScraper
 import com.pocketlauncher.data.games.GameSystem
@@ -105,6 +107,7 @@ internal fun GameHubSettingsDialogsHost(
     importedThemes: Set<String>,
     onDeleteTheme: (String) -> Unit,
     detectedSystems: List<GameSystem>,
+    gamesCountBySystem: Map<String, Int> = emptyMap(),
     currentBgSource: () -> String,
     applyBgSource: (String) -> Unit,
     showBgSourcePickerDialog: Boolean,
@@ -115,8 +118,8 @@ internal fun GameHubSettingsDialogsHost(
     onDismissThemePicker: () -> Unit,
     emuPickerSystem: GameSystem?,
     onDismissEmuPicker: () -> Unit,
-    scrapePickerOnlyMissing: Boolean?,
-    onDismissScrapePicker: () -> Unit,
+    showScrapeLibraryDialog: Boolean,
+    onDismissScrapeLibrary: () -> Unit,
     showTgdbKeyDialog: Boolean,
     onDismissTgdbKeyDialog: () -> Unit,
     showSgdbKeyDialog: Boolean = false,
@@ -131,12 +134,17 @@ internal fun GameHubSettingsDialogsHost(
     onDismissRenameCollection: () -> Unit,
     showScrapeMediaDialog: Boolean,
     onDismissScrapeMediaDialog: () -> Unit,
-    showDeleteVideosDialog: Boolean,
-    onDismissDeleteVideosDialog: () -> Unit,
-    showHiddenGamesDialog: Boolean,
-    onDismissHiddenGamesDialog: () -> Unit,
-    showHiddenSystemsDialog: Boolean,
-    onDismissHiddenSystemsDialog: () -> Unit
+    pendingVideoPlan: GameHubStorage.VideoCleanupPlan? = null,
+    onDismissPendingVideoPlan: () -> Unit = {},
+    onConfirmDeleteVideos: (GameHubStorage.VideoCleanupPlan) -> Unit = {},
+    pendingOrphanPlan: GameHubStorage.OrphanCleanupPlan? = null,
+    onDismissPendingOrphanPlan: () -> Unit = {},
+    onConfirmOrphanCleanup: (GameHubStorage.OrphanCleanupPlan, Boolean) -> Unit = { _, _ -> },
+    pendingFolderReset: HubFolderResetTarget? = null,
+    onDismissPendingFolderReset: () -> Unit = {},
+    onConfirmFolderReset: (HubFolderResetTarget) -> Unit = {},
+    showHiddenItemsDialog: Boolean,
+    onDismissHiddenItemsDialog: () -> Unit
 ) {
     if (showBgSourcePickerDialog) {
         val cur = currentBgSource()
@@ -212,13 +220,12 @@ internal fun GameHubSettingsDialogsHost(
         )
     }
 
-    scrapePickerOnlyMissing?.let { onlyMissing ->
-        ScrapeSystemsPickerDialog(
+    if (showScrapeLibraryDialog) {
+        ScrapeLibraryDialog(
             context = context,
-            scope = scope,
             detectedSystems = detectedSystems,
-            onlyMissing = onlyMissing,
-            onDismiss = onDismissScrapePicker
+            gamesCountBySystem = gamesCountBySystem,
+            onDismiss = onDismissScrapeLibrary
         )
     }
 
@@ -373,6 +380,29 @@ internal fun GameHubSettingsDialogsHost(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(
+                    onClick = {
+                        GameLibraryRepository.markAwaitingExternalReturn()
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse(com.pocketlauncher.data.games.RetroAchievementsService.CONTROL_PANEL_URL)
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.settings_game_hub_ra_get_key))
+                }
             }
         }
     }
@@ -429,50 +459,62 @@ internal fun GameHubSettingsDialogsHost(
         )
     }
 
-    if (showDeleteVideosDialog) {
+    pendingVideoPlan?.let { plan ->
         ConfirmDeleteVideosDialog(
             context = context,
-            scope = scope,
-            onDismiss = onDismissDeleteVideosDialog
+            plan = plan,
+            onDismiss = onDismissPendingVideoPlan,
+            onConfirm = { onConfirmDeleteVideos(plan) }
         )
     }
 
-    if (showHiddenGamesDialog) {
-        HiddenGamesDialog(
+    pendingOrphanPlan?.let { plan ->
+        ConfirmCleanOrphansDialog(
             context = context,
-            onDismiss = onDismissHiddenGamesDialog
+            plan = plan,
+            onDismiss = onDismissPendingOrphanPlan,
+            onConfirm = { backupToDeleted -> onConfirmOrphanCleanup(plan, backupToDeleted) }
         )
     }
 
-    if (showHiddenSystemsDialog) {
-        HiddenSystemsDialog(
+    pendingFolderReset?.let { target ->
+        ConfirmResetFolderDialog(
+            target = target,
+            inlineOverlay = true,
+            onDismiss = onDismissPendingFolderReset,
+            onConfirm = { onConfirmFolderReset(target) }
+        )
+    }
+
+    if (showHiddenItemsDialog) {
+        HiddenItemsDialog(
             context = context,
             hiddenSystemKeys = prefs.gameHubHiddenSystems,
-            onDismiss = onDismissHiddenSystemsDialog
+            onDismiss = onDismissHiddenItemsDialog
         )
     }
 }
 
 @Composable
-private fun ScrapeSystemsPickerDialog(
+private fun ScrapeLibraryDialog(
     context: Context,
-    scope: CoroutineScope,
     detectedSystems: List<GameSystem>,
-    onlyMissing: Boolean,
+    gamesCountBySystem: Map<String, Int>,
     onDismiss: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     var selectedIds by remember(detectedSystems) { mutableStateOf(detectedSystems.map { it.id }.toSet()) }
-    var focusedSysIdx by remember(detectedSystems) { mutableIntStateOf(0) }
+    var onlyMissing by remember { mutableStateOf(true) }
+    // focusZone: -2 = All chip, -1 = Only missing switch, 0..lastIndex = system rows, lastIndex+1 = cancel, lastIndex+2 = confirm
+    var focusIndex by remember(detectedSystems) { mutableIntStateOf(if (detectedSystems.isNotEmpty()) -1 else 0) }
     val pickerListState = rememberLazyListState()
     val focusReq = remember { FocusRequester() }
-    val allSelected = selectedIds.size == detectedSystems.size
-
-    fun toggleFocused() {
-        detectedSystems.getOrNull(focusedSysIdx)?.let { sys ->
-            selectedIds = if (sys.id in selectedIds) selectedIds - sys.id else selectedIds + sys.id
-        }
+    val allSelected = detectedSystems.isNotEmpty() && selectedIds.size == detectedSystems.size
+    val selectedGamesCount = remember(selectedIds, gamesCountBySystem) {
+        selectedIds.sumOf { gamesCountBySystem[it] ?: 0 }
     }
+    val cancelIdx = detectedSystems.size
+    val confirmIdx = detectedSystems.size + 1
 
     fun toggleAll() {
         selectedIds = if (allSelected) emptySet() else detectedSystems.map { it.id }.toSet()
@@ -495,6 +537,19 @@ private fun ScrapeSystemsPickerDialog(
         )
     }
 
+    fun activateFocused() {
+        when {
+            focusIndex == -2 -> toggleAll()
+            focusIndex == -1 -> onlyMissing = !onlyMissing
+            focusIndex in detectedSystems.indices -> {
+                val sys = detectedSystems[focusIndex]
+                selectedIds = if (sys.id in selectedIds) selectedIds - sys.id else selectedIds + sys.id
+            }
+            focusIndex == cancelIdx -> onDismiss()
+            focusIndex == confirmIdx -> if (selectedIds.isNotEmpty()) launchSelectedScrape()
+        }
+    }
+
     RegisterHubModalGamepad(
         hints = remember(allSelected) {
             listOf(
@@ -512,15 +567,31 @@ private fun ScrapeSystemsPickerDialog(
     ) { action ->
         when (action) {
             GamepadAction.DPAD_UP -> {
-                focusedSysIdx = (focusedSysIdx - 1).coerceAtLeast(0)
+                focusIndex = when {
+                    focusIndex == cancelIdx || focusIndex == confirmIdx -> (detectedSystems.lastIndex).coerceAtLeast(-1)
+                    focusIndex > -2 -> focusIndex - 1
+                    else -> -2
+                }
                 true
             }
             GamepadAction.DPAD_DOWN -> {
-                focusedSysIdx = (focusedSysIdx + 1).coerceAtMost((detectedSystems.lastIndex).coerceAtLeast(0))
+                focusIndex = when {
+                    focusIndex < detectedSystems.lastIndex -> focusIndex + 1
+                    focusIndex == detectedSystems.lastIndex -> if (selectedIds.isNotEmpty()) confirmIdx else cancelIdx
+                    else -> focusIndex
+                }
+                true
+            }
+            GamepadAction.DPAD_LEFT -> {
+                if (focusIndex == confirmIdx) focusIndex = cancelIdx
+                true
+            }
+            GamepadAction.DPAD_RIGHT -> {
+                if (focusIndex == cancelIdx && selectedIds.isNotEmpty()) focusIndex = confirmIdx
                 true
             }
             GamepadAction.ACTIVATE_PRIMARY -> {
-                toggleFocused()
+                activateFocused()
                 true
             }
             GamepadAction.ACTIVATE_OPPOSITE -> {
@@ -541,16 +612,16 @@ private fun ScrapeSystemsPickerDialog(
     }
 
     LaunchedEffect(Unit) { runCatching { focusReq.requestFocus() } }
-    LaunchedEffect(focusedSysIdx) {
-        if (detectedSystems.isNotEmpty()) {
-            pickerListState.animateScrollToItem((focusedSysIdx - 1).coerceAtLeast(0))
+    LaunchedEffect(focusIndex) {
+        if (focusIndex in detectedSystems.indices) {
+            pickerListState.animateScrollToItem((focusIndex - 1).coerceAtLeast(0))
         }
     }
 
     CompactDialog(
         onDismissRequest = onDismiss,
         inlineOverlay = true,
-        maxWidth = 420.dp,
+        maxWidth = 440.dp,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -573,10 +644,7 @@ private fun ScrapeSystemsPickerDialog(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(
-                            if (onlyMissing) R.string.game_hub_scrape_missing
-                            else R.string.pocket_hub_scrape_select_systems
-                        ),
+                        text = stringResource(R.string.pocket_hub_scrape_library),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurface,
@@ -584,123 +652,165 @@ private fun ScrapeSystemsPickerDialog(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = stringResource(R.string.pocket_hub_scrape_selected_count, selectedIds.size, detectedSystems.size),
+                        text = stringResource(
+                            R.string.pocket_hub_scrape_games_systems_summary,
+                            selectedGamesCount,
+                            selectedIds.size
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant
                     )
                 }
+                val allChipFocused = focusIndex == -2
                 Surface(
                     shape = CircleShape,
-                    color = colors.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+                    color = when {
+                        allChipFocused -> colors.secondaryContainer
+                        allSelected -> colors.primaryContainer
+                        else -> colors.surfaceContainerHigh
+                    },
+                    border = BorderStroke(
+                        width = if (allChipFocused) 2.dp else 1.dp,
+                        color = if (allChipFocused || allSelected) colors.primary else colors.outlineVariant.copy(alpha = 0.5f)
+                    ),
                     modifier = Modifier
                         .clip(CircleShape)
-                        .clickable { toggleAll() }
+                        .clickable {
+                            focusIndex = -2
+                            toggleAll()
+                        }
                 ) {
                     Text(
-                        text = stringResource(if (allSelected) R.string.pocket_hub_select_none else R.string.pocket_hub_select_all),
+                        text = stringResource(R.string.game_hub_collection_all),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = colors.primary,
+                        color = if (allSelected || allChipFocused) colors.primary else colors.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }
         },
         content = {
-            LazyColumn(
-                state = pickerListState,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 290.dp)
-                    .verticalFade(pickerListState)
                     .focusRequester(focusReq)
-                    .onPreviewKeyEvent { keyEvent ->
-                        val native = keyEvent.nativeKeyEvent
-                        val isDown = native.action == android.view.KeyEvent.ACTION_DOWN
-                        val isUp = native.action == android.view.KeyEvent.ACTION_UP
-                        when (native.keyCode) {
-                            android.view.KeyEvent.KEYCODE_DPAD_UP -> {
-                                if (isDown) focusedSysIdx = (focusedSysIdx - 1).coerceAtLeast(0)
-                                true
-                            }
-                            android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                if (isDown) focusedSysIdx = (focusedSysIdx + 1).coerceAtMost((detectedSystems.lastIndex).coerceAtLeast(0))
-                                true
-                            }
-                            android.view.KeyEvent.KEYCODE_BUTTON_A,
-                            android.view.KeyEvent.KEYCODE_DPAD_CENTER,
-                            android.view.KeyEvent.KEYCODE_ENTER -> {
-                                if (isUp) toggleFocused()
-                                true
-                            }
-                            android.view.KeyEvent.KEYCODE_BUTTON_X -> {
-                                if (isUp) toggleAll()
-                                true
-                            }
-                            android.view.KeyEvent.KEYCODE_BUTTON_START -> {
-                                if (isUp && selectedIds.isNotEmpty()) launchSelectedScrape()
-                                true
-                            }
-                            android.view.KeyEvent.KEYCODE_BUTTON_B,
-                            android.view.KeyEvent.KEYCODE_BACK -> {
-                                if (isUp) onDismiss()
-                                true
-                            }
-                            else -> false
-                        }
-                    }
                     .focusable()
             ) {
-                itemsIndexed(detectedSystems, key = { _, s -> s.id }) { idx, sys ->
-                    val checked = sys.id in selectedIds
-                    val focused = idx == focusedSysIdx
-                    val rowShape = RoundedCornerShape(14.dp)
-                    Surface(
-                        shape = rowShape,
-                        color = when {
-                            focused -> colors.secondaryContainer
-                            checked -> colors.primaryContainer.copy(alpha = 0.40f)
-                            else -> colors.surfaceContainerHigh.copy(alpha = 0.55f)
-                        },
-                        border = when {
-                            focused -> BorderStroke(2.dp, colors.primary)
-                            checked -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.4f))
-                            else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.3f))
-                        },
+                val toggleFocused = focusIndex == -1
+                val toggleShape = RoundedCornerShape(14.dp)
+                Surface(
+                    shape = toggleShape,
+                    color = if (toggleFocused) colors.secondaryContainer else colors.surfaceContainerHigh.copy(alpha = 0.7f),
+                    border = BorderStroke(
+                        width = if (toggleFocused) 2.dp else 1.dp,
+                        color = if (toggleFocused) colors.primary else colors.outlineVariant.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(toggleShape)
+                        .clickable {
+                            focusIndex = -1
+                            onlyMissing = !onlyMissing
+                        }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(rowShape)
-                            .clickable {
-                                focusedSysIdx = idx
-                                selectedIds = if (checked) selectedIds - sys.id else selectedIds + sys.id
-                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.pocket_hub_scrape_only_missing_label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (toggleFocused) colors.onSecondaryContainer else colors.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.pocket_hub_scrape_only_missing_sub),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (toggleFocused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = onlyMissing,
+                            onCheckedChange = {
+                                focusIndex = -1
+                                onlyMissing = it
+                            }
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    state = pickerListState,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 240.dp)
+                        .verticalFade(pickerListState)
+                ) {
+                    itemsIndexed(detectedSystems, key = { _, s -> s.id }) { idx, sys ->
+                        val checked = sys.id in selectedIds
+                        val focused = idx == focusIndex
+                        val count = gamesCountBySystem[sys.id] ?: 0
+                        val rowShape = RoundedCornerShape(14.dp)
+                        Surface(
+                            shape = rowShape,
+                            color = when {
+                                focused -> colors.secondaryContainer
+                                checked -> colors.primaryContainer.copy(alpha = 0.40f)
+                                else -> colors.surfaceContainerHigh.copy(alpha = 0.55f)
+                            },
+                            border = when {
+                                focused -> BorderStroke(2.dp, colors.primary)
+                                checked -> BorderStroke(1.dp, colors.primary.copy(alpha = 0.4f))
+                                else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.3f))
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
-                        ) {
-                            GameSystemBadgeMini(system = sys, size = 30.dp, highlighted = checked || focused)
-                            Text(
-                                text = sys.displayName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (checked || focused) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (focused) colors.onSecondaryContainer else colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = {
-                                    focusedSysIdx = idx
-                                    selectedIds = if (it) selectedIds + sys.id else selectedIds - sys.id
+                                .clip(rowShape)
+                                .clickable {
+                                    focusIndex = idx
+                                    selectedIds = if (checked) selectedIds - sys.id else selectedIds + sys.id
                                 }
-                            )
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                            ) {
+                                GameSystemBadgeMini(system = sys, size = 30.dp, highlighted = checked || focused)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = sys.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (checked || focused) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (focused) colors.onSecondaryContainer else colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (count > 0) {
+                                        Text(
+                                            text = "$count",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (focused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        focusIndex = idx
+                                        selectedIds = if (it) selectedIds + sys.id else selectedIds - sys.id
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -709,18 +819,20 @@ private fun ScrapeSystemsPickerDialog(
         footer = {
             OutlinedButton(
                 onClick = onDismiss,
-                shape = CircleShape
+                shape = CircleShape,
+                border = if (focusIndex == cancelIdx) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant)
             ) {
                 Text(stringResource(android.R.string.cancel))
             }
             Button(
                 enabled = selectedIds.isNotEmpty(),
                 onClick = { launchSelectedScrape() },
-                shape = CircleShape
+                shape = CircleShape,
+                border = if (focusIndex == confirmIdx) BorderStroke(2.dp, colors.onSurface) else null
             ) {
                 Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.pocket_hub_start_scrape, selectedIds.size), fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.pocket_hub_scrape_start_btn), fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -1210,394 +1322,3 @@ internal fun ScrapeMediaOptionsDialog(
     )
 }
 
-@Composable
-internal fun ConfirmDeleteVideosDialog(
-    context: Context,
-    scope: CoroutineScope,
-    onDismiss: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    var confirmFocused by remember { mutableStateOf(false) }
-    var isDeleting by remember { mutableStateOf(false) }
-
-    fun executeDelete() {
-        if (isDeleting) return
-        isDeleting = true
-        onDismiss()
-        scope.launch {
-            val deleted = GameLibraryRepository.deleteAllDownloadedVideos(context)
-            val msg = if (deleted > 0) {
-                context.getString(R.string.pocket_hub_delete_videos_done, deleted)
-            } else {
-                context.getString(R.string.pocket_hub_delete_videos_none)
-            }
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    RegisterHubModalGamepad(
-        hints = remember {
-            listOf(
-                GamepadHint(GamepadAction.DPAD_LEFT, R.string.gamepad_hint_navigate),
-                GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.gamepad_hint_select),
-                GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
-            )
-        }
-    ) { action ->
-        when (action) {
-            GamepadAction.DPAD_LEFT,
-            GamepadAction.DPAD_RIGHT -> {
-                confirmFocused = !confirmFocused
-                true
-            }
-            GamepadAction.ACTIVATE_PRIMARY -> {
-                if (confirmFocused) executeDelete() else onDismiss()
-                true
-            }
-            GamepadAction.BACK -> {
-                onDismiss()
-                true
-            }
-            else -> true
-        }
-    }
-
-    CompactDialog(
-        onDismissRequest = onDismiss,
-        inlineOverlay = true,
-        maxWidth = 380.dp,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.errorContainer,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            tint = colors.onErrorContainer,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.pocket_hub_delete_videos_confirm_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface
-                )
-            }
-        },
-        content = {
-            Text(
-                text = stringResource(R.string.pocket_hub_delete_videos_confirm_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant
-            )
-        },
-        footer = {
-            OutlinedButton(
-                onClick = { if (!isDeleting) onDismiss() },
-                shape = CircleShape,
-                border = if (!confirmFocused) {
-                    BorderStroke(2.dp, colors.primary)
-                } else {
-                    BorderStroke(1.dp, colors.outlineVariant)
-                }
-            ) {
-                Text(stringResource(android.R.string.cancel))
-            }
-            Spacer(Modifier.width(8.dp))
-            Button(
-                onClick = { executeDelete() },
-                enabled = !isDeleting,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.error,
-                    contentColor = colors.onError
-                ),
-                border = if (confirmFocused) BorderStroke(2.dp, colors.onSurface) else null
-            ) {
-                Text(stringResource(R.string.pocket_hub_delete_videos_confirm_btn), fontWeight = FontWeight.SemiBold)
-            }
-        }
-    )
-}
-
-@Composable
-internal fun HiddenGamesDialog(
-    context: Context,
-    onDismiss: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val libraryState by GameLibraryRepository.state.collectAsState()
-    val hiddenIds by GameLibraryRepository.hiddenGameIds.collectAsState()
-    val hiddenGames = remember(libraryState.games, hiddenIds) {
-        libraryState.games
-            .filter { it.id in hiddenIds }
-            .sortedBy { it.cleanTitle.lowercase() }
-    }
-    LaunchedEffect(hiddenIds.isEmpty()) {
-        if (hiddenIds.isEmpty()) onDismiss()
-    }
-    if (hiddenGames.isEmpty()) return
-
-    var focusedIdx by remember(hiddenGames.size) { mutableIntStateOf(0) }
-    val safeFocus = focusedIdx.coerceIn(0, (hiddenGames.lastIndex).coerceAtLeast(0))
-    val listState = rememberLazyListState()
-    LaunchedEffect(safeFocus) {
-        if (hiddenGames.isNotEmpty()) listState.animateScrollToItem(safeFocus)
-    }
-
-    RegisterHubModalGamepad(
-        hints = remember {
-            listOf(
-                GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
-                GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.pocket_hub_unhide_one_hint),
-                GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
-            )
-        }
-    ) { action ->
-        when (action) {
-            GamepadAction.DPAD_UP -> {
-                if (safeFocus > 0) focusedIdx = safeFocus - 1
-                true
-            }
-            GamepadAction.DPAD_DOWN -> {
-                if (safeFocus < hiddenGames.lastIndex) focusedIdx = safeFocus + 1
-                true
-            }
-            GamepadAction.ACTIVATE_PRIMARY -> {
-                hiddenGames.getOrNull(safeFocus)?.let { GameLibraryRepository.unhideGame(context, it.id) }
-                true
-            }
-            GamepadAction.BACK -> {
-                onDismiss()
-                true
-            }
-            else -> true
-        }
-    }
-
-    CompactDialog(
-        onDismissRequest = onDismiss,
-        inlineOverlay = true,
-        maxWidth = 340.dp,
-        title = {
-            Text(
-                text = stringResource(R.string.pocket_hub_hidden_games_title, hiddenGames.size),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        content = {
-            LazyColumn(
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 300.dp)
-                    .verticalFade(listState)
-            ) {
-                itemsIndexed(hiddenGames, key = { _, g -> g.id }) { idx, game ->
-                    val isFocused = idx == safeFocus
-                    val sys = remember(game.systemId) { GameSystem.fromId(game.systemId) }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isFocused) colors.secondaryContainer else Color.Transparent)
-                            .clickable {
-                                focusedIdx = idx
-                                GameLibraryRepository.unhideGame(context, game.id)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = game.cleanTitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isFocused) colors.onSecondaryContainer else colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = sys?.displayName ?: game.systemId,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isFocused) colors.onSecondaryContainer.copy(alpha = 0.8f) else colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.Visibility,
-                            contentDescription = stringResource(R.string.pocket_hub_unhide_one_hint),
-                            tint = colors.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        },
-        footer = {
-            CompactDialogButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
-            Spacer(Modifier.width(6.dp))
-            CompactDialogButton(
-                onClick = {
-                    GameLibraryRepository.unhideAllGames(context)
-                    onDismiss()
-                }
-            ) {
-                Text(stringResource(R.string.pocket_hub_restore_all_btn))
-            }
-        }
-    )
-}
-
-@Composable
-internal fun HiddenSystemsDialog(
-    context: Context,
-    hiddenSystemKeys: Set<String>,
-    onDismiss: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val hiddenEntries = remember(hiddenSystemKeys) {
-        hiddenSystemKeys.map { key ->
-            val sysId = key.removePrefix("sys:")
-            val sys = GameSystem.fromId(sysId)
-            val label = when (key) {
-                GameHubCollection.All.key -> context.getString(R.string.game_hub_collection_all)
-                GameHubCollection.Favorites.key -> context.getString(R.string.game_hub_collection_favorites)
-                GameHubCollection.Recents.key -> context.getString(R.string.game_hub_collection_recents)
-                else -> sys?.displayName ?: sysId
-            }
-            Triple(key, sys, label)
-        }.sortedBy { it.third.lowercase() }
-    }
-    LaunchedEffect(hiddenSystemKeys.isEmpty()) {
-        if (hiddenSystemKeys.isEmpty()) onDismiss()
-    }
-    if (hiddenEntries.isEmpty()) return
-
-    var focusedIdx by remember(hiddenEntries.size) { mutableIntStateOf(0) }
-    val safeFocus = focusedIdx.coerceIn(0, (hiddenEntries.lastIndex).coerceAtLeast(0))
-    val listState = rememberLazyListState()
-    LaunchedEffect(safeFocus) {
-        if (hiddenEntries.isNotEmpty()) listState.animateScrollToItem(safeFocus)
-    }
-
-    RegisterHubModalGamepad(
-        hints = remember {
-            listOf(
-                GamepadHint(GamepadAction.DPAD_UP, R.string.gamepad_hint_navigate),
-                GamepadHint(GamepadAction.ACTIVATE_PRIMARY, R.string.pocket_hub_unhide_one_hint),
-                GamepadHint(GamepadAction.BACK, R.string.gamepad_hint_close)
-            )
-        }
-    ) { action ->
-        when (action) {
-            GamepadAction.DPAD_UP -> {
-                if (safeFocus > 0) focusedIdx = safeFocus - 1
-                true
-            }
-            GamepadAction.DPAD_DOWN -> {
-                if (safeFocus < hiddenEntries.lastIndex) focusedIdx = safeFocus + 1
-                true
-            }
-            GamepadAction.ACTIVATE_PRIMARY -> {
-                hiddenEntries.getOrNull(safeFocus)?.let { (key, _, _) ->
-                    LauncherSettings.setGameHubSystemHidden(context, key, false)
-                }
-                true
-            }
-            GamepadAction.BACK -> {
-                onDismiss()
-                true
-            }
-            else -> true
-        }
-    }
-
-    CompactDialog(
-        onDismissRequest = onDismiss,
-        inlineOverlay = true,
-        maxWidth = 340.dp,
-        title = {
-            Text(
-                text = stringResource(R.string.pocket_hub_hidden_systems_title, hiddenEntries.size),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        content = {
-            LazyColumn(
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 300.dp)
-                    .verticalFade(listState)
-            ) {
-                itemsIndexed(hiddenEntries, key = { _, e -> e.first }) { idx, (key, sys, label) ->
-                    val isFocused = idx == safeFocus
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (isFocused) colors.secondaryContainer else Color.Transparent)
-                            .clickable {
-                                focusedIdx = idx
-                                LauncherSettings.setGameHubSystemHidden(context, key, false)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        if (sys != null) {
-                            GameSystemBadgeMini(system = sys, size = 28.dp, highlighted = isFocused)
-                        }
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isFocused) colors.onSecondaryContainer else colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Visibility,
-                            contentDescription = stringResource(R.string.pocket_hub_unhide_one_hint),
-                            tint = colors.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-        },
-        footer = {
-            CompactDialogButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
-            Spacer(Modifier.width(6.dp))
-            CompactDialogButton(
-                onClick = {
-                    LauncherSettings.restoreAllHiddenSystems(context)
-                    onDismiss()
-                }
-            ) {
-                Text(stringResource(R.string.pocket_hub_restore_all_btn))
-            }
-        }
-    )
-}

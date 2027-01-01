@@ -16,6 +16,9 @@ data class SmartCollectionRule(
     val favoritesOnly: Boolean = false,
     val multiplayerOnly: Boolean = false,
     val withRetroAchievementsOnly: Boolean = false,
+    val raInProgressOnly: Boolean = false,
+    val raAlmostMasteredOnly: Boolean = false,
+    val sortByRaCompletion: Boolean = false,
     val recentlyAddedDays: Int? = null,
     val systemIds: Set<String> = emptySet(),
     val genreFilter: String? = null,
@@ -30,6 +33,8 @@ data class SmartCollectionRule(
             !favoritesOnly &&
             !multiplayerOnly &&
             !withRetroAchievementsOnly &&
+            !raInProgressOnly &&
+            !raAlmostMasteredOnly &&
             recentlyAddedDays == null &&
             systemIds.isEmpty() &&
             genreFilter.isNullOrBlank() &&
@@ -68,6 +73,16 @@ enum class SmartCollectionPreset(
         key = "with_ra",
         labelRes = R.string.smart_col_preset_with_ra,
         rule = SmartCollectionRule(withRetroAchievementsOnly = true)
+    ),
+    RA_IN_PROGRESS(
+        key = "ra_in_progress",
+        labelRes = R.string.smart_col_preset_ra_in_progress,
+        rule = SmartCollectionRule(raInProgressOnly = true, sortByRaCompletion = true)
+    ),
+    RA_ALMOST_MASTERED(
+        key = "ra_almost_mastered",
+        labelRes = R.string.smart_col_preset_ra_almost_mastered,
+        rule = SmartCollectionRule(raAlmostMasteredOnly = true, sortByRaCompletion = true)
     ),
     RECENTLY_ADDED(
         key = "recently_added",
@@ -129,6 +144,16 @@ object SmartCollectionEvaluator {
             if (rule.favoritesOnly && !game.isFavorite) return@filter false
             if (rule.multiplayerOnly && !isMultiplayer(game.players)) return@filter false
             if (rule.withRetroAchievementsOnly && (game.raGameId ?: 0) <= 0 && (ra == null || ra.numTotal <= 0)) return@filter false
+            if (rule.raInProgressOnly) {
+                if (ra == null || ra.numTotal <= 0 || ra.numAwarded <= 0 || ra.numAwarded >= ra.numTotal) {
+                    return@filter false
+                }
+            }
+            if (rule.raAlmostMasteredOnly) {
+                if (ra == null || ra.numTotal <= 0) return@filter false
+                val remaining = ra.numTotal - ra.numAwarded
+                if (remaining !in 1..3) return@filter false
+            }
             if (rule.recentlyAddedDays != null) {
                 val seen = firstSeenMap[game.id] ?: 0L
                 val windowMs = rule.recentlyAddedDays.coerceAtLeast(1) * 24L * 3600L * 1000L
@@ -144,6 +169,21 @@ object SmartCollectionEvaluator {
                 if (r < rule.minRating) return@filter false
             }
             true
+        }.let { matched ->
+            if (!rule.sortByRaCompletion) {
+                matched
+            } else {
+                matched.sortedWith(
+                    compareByDescending<GameEntry> { g ->
+                        val ra = raSummaries[g.id]
+                        if (ra != null && ra.numTotal > 0) ra.numAwarded.toFloat() / ra.numTotal.toFloat() else -1f
+                    }.thenByDescending { g ->
+                        raSummaries[g.id]?.numAwarded ?: -1
+                    }.thenBy { g ->
+                        g.cleanTitle.lowercase(Locale.ROOT)
+                    }
+                )
+            }
         }
     }
 
@@ -164,6 +204,9 @@ object SmartCollectionEvaluator {
                     if (sc.rule.favoritesOnly) put("favoritesOnly", true)
                     if (sc.rule.multiplayerOnly) put("multiplayerOnly", true)
                     if (sc.rule.withRetroAchievementsOnly) put("withRa", true)
+                    if (sc.rule.raInProgressOnly) put("raInProgress", true)
+                    if (sc.rule.raAlmostMasteredOnly) put("raAlmostMastered", true)
+                    if (sc.rule.sortByRaCompletion) put("sortByRaCompletion", true)
                     sc.rule.recentlyAddedDays?.let { put("recentlyAddedDays", it) }
                     if (sc.rule.systemIds.isNotEmpty()) put("systemIds", JSONArray(sc.rule.systemIds.toList()))
                     sc.rule.genreFilter?.takeIf { it.isNotBlank() }?.let { put("genreFilter", it) }
@@ -201,6 +244,9 @@ object SmartCollectionEvaluator {
                         favoritesOnly = rObj.optBoolean("favoritesOnly", false),
                         multiplayerOnly = rObj.optBoolean("multiplayerOnly", false),
                         withRetroAchievementsOnly = rObj.optBoolean("withRa", false),
+                        raInProgressOnly = rObj.optBoolean("raInProgress", false),
+                        raAlmostMasteredOnly = rObj.optBoolean("raAlmostMastered", false),
+                        sortByRaCompletion = rObj.optBoolean("sortByRaCompletion", false),
                         recentlyAddedDays = if (rObj.has("recentlyAddedDays")) rObj.optInt("recentlyAddedDays").takeIf { it > 0 } else null,
                         systemIds = sysIds,
                         genreFilter = rObj.optString("genreFilter").takeIf { it.isNotBlank() },

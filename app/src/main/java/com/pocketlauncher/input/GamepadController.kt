@@ -396,16 +396,21 @@ class GamepadInputHandler {
                 KeyEvent.ACTION_DOWN -> {
                     if (event.repeatCount == 0) {
                         val handled = onAction(dpadAction)
-                        startDpadRepeat(dpadAction, onAction)
+                        if (handled) {
+                            startDpadRepeat(dpadAction, onAction)
+                        } else {
+                            stopDpadRepeat()
+                        }
                         handled
                     } else {
-                        // Managed smoothly by our own repeat runnable
-                        true
+                        // Only consume OS repeats when our repeat runnable owns this D-Pad hold
+                        activeDpadAction == dpadAction
                     }
                 }
                 KeyEvent.ACTION_UP -> {
-                    if (activeDpadAction == dpadAction) stopDpadRepeat()
-                    true
+                    val wasActive = activeDpadAction == dpadAction
+                    if (wasActive) stopDpadRepeat()
+                    wasActive
                 }
                 else -> false
             }

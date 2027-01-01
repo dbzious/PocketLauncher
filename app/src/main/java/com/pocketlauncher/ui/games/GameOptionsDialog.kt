@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
@@ -124,6 +125,8 @@ private enum class GameOptionQuickIcon {
 private sealed class GameOptionItem(val key: String) {
     data object Play : GameOptionItem("play")
     data object PlayOpposite : GameOptionItem("play_opposite")
+    data object ChooseDisc : GameOptionItem("choose_disc")
+    data object LaunchScreen : GameOptionItem("launch_screen")
     data object BacklogSelector : GameOptionItem("backlog_status")
     data object SetAsSystemImage : GameOptionItem("set_sys_img")
     data object Scrape : GameOptionItem("scrape")
@@ -142,6 +145,7 @@ internal fun GameOptionsDialog(
     targetScreenKey: String = "primary",
     onPlay: () -> Unit,
     onPlayOpposite: () -> Unit,
+    onChooseDisc: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -190,6 +194,7 @@ internal fun GameOptionsDialog(
     }
 
     var showEmulatorPicker by remember { mutableStateOf(false) }
+    var showPreferredScreenPicker by remember { mutableStateOf(false) }
     var showCreateCollection by remember { mutableStateOf(false) }
     var showEditMetadata by remember { mutableStateOf(false) }
     var showPickScrapeMatch by remember { mutableStateOf(false) }
@@ -205,10 +210,12 @@ internal fun GameOptionsDialog(
         }
     }
 
-    val items = remember(game.id, isDualScreenActive, installedEmulators.size, collections, hasGameArt) {
+    val items = remember(game.id, game.isMultiDisc, onChooseDisc != null, isDualScreenActive, installedEmulators.size, collections, hasGameArt) {
         buildList {
             add(GameOptionItem.Play)
             if (isDualScreenActive) add(GameOptionItem.PlayOpposite)
+            if (game.isMultiDisc && onChooseDisc != null) add(GameOptionItem.ChooseDisc)
+            if (isDualScreenActive) add(GameOptionItem.LaunchScreen)
             add(GameOptionItem.BacklogSelector)
             if (hasGameArt && system != null) add(GameOptionItem.SetAsSystemImage)
             add(GameOptionItem.Scrape)
@@ -281,6 +288,12 @@ internal fun GameOptionsDialog(
             GameOptionItem.PlayOpposite -> {
                 onDismiss()
                 onPlayOpposite()
+            }
+            GameOptionItem.ChooseDisc -> {
+                onChooseDisc?.invoke()
+            }
+            GameOptionItem.LaunchScreen -> {
+                showPreferredScreenPicker = true
             }
             GameOptionItem.BacklogSelector -> {
                 toggleBacklogStatus(selectableStatuses[focusedStatusIdx.coerceIn(0, selectableStatuses.lastIndex)])
@@ -591,6 +604,26 @@ internal fun GameOptionsDialog(
                                     focused = isFocused,
                                     onClick = { isTopIconRowFocused = false; focusedIdx = idx; executeItem(item) }
                                 )
+                                GameOptionItem.ChooseDisc -> {
+                                    val defDisc = LauncherSettings.resolveDefaultDisc(game, prefs.gameHubDefaultDiscs)
+                                    val discLabel = if (defDisc != null) {
+                                        "${stringResource(R.string.pocket_hub_disc_choose_option)} (${defDisc.label})"
+                                    } else {
+                                        stringResource(R.string.pocket_hub_disc_choose_option)
+                                    }
+                                    OptionActionRow(
+                                        icon = Icons.Rounded.SportsEsports,
+                                        label = discLabel,
+                                        focused = isFocused,
+                                        onClick = { isTopIconRowFocused = false; focusedIdx = idx; executeItem(item) }
+                                    )
+                                }
+                                GameOptionItem.LaunchScreen -> OptionActionRow(
+                                    icon = Icons.Rounded.Tune,
+                                    label = stringResource(R.string.preferred_screen_dialog_title),
+                                    focused = isFocused,
+                                    onClick = { isTopIconRowFocused = false; focusedIdx = idx; executeItem(item) }
+                                )
                             GameOptionItem.BacklogSelector -> BacklogStatusSelectorCard(
                                 statuses = selectableStatuses,
                                 activeStatus = effectiveBacklogStatus,
@@ -683,6 +716,18 @@ internal fun GameOptionsDialog(
         },
         footer = {}
     )
+
+    if (showPreferredScreenPicker) {
+        com.pocketlauncher.ui.components.PreferredScreenDialog(
+            appLabel = game.cleanTitle,
+            currentScreenKey = prefs.gameHubGamePreferredScreens[game.id],
+            inlineOverlay = true,
+            onSelectScreen = { selected ->
+                LauncherSettings.setGameHubGamePreferredScreen(context, game.id, selected)
+            },
+            onDismiss = { showPreferredScreenPicker = false }
+        )
+    }
 
     if (showEmulatorPicker) {
         EmulatorPickerDialog(
@@ -1274,8 +1319,10 @@ private sealed class SystemContextOption(val key: String) {
     data object Open : SystemContextOption("open")
     data object EditCollection : SystemContextOption("edit_collection")
     data object AddToHome : SystemContextOption("add_to_home")
+    data object Rescan : SystemContextOption("rescan")
     data object Scrape : SystemContextOption("scrape")
     data object Emulator : SystemContextOption("emulator")
+    data object LaunchScreen : SystemContextOption("launch_screen")
     data object Hide : SystemContextOption("hide")
     data object ResetOrder : SystemContextOption("reset_order")
 }
@@ -1304,14 +1351,17 @@ internal fun SystemContextMenuDialog(
     val canHide = collection !is GameHubCollection.All
 
     var showEmulatorPicker by remember { mutableStateOf(false) }
+    var showPreferredScreenPicker by remember { mutableStateOf(false) }
 
     val options = remember(collection.key, canEditSmart, canScrape, canPickEmulator, canHide, hasCustomOrder) {
         buildList {
             add(SystemContextOption.Open)
             if (canEditSmart) add(SystemContextOption.EditCollection)
             add(SystemContextOption.AddToHome)
+            if (canScrape) add(SystemContextOption.Rescan)
             if (canScrape) add(SystemContextOption.Scrape)
             if (canPickEmulator) add(SystemContextOption.Emulator)
+            if (prefs.isDualScreenActive() && system != null) add(SystemContextOption.LaunchScreen)
             if (hasCustomOrder) add(SystemContextOption.ResetOrder)
             if (canHide) add(SystemContextOption.Hide)
         }
@@ -1363,6 +1413,20 @@ internal fun SystemContextMenuDialog(
                 ).show()
                 onDismiss()
             }
+            SystemContextOption.Rescan -> {
+                if (system != null) {
+                    val appCtx = context.applicationContext
+                    GameLibraryRepository.launchRescanSystem(appCtx, system) { count ->
+                        val msg = if (count < 0) {
+                            appCtx.getString(R.string.pocket_hub_scan_already_running)
+                        } else {
+                            appCtx.getString(R.string.pocket_hub_system_rescan_done, system.displayName, count)
+                        }
+                        Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                onDismiss()
+            }
             SystemContextOption.Scrape -> {
                 if (system != null) {
                     GameScraper.launchSystemsScrape(
@@ -1375,6 +1439,7 @@ internal fun SystemContextMenuDialog(
                 onDismiss()
             }
             SystemContextOption.Emulator -> showEmulatorPicker = true
+            SystemContextOption.LaunchScreen -> showPreferredScreenPicker = true
             SystemContextOption.ResetOrder -> {
                 onResetOrder()
                 onDismiss()
@@ -1386,7 +1451,7 @@ internal fun SystemContextMenuDialog(
         }
     }
 
-    if (!showEmulatorPicker) {
+    if (!showEmulatorPicker && !showPreferredScreenPicker) {
         RegisterHubModalGamepad(
             hints = remember {
                 listOf(
@@ -1573,6 +1638,12 @@ internal fun SystemContextMenuDialog(
                                     focused = isFocused,
                                     onClick = { focusedIdx = idx; execute(opt) }
                                 )
+                                SystemContextOption.Rescan -> OptionActionRow(
+                                    icon = Icons.Rounded.Refresh,
+                                    label = stringResource(R.string.pocket_hub_system_rescan),
+                                    focused = isFocused,
+                                    onClick = { focusedIdx = idx; execute(opt) }
+                                )
                                 SystemContextOption.Scrape -> OptionActionRow(
                                     icon = Icons.Rounded.CloudDownload,
                                     label = stringResource(R.string.settings_game_hub_scrape_system),
@@ -1582,6 +1653,12 @@ internal fun SystemContextMenuDialog(
                                 SystemContextOption.Emulator -> OptionActionRow(
                                     icon = Icons.Rounded.Tune,
                                     label = stringResource(R.string.pocket_hub_system_emulator),
+                                    focused = isFocused,
+                                    onClick = { focusedIdx = idx; execute(opt) }
+                                )
+                                SystemContextOption.LaunchScreen -> OptionActionRow(
+                                    icon = Icons.Rounded.Tune,
+                                    label = stringResource(R.string.preferred_screen_dialog_title),
                                     focused = isFocused,
                                     onClick = { focusedIdx = idx; execute(opt) }
                                 )
@@ -1604,6 +1681,21 @@ internal fun SystemContextMenuDialog(
                 }
             }
         }
+    }
+
+    if (showPreferredScreenPicker && system != null) {
+        com.pocketlauncher.ui.components.PreferredScreenDialog(
+            appLabel = system.displayName,
+            currentScreenKey = prefs.gameHubSystemPreferredScreens[system.id],
+            inlineOverlay = true,
+            onSelectScreen = { selected ->
+                LauncherSettings.setGameHubSystemPreferredScreen(context, system.id, selected)
+            },
+            onDismiss = {
+                showPreferredScreenPicker = false
+                onDismiss()
+            }
+        )
     }
 
     if (showEmulatorPicker && system != null) {

@@ -77,6 +77,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -808,12 +809,7 @@ internal fun GameHubSecondaryPreview(
                                         )
                                     }
                                     if (target.isMultiDisc) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .height(14.dp)
-                                                .background(Color.White.copy(alpha = 0.20f))
-                                        )
+                                        GameHeroPillDivider()
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -834,45 +830,12 @@ internal fun GameHubSecondaryPreview(
                                         }
                                     }
                                     if (target.androidComponentName == null && installedEmulators.isNotEmpty()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(1.dp)
-                                                .height(14.dp)
-                                                .background(Color.White.copy(alpha = 0.20f))
+                                        GameHeroPillDivider()
+                                        GameHeroEmulatorBadge(
+                                            emulatorIcon = currentEmulatorIcon,
+                                            label = currentEmulatorLabel,
+                                            onClick = { showEmulatorPicker = true }
                                         )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .clickable { showEmulatorPicker = true }
-                                        ) {
-                                            if (currentEmulatorIcon != null) {
-                                                androidx.compose.foundation.Image(
-                                                    bitmap = currentEmulatorIcon,
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(15.dp)
-                                                        .clip(CircleShape)
-                                                )
-                                            } else {
-                                                Icon(
-                                                    Icons.Rounded.Tune,
-                                                    contentDescription = null,
-                                                    tint = Color.White.copy(alpha = 0.82f),
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = currentEmulatorLabel,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Medium,
-                                                color = Color.White.copy(alpha = 0.90f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -1501,10 +1464,14 @@ internal fun GamePreviewVideoLayer(
         animationSpec = if (animationsEnabled) tween(durationMillis = 240) else androidx.compose.animation.core.snap(),
         label = "gamePreviewVideoAlpha"
     )
+    val videoScope = rememberCoroutineScope()
     val playerRef = remember(videoUri) { arrayOf<android.media.MediaPlayer?>(null) }
     val surfaceRef = remember(videoUri) { arrayOf<android.view.Surface?>(null) }
+    val prepareJobRef = remember(videoUri) { arrayOf<kotlinx.coroutines.Job?>(null) }
 
     fun releasePlayer() {
+        prepareJobRef[0]?.cancel()
+        prepareJobRef[0] = null
         playerRef[0]?.let { mp ->
             runCatching { mp.stop() }
             runCatching { mp.release() }
@@ -1514,8 +1481,28 @@ internal fun GamePreviewVideoLayer(
         surfaceRef[0] = null
     }
 
-    DisposableEffect(videoUri) {
-        onDispose { releasePlayer() }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(videoUri, lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    runCatching {
+                        playerRef[0]?.takeIf { it.isPlaying }?.pause()
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    runCatching {
+                        if (videoReady) playerRef[0]?.start()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            releasePlayer()
+        }
     }
 
     LaunchedEffect(soundEnabled) {
@@ -1524,69 +1511,85 @@ internal fun GamePreviewVideoLayer(
     }
 
     Box(modifier = modifier.graphicsLayer { alpha = videoAlpha }) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { ctx ->
-                android.view.TextureView(ctx).apply {
-                    isOpaque = false
-                    surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                        private fun applyCenterCrop(vw: Int, vh: Int, viewW: Int, viewH: Int) {
-                            if (vw <= 0 || vh <= 0 || viewW <= 0 || viewH <= 0) return
-                            val videoRatio = vw.toFloat() / vh.toFloat()
-                            val viewRatio = viewW.toFloat() / viewH.toFloat()
-                            val sx = if (videoRatio > viewRatio) videoRatio / viewRatio else 1f
-                            val sy = if (videoRatio < viewRatio) viewRatio / videoRatio else 1f
-                            val m = android.graphics.Matrix()
-                            m.setScale(sx, sy, viewW / 2f, viewH / 2f)
-                            setTransform(m)
-                        }
+        key(videoUri) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = { ctx ->
+                    android.view.TextureView(ctx).apply {
+                        isOpaque = false
+                        surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                            private fun applyCenterCrop(vw: Int, vh: Int, viewW: Int, viewH: Int) {
+                                if (vw <= 0 || vh <= 0 || viewW <= 0 || viewH <= 0) return
+                                val videoRatio = vw.toFloat() / vh.toFloat()
+                                val viewRatio = viewW.toFloat() / viewH.toFloat()
+                                val sx = if (videoRatio > viewRatio) videoRatio / viewRatio else 1f
+                                val sy = if (videoRatio < viewRatio) viewRatio / videoRatio else 1f
+                                val m = android.graphics.Matrix()
+                                m.setScale(sx, sy, viewW / 2f, viewH / 2f)
+                                setTransform(m)
+                            }
 
-                        override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                            releasePlayer()
-                            runCatching {
+                            override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                                releasePlayer()
                                 val surf = android.view.Surface(st)
                                 surfaceRef[0] = surf
-                                val mp = android.media.MediaPlayer().apply {
-                                    setSurface(surf)
-                                    setDataSource(ctx, android.net.Uri.parse(videoUri))
-                                    isLooping = true
-                                    val vol = if (soundEnabled) 1f else 0f
-                                    setVolume(vol, vol)
-                                    setOnVideoSizeChangedListener { _, vw, vh ->
-                                        applyCenterCrop(vw, vh, width, height)
+                                val appCtx = ctx.applicationContext
+                                val parsedUri = android.net.Uri.parse(videoUri)
+                                prepareJobRef[0] = videoScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val mp = runCatching {
+                                        android.media.MediaPlayer().apply {
+                                            setDataSource(appCtx, parsedUri)
+                                        }
+                                    }.getOrNull() ?: return@launch
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                        if (surfaceRef[0] !== surf) {
+                                            runCatching { mp.release() }
+                                            return@withContext
+                                        }
+                                        runCatching {
+                                            mp.setSurface(surf)
+                                            mp.isLooping = true
+                                            val vol = if (soundEnabled) 1f else 0f
+                                            mp.setVolume(vol, vol)
+                                            mp.setOnVideoSizeChangedListener { _, vw, vh ->
+                                                applyCenterCrop(vw, vh, width, height)
+                                            }
+                                            mp.setOnPreparedListener { readyMp ->
+                                                applyCenterCrop(readyMp.videoWidth, readyMp.videoHeight, width, height)
+                                                readyMp.start()
+                                                videoReady = true
+                                            }
+                                            mp.setOnErrorListener { _, _, _ ->
+                                                videoReady = false
+                                                true
+                                            }
+                                            playerRef[0] = mp
+                                            mp.prepareAsync()
+                                        }.onFailure {
+                                            runCatching { mp.release() }
+                                        }
                                     }
-                                    setOnPreparedListener { readyMp ->
-                                        applyCenterCrop(readyMp.videoWidth, readyMp.videoHeight, width, height)
-                                        readyMp.start()
-                                        videoReady = true
-                                    }
-                                    setOnErrorListener { _, _, _ ->
-                                        videoReady = false
-                                        true
-                                    }
-                                    prepareAsync()
                                 }
-                                playerRef[0] = mp
                             }
-                        }
 
-                        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                            playerRef[0]?.let { mp ->
-                                applyCenterCrop(mp.videoWidth, mp.videoHeight, w, h)
+                            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                                playerRef[0]?.let { mp ->
+                                    applyCenterCrop(mp.videoWidth, mp.videoHeight, w, h)
+                                }
                             }
-                        }
 
-                        override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                            releasePlayer()
-                            return true
-                        }
+                            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                                releasePlayer()
+                                return true
+                            }
 
-                        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) = Unit
+                            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) = Unit
+                        }
                     }
-                }
-            },
-            update = { _ -> },
-            modifier = Modifier.fillMaxSize()
-        )
+                },
+                update = { _ -> },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         if (dimAlpha > 0.01f) {
             Box(
                 modifier = Modifier

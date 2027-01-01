@@ -72,7 +72,7 @@ private data class PackStyle(
     val accentTintColor: Int?
 )
 
-private data class AppFilterData(
+internal data class AppFilterData(
     val components: Map<String, String>,
     val packages: Map<String, String>,
     val iconBacks: List<String>,
@@ -812,8 +812,7 @@ object IconPackManager {
         return result
     }
 
-    @SuppressLint("DiscouragedApi")
-    private fun parseAppFilter(res: Resources, packageName: String): AppFilterData {
+    internal fun parseAppFilterXml(xml: String): AppFilterData {
         val components = HashMap<String, String>()
         val packages = HashMap<String, String>()
         val backs = mutableListOf<String>()
@@ -821,69 +820,125 @@ object IconPackManager {
         val upons = mutableListOf<String>()
         var scaleFactor = 0.75f
 
-        fun parse(parser: XmlPullParser) {
-            var eventType = parser.eventType
-            while (eventType != XmlPullParser.END_DOCUMENT) {
-                if (eventType == XmlPullParser.START_TAG) {
-                    when (parser.name) {
-                        "item" -> {
-                            val component = parser.getAttributeValue(null, "component")
-                            val drawable = parser.getAttributeValue(null, "drawable")
-                            if (!component.isNullOrBlank() && !drawable.isNullOrBlank()) {
-                                components[component] = drawable
-                                components[component.lowercase()] = drawable
-                                val pkg = extractPackageFromComponent(component)
-                                if (pkg != null) {
-                                    packages.putIfAbsent(pkg, drawable)
-                                    packages.putIfAbsent(pkg.lowercase(), drawable)
-                                }
-                            }
-                        }
-                        "iconback" -> {
-                            for (i in 0 until parser.attributeCount) {
-                                val v = parser.getAttributeValue(i)
-                                if (!v.isNullOrBlank()) backs.add(v)
-                            }
-                        }
-                        "iconmask" -> {
-                            for (i in 0 until parser.attributeCount) {
-                                val v = parser.getAttributeValue(i)
-                                if (!v.isNullOrBlank()) masks.add(v)
-                            }
-                        }
-                        "iconupon" -> {
-                            for (i in 0 until parser.attributeCount) {
-                                val v = parser.getAttributeValue(i)
-                                if (!v.isNullOrBlank()) upons.add(v)
-                            }
-                        }
-                        "scale" -> {
-                            val factor = parser.getAttributeValue(null, "factor")?.toFloatOrNull()
-                            if (factor != null) scaleFactor = factor
+        val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        val doc = factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml)))
+        val nodes = doc.getElementsByTagName("*")
+        for (idx in 0 until nodes.length) {
+            val el = nodes.item(idx) as? org.w3c.dom.Element ?: continue
+            when (el.tagName) {
+                "item" -> {
+                    val component = el.getAttribute("component")
+                    val drawable = el.getAttribute("drawable")
+                    if (component.isNotBlank() && drawable.isNotBlank()) {
+                        components[component] = drawable
+                        components[component.lowercase()] = drawable
+                        val pkg = extractPackageFromComponent(component)
+                        if (pkg != null) {
+                            packages.putIfAbsent(pkg, drawable)
+                            packages.putIfAbsent(pkg.lowercase(), drawable)
                         }
                     }
                 }
-                eventType = parser.next()
-            }
-        }
-
-        val xmlId = res.getIdentifier("appfilter", "xml", packageName)
-        if (xmlId != 0) {
-            runCatching { parse(res.getXml(xmlId)) }
-        }
-        if (components.isEmpty()) {
-            runCatching {
-                res.assets.open("appfilter.xml").use { stream ->
-                    val parser = XmlPullParserFactory.newInstance().newPullParser()
-                    parser.setInput(stream, "UTF-8")
-                    parse(parser)
+                "iconback" -> {
+                    val attrs = el.attributes
+                    for (i in 0 until attrs.length) {
+                        val v = attrs.item(i)?.nodeValue
+                        if (!v.isNullOrBlank()) backs.add(v)
+                    }
+                }
+                "iconmask" -> {
+                    val attrs = el.attributes
+                    for (i in 0 until attrs.length) {
+                        val v = attrs.item(i)?.nodeValue
+                        if (!v.isNullOrBlank()) masks.add(v)
+                    }
+                }
+                "iconupon" -> {
+                    val attrs = el.attributes
+                    for (i in 0 until attrs.length) {
+                        val v = attrs.item(i)?.nodeValue
+                        if (!v.isNullOrBlank()) upons.add(v)
+                    }
+                }
+                "scale" -> {
+                    el.getAttribute("factor").toFloatOrNull()?.let { scaleFactor = it }
                 }
             }
         }
         return AppFilterData(components, packages, backs, masks, upons, scaleFactor)
     }
 
-    private fun extractPackageFromComponent(component: String): String? {
+    internal fun parseAppFilterFromParser(parser: XmlPullParser): AppFilterData {
+        val components = HashMap<String, String>()
+        val packages = HashMap<String, String>()
+        val backs = mutableListOf<String>()
+        val masks = mutableListOf<String>()
+        val upons = mutableListOf<String>()
+        var scaleFactor = 0.75f
+
+        var eventType = parser.eventType
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            if (eventType == XmlPullParser.START_TAG) {
+                when (parser.name) {
+                    "item" -> {
+                        val component = parser.getAttributeValue(null, "component")
+                        val drawable = parser.getAttributeValue(null, "drawable")
+                        if (!component.isNullOrBlank() && !drawable.isNullOrBlank()) {
+                            components[component] = drawable
+                            components[component.lowercase()] = drawable
+                            val pkg = extractPackageFromComponent(component)
+                            if (pkg != null) {
+                                packages.putIfAbsent(pkg, drawable)
+                                packages.putIfAbsent(pkg.lowercase(), drawable)
+                            }
+                        }
+                    }
+                    "iconback" -> {
+                        for (i in 0 until parser.attributeCount) {
+                            val v = parser.getAttributeValue(i)
+                            if (!v.isNullOrBlank()) backs.add(v)
+                        }
+                    }
+                    "iconmask" -> {
+                        for (i in 0 until parser.attributeCount) {
+                            val v = parser.getAttributeValue(i)
+                            if (!v.isNullOrBlank()) masks.add(v)
+                        }
+                    }
+                    "iconupon" -> {
+                        for (i in 0 until parser.attributeCount) {
+                            val v = parser.getAttributeValue(i)
+                            if (!v.isNullOrBlank()) upons.add(v)
+                        }
+                    }
+                    "scale" -> {
+                        val factor = parser.getAttributeValue(null, "factor")?.toFloatOrNull()
+                        if (factor != null) scaleFactor = factor
+                    }
+                }
+            }
+            eventType = parser.next()
+        }
+        return AppFilterData(components, packages, backs, masks, upons, scaleFactor)
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun parseAppFilter(res: Resources, packageName: String): AppFilterData {
+        val xmlId = res.getIdentifier("appfilter", "xml", packageName)
+        if (xmlId != 0) {
+            val parsed = runCatching { parseAppFilterFromParser(res.getXml(xmlId)) }.getOrNull()
+            if (parsed != null && parsed.components.isNotEmpty()) return parsed
+        }
+        return runCatching {
+            res.assets.open("appfilter.xml").use { stream ->
+                val parser = XmlPullParserFactory.newInstance().newPullParser()
+                parser.setInput(stream, "UTF-8")
+                parseAppFilterFromParser(parser)
+            }
+        }.getOrElse { AppFilterData(emptyMap(), emptyMap(), emptyList(), emptyList(), emptyList(), 0.75f) }
+    }
+
+    internal fun extractPackageFromComponent(component: String): String? {
         val start = component.indexOf('{')
         val slash = component.indexOf('/')
         if (start == -1 || slash <= start + 1) return null

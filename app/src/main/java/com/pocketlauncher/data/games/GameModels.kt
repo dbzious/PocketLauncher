@@ -598,7 +598,6 @@ object GameLibraryUtils {
     }
 
     private val CUE_FILE_REGEX = Regex("""(?i)^\s*FILE\s+(?:"([^"]+)"|(\S+))""")
-    private val DISC_TAG_REGEX = Regex("""(?i)[\s._-]*[\(\[]?\s*(?:disc|disk|cd|side)\s*(\d+|[a-d])\s*[\)\]]?""")
 
     fun parseM3uReferencedPaths(m3uContent: String): List<String> {
         val paths = linkedSetOf<String>()
@@ -636,22 +635,11 @@ object GameLibraryUtils {
     internal data class DiscDescriptor(val groupKey: String, val discOrder: Int)
 
     internal fun extractDiscDescriptor(fileName: String): DiscDescriptor? {
-        val base = romBaseName(fileName)
-        val match = DISC_TAG_REGEX.find(base) ?: return null
-        val token = match.groupValues[1].lowercase(Locale.ROOT)
-        val order = token.toIntOrNull() ?: when (token) {
-            "a" -> 1
-            "b" -> 2
-            "c" -> 3
-            "d" -> 4
-            else -> return null
-        }
-        val stripped = (base.removeRange(match.range))
-            .replace(MULTI_SPACE_REGEX, " ")
-            .trim()
-            .lowercase(Locale.ROOT)
-        if (stripped.isBlank()) return null
-        return DiscDescriptor(groupKey = stripped, discOrder = order)
+        val info = extractDiscInfo(fileName) ?: return null
+        val normalizedKey = info.groupBase.replace(MULTI_SPACE_REGEX, " ").trim().lowercase(Locale.ROOT)
+        if (normalizedKey.isBlank()) return null
+        val order = if (info.discSortKey >= 100) info.discSortKey - (100 + 'A'.code) + 1 else info.discSortKey
+        return DiscDescriptor(groupKey = normalizedKey, discOrder = order)
     }
 
     /**
@@ -666,7 +654,8 @@ object GameLibraryUtils {
         fileNames: List<String>,
         validExtensions: Set<String>,
         m3uReferencedNames: Set<String> = emptySet(),
-        cueReferencedNames: Set<String> = emptySet()
+        cueReferencedNames: Set<String> = emptySet(),
+        collapseMultiDisc: Boolean = true
     ): List<String> {
         val normalizedHidden = (m3uReferencedNames + cueReferencedNames)
             .mapTo(mutableSetOf()) { it.lowercase(Locale.ROOT) }
@@ -694,6 +683,7 @@ object GameLibraryUtils {
             if (fileExtension(name) == "m3u") return@filter true
             val desc = extractDiscDescriptor(name) ?: return@filter true
             if (desc.groupKey in m3uStems) return@filter false
+            if (!collapseMultiDisc) return@filter true
             val group = discGroups[desc.groupKey]
             if (group != null && group.size > 1) {
                 primaryDiscWinners[desc.groupKey] == name
